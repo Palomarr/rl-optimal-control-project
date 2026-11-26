@@ -1,6 +1,8 @@
-# Phase 04, stage D — Data (plan, rev 2)
+# Phase 04, stage D — Data (plan, rev 5)
 
-Implements `spec.md` rev 2 §4.1 (D1–D7) on branch `data/phase-04` (off `main` @ `7b323e3`). Stages W and E
+Implements `spec.md` rev 2 §4.1 (D1–D7) on branch `data/phase-04` (off `main` @ `7b323e3`). The code
+baseline is `7b323e3`: every commit on the branch before T0 (spec at `3226aa9`, plan revisions since)
+touches only `docs/`, and T0 checks that before it takes a golden. Stages W and E
 get their own plans after this stage merges. The Status column is the phase state; update it as tasks
 close (never re-derive from `git log`).
 
@@ -70,6 +72,7 @@ G1 compares content, not bytes).
 | `eval_only` on `collect` | `collect(..., eval_only=False)` and `--eval-only`; the manifest value is `eval_only or split == "test"` (rev 2; rev 1 never set it automatically) | Same rule as `EpisodeLog`, so no T7 test-split manifest says `false`. The flag is for a train- or val-split set that must never be trained or validated on. |
 | "aborted run leaves a readable directory" | Every schema-3 manifest carries `complete` (bool): the run finished writing without an exception. It does **not** mean the transition target was reached; a planner-flown set that stops at its episode cap is `complete: true` and its shortfall is `requested_transitions - transitions`. `merge_episodes.py` and `train-world` refuse `complete: false` (rev 3). | So an aborted set cannot be mistaken for, merged into or trained as a finished one. |
 | (nothing) | `merge_episodes.py` refuses sources whose `mix.pilots` differ | A merged manifest has one `mix.pilots`; T7 only merges workers and top-ups of the same mix. Exceeds the spec. Different mixes are combined by multi-directory training (`--data A B`, `--val-data V1 V2 V3`; one flag with several directories, since a repeated `--data` keeps only the last), never by merging. Pre-schema-3 sets (`flights-local`, `flights-challenge`: no `mix` key) are refused by merge and stay separate directories. |
+| §5 lists the E1 courses (val 350000–350049, test 450000–450099) as ranges of this phase | `data/planned-ranges.json`, read by `check_ranges.py` without a flag (rev 5): a set of a listed scenario entering a planned range is problem 7 | Those ranges have no manifest until stage E, so G5 could not see them, and `test-collision` (challenge) ends at 449999 with a top-up rule. Exceeds the spec. |
 
 ## Conventions (every task)
 
@@ -105,10 +108,15 @@ LEGACY_KEYS = {"observations", "actions", "next_observations", "collisions", "te
 
 ## T0 — Goldens and the navigation comparator (Claude)
 
-At `3226aa9` code (no `dreamnav/` change yet), with `W=runs/world-matrix/mixed/seed0/world.pt`:
+At the branch HEAD, whose code must be `main` @ `7b323e3` (rev 5: rev 1–4 named `3226aa9`, the spec
+commit, which differs from `7b323e3` only in `docs/`), with `W=runs/world-matrix/mixed/seed0/world.pt`.
+The first three lines are the baseline check; a non-zero exit stops T0 before any golden is written:
 
 ```bash
+git diff --quiet 7b323e3 HEAD -- . ':(exclude)docs' || { echo "HEAD code differs from 7b323e3"; exit 1; }
+test -z "$(git status --porcelain --untracked-files=no)" || { echo "tracked files modified"; exit 1; }
 G=~/dreamnav-golden/p04; mkdir -p $G
+{ git rev-parse HEAD; git rev-parse 7b323e3; git rev-parse HEAD:dreamnav; git rev-parse 7b323e3:dreamnav; } > $G/BASELINE
 for s in sparse challenge; do for r in a b; do
   $PY -m dreamnav collect --scenario $s --data $G/collect-$s-$r --split train --seed 900000 --transitions 3000
 done; done
@@ -141,6 +149,9 @@ Acceptance (all shown, not assumed):
 3. Known-bad for G1: in a scratch copy, change `.35` to `.36` in `data.py::collect`, rerun the sparse
    command there, `compare_episodes.py $G/collect-sparse-a <new>/train` exits non-zero.
 4. `git status --porcelain -- runs data` is empty.
+5. Baseline: `$G/BASELINE` lines 3 and 4 (the `dreamnav/` tree at HEAD and at `7b323e3`) are equal, and
+   `git diff --stat 7b323e3 HEAD` names only files under `docs/`. Known-bad for the check: in a scratch
+   clone with one character changed in `dreamnav/data.py` and committed, the first line exits 1.
 
 Commit: `Add phase 04 navigation comparator`.
 
@@ -1188,7 +1199,11 @@ def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None,
 5. `evaluate`:
    - episode `k` flies `layout_seed(split, layout_offset + seed + k)`; `Controller` still receives `seed`;
      `summary.json["layout_seed_start"]` is `layout_seed(split, layout_offset + seed)`.
-   - unless `allow_reserved`, `config.check_not_reserved(layout_id)` is called before each `run_episode`.
+   - unless `allow_reserved`, `config.check_not_reserved(layout_id)` is called before each `run_episode`;
+     its `ValueError` is caught there and re-raised (`from None`) as a `ValueError` whose text is the
+     original text followed by ` Pass --allow-reserved (allow_reserved=True) to fly it on purpose.`
+     (rev 5), so the CLI's exit 2 names the flag. `config.check_not_reserved` itself and `collect`'s
+     message are unchanged: `collect` has no such flag.
    - before the environment is created: `ValueError` if `log_episodes` is set with more than one
      controller, or if `log_transitions` is set without `log_episodes`, or if `log_transitions < 1`.
    - with `log_episodes`: one `EpisodeLog(log_episodes, split, config, controllers[0], seed, layout_offset, log_transitions)`;
@@ -1370,7 +1385,7 @@ def test_layout_offset_without_logging(tmp_path):
 
 def test_reserved_layouts_need_allow_reserved(tmp_path):
     config = EnvConfig(max_steps=3)
-    with pytest.raises(ValueError, match="reserved"):
+    with pytest.raises(ValueError, match=r"reserved.*--allow-reserved \(allow_reserved=True\)"):
         evaluate(config, tmp_path / "o1", ["hover"], episodes=1, layout_offset=500_000)
     with pytest.raises(ValueError, match="reserved"):
         evaluate(config, tmp_path / "o2", ["hover"], episodes=3, seed=499_998, log_episodes=tmp_path / "log")
@@ -1412,6 +1427,7 @@ def test_cli_evaluate_and_demo_flags(tmp_path):
                               "--episodes", "1", "--max-steps", "5", "--layout-offset", "500000",
                               "--output", str(tmp_path / "out2")], capture_output=True, text=True)
     assert refused.returncode == 2
+    assert "reserved" in refused.stderr and "--allow-reserved" in refused.stderr
     allowed = subprocess.run([sys.executable, "-m", "dreamnav", "evaluate", "--controllers", "hover",
                               "--episodes", "1", "--max-steps", "5", "--layout-offset", "500000",
                               "--allow-reserved", "--output", str(tmp_path / "out3")], capture_output=True, text=True)
@@ -1439,7 +1455,7 @@ other layouts used; the demo renders headless in WSL.
    written outside `finally`; loop stop using `>` instead of `>=`; reserved check skipped when logging;
    `steps` shared across episodes; logged action not cast to float32; collision and timeout counters
    swapped; a timeout counted as a success; `goal_progress` logged as zeros; an empty log writing
-   `{pilot: 0}` or `[[None, None]]`.
+   `{pilot: 0}` or `[[None, None]]`; the `--allow-reserved` hint dropped from the refusal.
 4. Live (state ordering, run here, not deferred): per scenario,
    `$PY -m dreamnav evaluate --scenario $s --controllers mpc --world $W --split train --layout-offset 900200
    --episodes 2 --log-episodes /tmp/p04-t5-$s --output /tmp/p04-t5-out-$s`, then
@@ -1475,8 +1491,20 @@ per key; `mix: {"pilots": <common>, "scenario": <common>, "layout_ranges": <conc
 `eval_only`: any source's; `complete: True`; `merged_from: [str(SRC), ...]`; `note`. Returns it.
 `main` prints the manifest as JSON; a `ValueError` prints `error: <text>` and returns 1.
 
-**`check_ranges.py [ROOT=data] [--retired DIR ...]`** — `collect_entries(root, retired=()) -> list` and
-`find_problems(entries) -> list[str]`. `collect_entries` finds every `manifest.json` under `root`
+**`check_ranges.py [ROOT=data] [--retired DIR ...]`** — `collect_entries(root, retired=()) -> list`,
+`collect_planned(root) -> list` and `find_problems(entries, planned=()) -> list[str]`.
+
+`collect_planned` (rev 5) reads `ROOT/planned-ranges.json`: ranges that are promised to a later stage and
+have no manifest yet, so that nothing else can be collected on them in the meantime. No flag selects the
+file; a missing file means `[]`. The file is a JSON list of objects with exactly the keys `name` (str),
+`first`, `last` (ints, full layout ids, inclusive) and `scenarios` (non-empty list of str). It returns the
+parsed list unchanged, and raises `ValueError` containing `planned-ranges.json` when the content is not a
+list, a row is not an object with exactly those four keys, `first` or `last` is not an `int` (a `bool`
+is not an int here), `first > last`, or `scenarios` is not a non-empty list of strings. A row is removed
+from the file by the commit that adds the manifest of the set collected there; from then on the manifest
+protects the range.
+
+`collect_entries` finds every `manifest.json` under `root`
 (`rglob`, sorted) and returns one dict per manifest: `{"path": str(manifest's directory), "split",
 "scenario": env_config["scenario"], "ranges", "retired": bool, "legacy": bool, "file_ids"}` where `legacy` is
 `"mix" not in manifest` (a pre-schema-3 set) and `ranges` is
@@ -1504,10 +1532,15 @@ ranges stay checked;
 6. a retired entry with `file_ids` not `None`. The line contains the path and the text
    `retired directory still holds episode files; keep only its manifest.json here and move the episode
    files outside the data root (do not delete them: they may not be reproducible from their seeds), or
-   stop passing --retired for it`.
-Retired entries are exempt from 3 and 4 only. `main` prints one line per entry
-(`path split scenario ranges`), then the problems; returns 1 if there are any, else 0; a `ValueError`
-from `collect_entries` prints `error: <text>` and returns 1.
+   stop passing --retired for it`;
+7. (rev 5) a range of an entry intersecting a planned row's `[first, last]` when the entry's `scenario` is
+   in the row's `scenarios`: one line per (entry, row) pair, containing the entry's path, the word
+   `planned` and the row's `name`. Retired and `legacy` entries are **not** exempt.
+Retired entries are exempt from 3 and 4 only. `main` calls `collect_entries(root, retired)` and
+`collect_planned(root)`, prints one line per entry (`path split scenario ranges`), one line per planned
+row (`planned name scenarios [first, last]`), then the problems of `find_problems(entries, planned)`;
+returns 1 if there are any, else 0; a `ValueError` from `collect_entries` or `collect_planned` prints
+`error: <text>` and returns 1.
 
 **`prescan_layouts.py --split S --start I --count N [--search 10000]`** —
 `first_generable_span(split, start, count, search, generate=None) -> (int | None, list[int])`.
@@ -1613,7 +1646,7 @@ def test_merge_refusals(tmp_path):
 
 
 def problems(root, retired=()):
-    return check_ranges.find_problems(check_ranges.collect_entries(root, retired))
+    return check_ranges.find_problems(check_ranges.collect_entries(root, retired), check_ranges.collect_planned(root))
 
 
 def test_ranges_clean_cases(tmp_path):
@@ -1735,6 +1768,80 @@ def test_range_problems_one_at_a_time(ranges, file_ids, count):
     assert len(found) == count and all("data/x/train" in line for line in found)
 
 
+FINAL = {"name": "E1 final courses", "first": 2_450_000, "last": 2_450_099, "scenarios": ["sparse", "challenge"]}
+
+
+def write_planned(root, rows):
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "planned-ranges.json").write_text(json.dumps(rows))
+
+
+def test_ranges_promised_to_a_later_stage_are_protected(tmp_path):    # name without "planned": tmp_path would match
+    root = tmp_path / "data"
+    make_set(root / "tc/test", [2_449_998, 2_449_999], split="test", scenario="challenge")
+    make_set(root / "after/test", [2_450_100], split="test", scenario="challenge")
+    assert check_ranges.collect_planned(root) == []                           # no file: nothing is planned
+    write_planned(root, [FINAL])
+    assert check_ranges.collect_planned(root) == [FINAL]
+    assert problems(root) == [] and check_ranges.main([str(root)]) == 0       # both neighbours touch, neither enters
+    make_set(root / "top/test", [2_450_000], split="test", scenario="challenge")   # a top-up's "next free index"
+    found = norm(problems(root))
+    assert len(found) == 1 and "top/test" in found[0] and "planned" in found[0] and "E1 final courses" in found[0]
+    assert check_ranges.main([str(root)]) == 1
+    assert check_ranges.find_problems(check_ranges.collect_entries(root)) == []    # the list is what protects it
+    make_set(root / "end/test", [2_450_099], split="test")                    # last planned id, other listed scenario
+    assert len(problems(root)) == 2
+    write_planned(root, [dict(FINAL, scenarios=["challenge"])])
+    found = norm(problems(root))
+    assert len(found) == 1 and "top/test" in found[0]                         # sparse is not planned there now
+    write_planned(root, [dict(FINAL, scenarios=["challenge"]), dict(FINAL, name="second", first=2_449_999)])
+    found = norm(problems(root))                                              # one line per (entry, row) pair
+    assert len(found) == 4 and sum("second" in line for line in found) == 3 and sum("tc/test" in line for line in found) == 1
+
+
+def test_retired_and_legacy_sets_answer_for_planned_ranges(tmp_path):
+    root = tmp_path / "data"
+    write_planned(root, [FINAL])
+    old = make_set(root / "old/test", [2_450_050], split="test", seed=450_050)   # schema <= 2: offset + seed
+    saved = json.loads((old / "manifest.json").read_text())
+    del saved["mix"]
+    (old / "manifest.json").write_text(json.dumps(saved))
+    make_set(root / "gone/test", [2_450_060], split="test", files=False)
+    found = norm(problems(root, [root / "gone"]))
+    assert len(found) == 2 and all("planned" in line for line in found)
+    assert "gone/test" in found[0] and "old/test" in found[1]
+
+
+@pytest.mark.parametrize("content", [
+    {"name": "x", "first": 1, "last": 2, "scenarios": ["sparse"]},                      # not a list
+    ["x"],                                                                               # row is not an object
+    [{"name": "x", "first": 1, "last": 2}],                                              # a key is missing
+    [{"name": "x", "first": 1, "last": 2, "scenarios": ["sparse"], "split": "val"}],     # an extra key
+    [{"name": "x", "first": 3, "last": 2, "scenarios": ["sparse"]}],                     # first > last
+    [{"name": "x", "first": "1", "last": 2, "scenarios": ["sparse"]}],
+    [{"name": "x", "first": 1, "last": True, "scenarios": ["sparse"]}],
+    [{"name": "x", "first": 1, "last": 2, "scenarios": []}],
+    [{"name": "x", "first": 1, "last": 2, "scenarios": "sparse"}],
+    [{"name": 5, "first": 1, "last": 2, "scenarios": ["sparse"]}],
+])
+def test_a_malformed_planned_file_is_an_error(tmp_path, capsys, content):
+    root = tmp_path / "data"
+    make_set(root / "a/train", [100])
+    write_planned(root, content)
+    with pytest.raises(ValueError, match="planned-ranges.json"):
+        check_ranges.collect_planned(root)
+    assert check_ranges.main([str(root)]) == 1
+    assert "error:" in capsys.readouterr().out
+
+
+def test_a_single_id_planned_range_is_valid(tmp_path):
+    root = tmp_path / "data"
+    row = {"name": "one", "first": 100, "last": 100, "scenarios": ["sparse"]}
+    write_planned(root, [row])
+    make_set(root / "a/train", [99, 100])
+    assert check_ranges.collect_planned(root) == [row] and len(problems(root)) == 1
+
+
 def test_prescan_main_fails_without_a_span(monkeypatch, capsys):
     import dreamnav.layouts as layouts_module
 
@@ -1809,7 +1916,14 @@ def test_controller_and_planner_never_read_the_map():
    `eval_only` constant `False`; `None + int` in `requested_transitions`; `DST.mkdir` before the checks; an incomplete source merged;
    `--retired` matched by string prefix; retired entries left out of problem 5 (rev 2 rule);
    retired against `legacy` reported; two retired entries reported; `legacy` alone exempting a pair;
-   problem 6 dropped; a `--retired` directory without manifests accepted; prescan `main` returning 0 with `span_start` `None`.
+   problem 6 dropped; a `--retired` directory without manifests accepted; prescan `main` returning 0 with `span_start` `None`;
+   (rev 5) `main` not passing the planned rows to `find_problems`; a missing `planned-ranges.json` raising;
+   problem 7 missing each shared endpoint (first, last); problem 7 ignoring `scenarios`; retired entries
+   exempt from problem 7; `legacy` entries exempt from problem 7; `first > last` accepted in the file;
+   extra keys accepted; `bool` accepted as an id; one line per entry instead of per (entry, row) pair.
+5. (rev 5) With the T7 `data/planned-ranges.json` in place, a scratch copy of `data/` given a challenge test
+   manifest whose `layout_ranges` is `[[2449990, 2450000]]` makes `check_ranges.py` exit 1 naming the
+   stage E row; `[[2449990, 2449999]]` exits 0.
 4. **D4 `route`**: `tests/test_pilot.py::test_pilot_completes_real_layouts` still passes, and the T2 V3 run
    with `route:1` reports its success fraction next to phase 01's 97/100 in `results.md`.
 
@@ -1824,7 +1938,16 @@ spec §5. `W` is the baseline checkpoint; planner settings are the defaults.
    `n` = 3000 for `train-collision`, `val-challenge-v2`, `test-challenge-v2`; 5000 for `mpc-train`; 1000
    for `val-mpc`, `test-mpc`; 4999 for `test-collision` (445000–449999); 50 for 350000 and 100 for 450000
    (stage E courses, reserved now). A start that moves is recorded; `span_start = None` stops the phase.
-2. **`seed-ranges.md`**: reserved ranges first (2500000–2599999, 2600000–2999999; the phase 03 files give
+   A `test-collision` challenge start that moves shrinks its block (its end stays 449999); a stage E
+   start that moves is what step 2 writes into the planned file.
+2. **`data/planned-ranges.json`** (rev 5), written and committed before any collection of this task, with
+   `!data/planned-ranges.json` added to `.gitignore` (`git check-ignore data/planned-ranges.json` exits 1).
+   Two rows, both with `"scenarios": ["sparse", "challenge"]`: `E1 selection courses (stage E)`
+   1350000–1350049 and `E1 final courses (stage E)` 2450000–2450099 (or the spans the pre-scan moved them
+   to, same lengths). `seed-ranges.md` alone protected nothing: `check_ranges.py` reads manifests, and
+   these two ranges have none until stage E. Stage E deletes a row in the commit that adds the manifest
+   collected there. Commit: `Reserve stage E layout ranges`.
+   **`seed-ranges.md`**: reserved ranges first (2500000–2599999, 2600000–2999999; the phase 03 files give
    no upper end, so the whole block is reserved), then used ranges, one row per directory and never
    dropped when a directory is retired: `data/flights` (sparse, **retired**, raw data deleted) train 0–1533,
    val 1000000–1000147, test 2000000–2000157; `data/flights-local` (sparse) train 0–1528, val
@@ -1844,7 +1967,7 @@ spec §5. `W` is the baseline checkpoint; planner settings are the defaults.
    |---|---|---|---|
    | `val-sparse-v2`, `val-challenge-v2` | val | default | 20000 |
    | `test-sparse-v2`, `test-challenge-v2` | test | default | 20000 |
-   | `test-collision` | test | `risky:1` | sized from T2's measured collided fraction for ≥ 150 events each; topped up from the next free index and merged if the total is under 300 |
+   | `test-collision` | test | `risky:1` | sized from T2's measured collided fraction for ≥ 150 events each; if the total is under 300, topped up from the set's next unused index **inside its own block** (sparse 440000–444999, challenge 445000–449999; `--seed <next>` with `--transitions` sized so that, at the shortest episode seen so far, the run cannot pass the block's last index) and merged. A block that runs out ends the top-up: the shortfall is reported in `results.md`, and no index at or above 450000 is ever used (rev 5) |
    | `train-collision` | train | `risky:0.6,<base>:0.2,yaw:0.2` | 50000 |
 
 5. **Planner-flown sets** (`evaluate --controllers mpc --world $W --split <s> --layout-offset <start>
@@ -1855,7 +1978,10 @@ spec §5. `W` is the baseline checkpoint; planner settings are the defaults.
    `check_ranges.py data --retired data/flights` exits 0, `git check-ignore` confirms the `.npz` files are
    ignored, and the manifest is committed.
 7. **V5**: collision events over `val-sparse-v2` + `val-challenge-v2` + `val-mpc-*` ≥ 100. If short,
-   extend `val-mpc` (next free val index, merged), never with `risky` data.
+   extend `val-mpc` (its next unused index inside its own block, sparse 320000–329999 or challenge
+   330000–339999, merged), never with `risky` data. Every top-up, here and in step 4, is followed by
+   step 6's `check_ranges.py` before its manifest is committed; a problem 7 line means the set is
+   deleted and recollected, not that the planned row is edited.
 8. `check-data` cannot run on these single-split directories (it requires all three splits); instead
    `check.check_split` is run on each new split directory from a one-off script and must return no failures.
 
@@ -1874,7 +2000,15 @@ Commits: one per set (`Add <set> manifests`), then `Record new dataset statistic
    must refuse; (4b) `collect --split test --seed 500000` and `evaluate --layout-offset 500000` must refuse.
    A fix found here is TDD'd, committed at once and the smoke rerun.
 3. README: `data-stats`, `--pilots`, `--eval-only`, `--val-data`, per-directory `--train-transitions`,
-   `--log-episodes`, `--log-transitions`, `--layout-offset`, `--allow-reserved`, the three scripts.
+   `--log-episodes`, `--log-transitions`, `--layout-offset`, `--allow-reserved`, the three scripts,
+   `data/planned-ranges.json`. Rev 5, its own README paragraph next to the `evaluate` commands, in these
+   words or closer to the final behaviour: "`evaluate` and `collect` refuse layout ids 2500000–2999999
+   (reserved for the phase 03 navigation matrix, its pilots and smokes). `evaluate` exits 2 with
+   `... reserved ... Pass --allow-reserved`; that is the guard, not a bug. Every phase 03 command that
+   flies those layouts (`--layout-offset 500000` and up on the test split, or `allow_reserved=True` from
+   Python) needs `--allow-reserved` from this phase on." The same note is at the top of the phase 03 plan
+   and spec on `phase/navigation-evaluation` (added with rev 5); when phase 03's plan is revised after
+   this phase, its runner script, T1 smoke and tests take the flag.
 4. Merge `data/phase-04` into local `main` (no push). Update the phase memory and the continuation note.
    Stage W's plan is written next and needs its own approval.
 
@@ -1937,3 +2071,31 @@ the rev 3 reference (5 failures), 206 passed with the rev 4 `check_ranges.py`; e
 (retired left out of problem 5; retired against legacy reported; two retired reported; `legacy` alone
 exempting; two legacy sets exempt; problem 6 dropped; missing retired directory accepted; retired by
 prefix). G5 on the real `data/`: rc 0 with `--retired data/flights`, rc 1 without.
+
+## Rev 5 (2026-11-26, user fixes at plan approval)
+
+The plan was approved with three fixes, all folded in before T0:
+
+1. **Baseline commit.** The header said `main` @ `7b323e3`, T0 said `3226aa9`. They are the same code:
+   `git diff --stat 3226aa9 7b323e3` names only `docs/phases/04-data-and-world-model/spec.md`, and
+   `HEAD:dreamnav` and `7b323e3:dreamnav` are the same tree (`f6230d4`). T0 now names `7b323e3`, refuses
+   to start if anything outside `docs/` differs from it, and records both commits and both trees in
+   `$G/BASELINE`.
+2. **Stage E ranges.** `check_ranges.py` reads `ROOT/planned-ranges.json` (T6, problem 7); T7 writes the
+   two E1 rows before any collection; the `test-collision` and `val-mpc` top-ups stay inside their own
+   blocks. Both halves of the suggested fix were taken: the list is what fails a gate, the cap is what
+   keeps the gate from firing.
+3. **`--allow-reserved`.** The README paragraph is specified in T8 step 3; the note is at the top of the
+   phase 03 plan and spec on `phase/navigation-evaluation`. Beyond what was asked: `evaluate`'s refusal
+   now names the flag itself (T5 item 5), so exit 2 explains the rerun without the README.
+
+Verified the same day on the reference (`/tmp/p04-rev5`, import path checked): the rev 5 tests are red on
+the rev 4 reference (23 failures: the 13 new cases, the two `--allow-reserved` hint tests, and the eight
+existing tests that go through the `problems` helper, which now calls `collect_planned`); 219 passed with
+the rev 5 `check_ranges.py` and `evaluate.py` (206 + 13). Fifteen mutants killed: `main` ignoring the
+planned rows; a missing file raising; each shared endpoint of problem 7; `scenarios` ignored; retired
+exempt; `legacy` exempt; `first > last` accepted; extra keys accepted; `bool` accepted as an id; one row
+only per entry; empty `scenarios` accepted; `name` unchecked; hint dropped; hint without the Python
+argument name. On copies of the real manifests with the two E1 rows: rc 0 with `--retired data/flights`;
+a challenge test manifest ending at 2449999 keeps rc 0, one ending at 2450000 gives rc 1 naming
+`E1 final courses (stage E)`. The T0 baseline lines were run in WSL git as written (rc 0, equal trees).
