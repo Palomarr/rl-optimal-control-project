@@ -91,7 +91,7 @@ def test_occupancy_inflates_by_euclidean_distance():
     grid = occupancy(room, [(np.array([0.0, 0.0, 1.5]), np.array([.5, .5, 1.5]))])
     assert grid[cell_of(room, (.63, .63))]            # cell centre 0.18 m from the corner
     assert not grid[cell_of(room, (.71, .71))]        # 0.225 m on each axis, 0.32 m from the corner
-    assert grid[cell_of(room, (.71, 0))] and not grid[cell_of(room, (.79, 0))]
+    assert grid[cell_of(room, (.79, 0))] and not grid[cell_of(room, (.84, 0))]   # 0.275 m and 0.325 m from the face
 
 def test_leg_kind_mix():
     kinds = [k for i in range(300) for k in challenge_layout(i)["leg_kinds"]]

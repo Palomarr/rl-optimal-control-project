@@ -11,7 +11,7 @@ import numpy as np
 ROOM_X = 4.0      # x half-extent
 CEILING = 3.0
 CELL = 0.05
-INFLATE = 0.25
+INFLATE = 0.30
 GOAL_X = (-1.1, 1.05, 3.2)
 
 _SQRT2 = math.sqrt(2.0)
