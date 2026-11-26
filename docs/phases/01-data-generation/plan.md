@@ -17,7 +17,7 @@ $PY -m pytest -q -p no:cacheprovider
 | Task | Owner | State | Commit |
 |---|---|---|---|
 | T0 goldens + compare script | Claude | done (3 proofs pass; sparse golden reproduces) | "Add spec, plan and golden compare script" |
-| T1 `layouts.py` | Qwen | todo | |
+| T1 `layouts.py` | Qwen | done (9 tests; 13 ms/layout; 0 RuntimeError in 1000 ids). First diff used Chebyshev inflation in `occupancy` and passed all 8 planned tests; added `test_occupancy_inflates_by_euclidean_distance`, re-delegated once, fixed | 614856c, 8d88d64, "Use Euclidean inflation in occupancy" |
 | T2 env integration | Qwen | todo | |
 | T3 `PathPilot` | Qwen | todo | |
 | T4 collector metadata | Qwen | todo | |

@@ -34,9 +34,9 @@ def occupancy(room, boxes) -> np.ndarray:
     X, Y = np.meshgrid(xi, yj, indexing="ij")
     occ = (np.abs(X) > ROOM_X - INFLATE) | (np.abs(Y) > W - INFLATE)
     for center, half in boxes:
-        d = np.maximum(np.maximum(np.abs(X - center[0]) - half[0],
-                                  np.abs(Y - center[1]) - half[1]), 0.0)
-        occ |= d < INFLATE
+        dx = np.maximum(np.abs(X - center[0]) - half[0], 0.0)
+        dy = np.maximum(np.abs(Y - center[1]) - half[1], 0.0)
+        occ |= np.hypot(dx, dy) < INFLATE
     return occ
 
 
