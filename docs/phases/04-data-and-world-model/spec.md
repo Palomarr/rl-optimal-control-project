@@ -1,4 +1,4 @@
-# Phase 04 — Data and world model (spec, rev 1)
+# Phase 04 — Data and world model (spec, rev 2)
 
 Source task list: `../../../../DREAMNAV_DATA_WM_TASKS.md` (outside the repo, user-maintained; "TL" below).
 Branch `data/phase-04` off `main` @ `7b323e3`. Phase 03 (navigation evaluation) is halted on
@@ -16,7 +16,8 @@ The phase ends with a closed-loop table, whatever it shows.
 |---|---|---|
 | E1 | `SPLIT_OFFSET` = train 0, val 1 000 000, test 2 000 000; `layout_seed(split, index)` requires `0 <= index < 1_000_000`. | `dreamnav/config.py:5-11` |
 | E2 | `MPCConfig`: `horizon=10, candidates=128, elites=16, iterations=4, discount=0.99, min_std=0.08, risk_threshold=0.85`. `risk_threshold` has no CLI flag. `navigation_hz=10`, `max_steps=600`, `waypoints=3`. | `config.py:14-33, :48-56`, `cli.py::planner_args` |
-| E3 | `env.obstacles` is a list of `(center, half)` and excludes room walls. `env.gates`, `env.paths` exist only on challenge (`paths` is `None` elsewhere). | `dreamnav/env.py:117-140` |
+| E3 | `env.obstacles` is a list of `(center, half)` and excludes room walls. `env.gates` is an empty `(0,3)` array and `env.paths` is `None` outside challenge. LiDAR has rings at ±45° elevation as well as horizontal, and floor contact counts as a collision. | `dreamnav/env.py:27-30, :89, :117-140, :191` |
+| E3b | `challenge_layout` raises `RuntimeError` after 50 failed attempts. `collect` writes its manifest only after its loop and `evaluate` writes nothing until every episode has flown, so one failing id loses the run. The CLI catches only `ValueError` and `FileNotFoundError`. | `dreamnav/layouts.py:213`, `data.py:136-142`, `evaluate.py:145-162`, `cli.py:149` |
 | E4 | Step `info` has `collision, is_success, waypoints_reached, layout_id, position, model_next_observation, goal_changed, goal_progress` (and more). An episode ends at its first collision, so collision events = collided episodes. Gate passage is not in `info`; `check.py:119-123` derives it from saved `positions` and `gates`. | `env.py:161-165, :190-215`, `dreamnav/check.py` |
 | E5 | `collect(root, config, split="train", transitions=200_000, seed=0)`; episode `k` flies `layout_seed(split, seed + k)`. One generator `default_rng(seed)`. Per episode: `exploratory = rng.random() < .35`; every 8th step `noise = rng.uniform(-1, 1, 4) * [1, 1, .65, .6]`; action = `noise` if exploratory, else `(pilot.action(obs) if pilot else guided_action(obs, config)) + .2 * noise`, clipped. | `dreamnav/data.py:83-108` |
 | E6 | Pilot choice is hard-wired: `PathPilot(env) if config.scenario == "challenge" else None`. Saved per-episode labels are `random`, `guided`, `astar`. `guided_action` always commands yaw rate 0. `PathPilot` follows the layout's precomputed `env.paths`; it cannot replan and cannot run outside challenge. | `data.py:25-80, :103` |
@@ -29,10 +30,11 @@ The phase ends with a closed-loop table, whatever it shows.
 | E13 | Checkpoint keys: `model, epoch, val_loss, env_config, train_transitions, train_layout_ids, val_layout_ids, seed, architecture, schema_version, data_sources`. `load_world_model` uses `weights_only=True` and a strict `load_state_dict(checkpoint["model"])`: extra top-level float keys are safe, new buffers or parameters are not. | `train.py`, `dreamnav/model.py:39-44` |
 | E14 | The model returns collision logits; sigmoid is applied by callers at exactly three sites. | `dreamnav/planner.py:48`, `dreamnav/evaluate.py:266, :293` |
 | E15 | In the planner the risk enters as reward `- collision_weight * risk`, as `survival *= (1 - risk)`, and as the hover fallback `best_risk > risk_threshold`, where `best_risk` is the first-step risk of the winning sequence. Each model is fed its own prediction during rollout. Hidden state is one `[1,1,128]` tensor. Generator seeded once per planner. | `planner.py:14-22, :48-105` |
-| E16 | `evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None, episodes=30, seed=0, split="test")`; episode `k` flies `layout_seed(split, seed + k)` and the same `seed` seeds the planner. `--split` offers `val, test` only. `--world` is one path. `run_episode` discards per-step `info`. | `evaluate.py:122-178`, `cli.py:64-73, :114` |
+| E16 | `evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None, episodes=30, seed=0, split="test")`; episode `k` flies `layout_seed(split, seed + k)` and the same `seed` seeds the planner. `--split` offers `val, test` only. `--world` is one path. `run_episode` keeps only the last `info`, but every key in E7 is obtainable inside it. `--controllers mpc ppo` flies the same layouts once per controller. `check-data` requires all three splits and rejects duplicate `layout_id`. | `evaluate.py:84-178`, `cli.py:64-73, :114`, `check.py:105-106, :154-158` |
+| E16b | With `--val-data` absent, checkpoints record `val_layout_ids`, `data_sources` and a per-source validation loss that zips sources with validation loaders; tests pin `data_sources`. `eval-world` refuses data overlapping the checkpoint's train or val ids. No code reads the manifest `schema_version`; `tests/test_collect_metadata.py:47` asserts it is 2. `compare_episodes.py` iterates only its first argument's keys. `cap_episodes` raises below 1. | `train.py:125-134`, `tests/test_train_sources.py:69-113`, `evaluate.py:223`, `scripts/compare_episodes.py:19`, `data.py:161` |
 | E17 | No controller reads obstacles, but `evaluate()` itself reads `env.obstacles` for `first_course.json` and plots. | `evaluate.py:103, :151-152` |
 | E18 | `eval-world` scores horizons 1/5/10/20 on at most 256 windows, already including per-horizon collision Brier and recall on the model's own rollout, plus one-step Brier, base-rate Brier, recall and precision over all transitions. No ECE, no reliability diagram, one `--data`, no `train` split. LiDAR skill is `1 - model_rmse / persistence_rmse`. | `evaluate.py::evaluate_world`, `scripts/world_matrix.py:32` |
-| E19 | Existing data, all from index 0: `flights-local` (sparse) 200 068 / 20 007 / 20 128 transitions, 503 / 50 / 45 collided episodes; `flights-challenge` 200 196 / 20 128 / 20 013, 479 / 45 / 39. Used ids: train 0–1528, val 1000000–1000155, test 2000000–2000157. `data/flights` has manifests only. | nine `data/*/manifest.json` |
+| E19 | Existing data, all from index 0: `flights-local` (sparse) 200 068 / 20 007 / 20 128 transitions, 503 / 50 / 45 collided episodes; `flights-challenge` 200 196 / 20 128 / 20 013, 479 / 45 / 39. Used ids (including the deleted `data/flights`): train 0–1533, val 1000000–1000155, test 2000000–2000157. `data/flights` has manifests only. The two existing directories share ids across scenarios. | nine `data/*/manifest.json` |
 | E20 | Phase 02 `mixed` = both directories with `--train-transitions 100000`, 60 epochs, rollout 5. A 60-epoch 200k run took about 400 s with five in parallel. Scripted collection ran at about 450 transitions/s. | `scripts/run_world_matrix.sh`, `training.json`, manifests |
 | E21 | `.gitignore` ignores `data/**` except manifests and `runs/*` except listed directories. | `.gitignore` |
 | E22 | 86 test functions in 9 files; none covers `evaluate()`, `run_episode` or `Controller`. No lint or typecheck configured. Goldens available: `scripts/compare_episodes.py`, `compare_training.py`, `compare_forecast.py`. | `tests/`, `scripts/`, `pyproject.toml` |
@@ -49,7 +51,10 @@ The phase ends with a closed-loop table, whatever it shows.
 | `risky` "guided flight" | `risky` and `yaw` wrap the scenario's default scripted pilot: `guided` on sparse, `astar` on challenge. | Guided completes 15% of challenge courses (phase 01), so guided-based risky data there would be mostly timeouts at the first wall. |
 | `risky` ≥ 5× collision events per 10k | See §6 V3; the criterion is restated because an episode holds at most one event (E4). | |
 | "phase 03 evaluation harness" | Built here, minimally: `--layout-offset`, `--split train`, `scripts/nav_compare.py` (Wilson, exact McNemar). | E23. |
-| hover threshold "fires on the same fraction on `val-mpc`" | `threshold' = sigmoid(a · logit(0.85) + b)`, requiring `a > 0`. | Platt scaling with `a > 0` is monotone, so this fires on exactly the same decisions, which satisfies the TL rule without a quantile estimate. |
+| hover threshold "fires on the same fraction on `val-mpc`" | Single model: `threshold' = sigmoid(a · logit(0.85) + b)`, requiring `a > 0`. Ensemble: the TL quantile rule on the ensemble's mean calibrated probability (§4.2 W4). | For one model, Platt scaling with `a > 0` is monotone, so the mapped threshold fires on exactly the same decisions. Members have different maps, so the ensemble needs the quantile. |
+| W4 "score with the mean prediction" | Each member is scored on its own rollout and the scores are averaged. | Scoring a mean observation is optimistic: arrival uses the norm of a mean offset and clearance the minimum of a mean scan (`planner.py:58-65`). Averaged scores are still exact for one model. |
+| W3 optional | Per-horizon calibrated collision metrics are **core**; only the extra precision column stays optional. | Platt is fitted on one-step logits but the planner uses steps 2–10 as well (§8). |
+| new sets start at index 100000 in every split | Starts are staggered per split (§5). | `collect` seeds its noise from the start index (E5), so equal starts would give train, val and test the same random-pilot action sequences. |
 | baseline model | `runs/world-matrix/mixed/seed0/world.pt`, default planner settings. | Phase 03 has no results. |
 
 ## 4. Scope
@@ -62,26 +67,43 @@ plan approval, because the W and E plans depend on what the stage before measure
 
 **D1 `dreamnav data-stats --data DIR --split SPLIT [--output FILE]`** (`dreamnav/datastats.py`): the TL list of
 statistics, per pilot and per scenario. Scenario comes from the episode field, else the manifest `env_config`.
-Gate passages are counted from `positions` and `gates` as `check.py` does. Collision events = episodes with
-any `collisions`. Run on the six existing split directories; tables go to `results.md`. **Review gate 1.**
+Missing `pilot` or `scenario` fields count as `"legacy"`. Gate passages are counted from `positions` and
+`gates` as `check.py` does. Collision events = episodes with any `collisions`; the tool also reports the
+fraction of collisions that end within 0.2 m of the floor or ceiling. Run on the six existing split directories; tables go to `results.md`. **Review gate 1.**
 
 **D2 schema 3, training inputs, guards.**
-- `collect` writes per-episode `scenario`; manifest gets `schema_version: 3`, `mix`, `eval_only`.
-- `--val-data` and per-directory `--train-transitions` as in §3.
+- `collect` writes per-episode `scenario`; manifest gets `schema_version: 3`, `mix`, `eval_only`. The manifest
+  `pilot` field keeps today's value for the default mix and is `"mix"` otherwise. The test that asserts
+  version 2 is updated. The checkpoint's own `schema_version` is a different field and does not change.
+- `--val-data` and per-directory `--train-transitions` as in §3 (`0` maps to no cap). With `--val-data`, the
+  checkpoint's `val_layout_ids` are the ids of those sets, `data_sources` gains a separate `val` list, and the
+  per-source validation loss is keyed by validation directory. Without it, all three are as today. A test
+  asserts these fields.
 - `train_world` refuses any train or validation input whose manifest split is `test`, whose manifest has
-  `eval_only: true`, or that contains a `layout_id >= 2_000_000`. `collect` refuses to fly any id in
-  `[2_500_000, 3_000_000)` (the phase 03 reservation, taken whole because its smoke range has no stated end).
+  `eval_only: true`, or that contains a `layout_id >= 2_000_000`.
+- One shared helper refuses to fly any id in `[2_500_000, 3_000_000)` (the phase 03 reservation, taken whole
+  because its smoke range has no stated end). `collect` and `evaluate` both call it; `evaluate` has an explicit
+  `--allow-reserved` flag for phase 03's own use.
+- `collect` writes its manifest in a `finally` block, so an aborted run leaves a readable directory.
 - `scripts/merge_episodes.py SRC... --output DST`: renumbers episode files, refuses duplicate `layout_id`,
-  mixed splits or differing `env_config`, writes a merged manifest.
+  mixed splits, mixed scenarios or differing `env_config`, writes a merged manifest.
 
 **D3 pilot registry.** `--pilots name:weight,...` on `collect`. Names: `random, guided, astar` (alias `route`),
 `risky`, `yaw`. The default spec must reproduce today's episodes bit for bit: the per-episode choice consumes
 the single `rng.random()` draw against cumulative weights in the order given, and the noise draws keep their
 order (E5). New pilots draw from a separate generator seeded from `(seed, episode)` so they never shift the
-main stream.
-- `risky`: base pilot; at each segment start, with probability 0.3, a 1–3 s segment that flies along the
-  shortest LiDAR ray at a speed fraction uniform in [0.3, 1.0]; otherwise a 1–3 s base segment.
-- `yaw`: base pilot with the yaw-rate channel replaced by a value uniform in [-1, 1], held for 1–2 s segments.
+main stream. Every episode, whatever its pilot, still consumes the main stream's per-episode draw and its
+8-step noise draws in today's order.
+- `risky`: base pilot; at each segment start, with probability 0.3, a 1–3 s excursion; otherwise a 1–3 s base
+  segment. An excursion flies **horizontally** toward the shortest ray of the horizontal LiDAR ring only (the
+  ±45° rings would mostly find the floor, E3) at a speed fraction uniform in [0.3, 1.0], vertical and yaw
+  commands zero, plus `.2 * noise` like the base pilot. The plan names the frame conversion from the LiDAR
+  code and tests it: in a room with one box, an excursion reduces the distance to that box.
+- `yaw`: base pilot (with its `.2 * noise`), then the yaw-rate channel is overwritten by a value uniform in
+  [-1, 1], held for 1–2 s segments.
+- On challenge, the base `PathPilot.action` is called on every step, including during excursions, so its path
+  index keeps tracking. It cannot replan (E6): after a long excursion it may fail to rejoin and the episode
+  times out or crashes. That is accepted for collision data, and D1 reports the outcome mix.
 
 **D4 route.** `astar`/`route` is D3's wrapper around the unchanged `PathPilot`. Add a test that `Controller`
 and `CEMPlanner` never touch `env.obstacles`, `env.paths` or `env.gates` (scoped to those classes, E17).
@@ -93,76 +115,127 @@ off-route or near-miss coverage is low, and then with real replanning through `l
 `layout_seed(split, layout_offset + seed + k)`; the controller still receives `seed`) and `train` added to
 `--split`. Logged episodes carry every key in E7 plus `scenario`, `pilot` = controller name,
 `next_observations` = `info["model_next_observation"]`. The manifest records split, offset and range, and
-`eval_only: true` when split is `test`. Without the flag, `episodes.csv` is unchanged.
+`eval_only: true` when split is `test`. Without the flag, `episodes.csv` is unchanged. Logging rules, so that
+the output is directly usable by `train-world`:
+- episodes go to `DIR/<split>/`, one scenario and exactly one controller per logging run (more than one
+  controller with `--log-episodes` is refused, since each would repeat the layouts, E16);
+- each episode file is written as soon as it is flown, and the manifest in a `finally` block;
+- `--log-transitions N` stops the run once N transitions are logged; `--episodes` remains the cap.
+
+**Range pre-scan.** Before a challenge range is registered, a script calls `challenge_layout` on every id of
+the needed span (E3b). A range is used only if the whole span generates; otherwise its start moves to the next
+fully generable span, and if none exists within 10 000 ids the phase stops and reports.
 
 **D6, D7 collections.** Ranges in §5. Planner-flown sets use the baseline model. D7's `train-collision` is
 `risky:0.6,<base>:0.2,yaw:0.2` per scenario, 50k each. `mpc-train` is 50k per scenario, at most 5 000 episodes
-each. A 5-episode timing run per scenario precedes every planner-flown collection.
+each. `val-mpc` and `test-mpc` are 10k per scenario, at most 1 000 episodes each (TL's 2 000 per set); a set
+that hits its cap is kept as collected and its count reported. If V5 falls short, `val-mpc` or the
+default-mix validation sets are extended, never with risky data. A 5-episode timing run per scenario precedes
+every planner-flown collection, and its estimate is written to `results.md` before any run over an hour.
 
 ### 4.2 Stage W — world model
 
 **W1 Platt calibration.** Checkpoint gains float keys `collision_a`, `collision_b`, `risk_threshold`; absent
-keys mean `1, 0` and the `MPCConfig` value. One helper replaces the three sigmoid sites (E14).
-`dreamnav calibrate --world CKPT --data DIR... --output NEW` fits `(a, b)` by NLL on one-step predictions over
-the `val/` of the given directories, refuses `a <= 0`, refuses to overwrite. `eval-world` gains ECE (10 bins),
-a reliability diagram, multiple `--data`, and `--max-windows 0` for all windows.
+keys mean `1, 0` and the `MPCConfig` value. They are stored as Python floats (NumPy scalars would break
+`weights_only=True` loading, E13); a test reloads a calibrated checkpoint through `load_world_model`. One
+helper replaces the three sigmoid sites (E14) and keeps the planner's existing NaN-to-1 handling.
+- **Threshold precedence.** The planner uses the checkpoint's `risk_threshold` when the key is present, else
+  `MPCConfig.risk_threshold`. `--uncalibrated` on `evaluate`/`demo` ignores all three keys (run C of E1). A
+  test asserts that a calibrated checkpoint makes the planner compare against `sigmoid(a·logit(.85)+b)`.
+- `dreamnav calibrate --world CKPT --data DIR... --output NEW` fits `(a, b)` by NLL on one-step predictions
+  over the `val/` of the given directories; it refuses `a <= 0`, refuses to overwrite, and refuses any
+  directory whose manifest `mix` contains `risky`.
+- `eval-world` gains ECE (10 bins), a reliability diagram, multiple `--data`, `--max-windows 0` for all
+  windows, and calibrated collision Brier and recall at horizons 1/5/10 (the core part of W3).
 
 **Early stopping.** `train-world --patience N` (default off, behaviour unchanged) with `--epochs` as the cap.
 
 **W2 (optional)** rollout 5 vs 10 on the existing mixed data, 3 seeds each, patience 8, cap 100.
-**W3 (optional)** per-horizon precision and calibrated probabilities in `eval-world` (the rest exists, E18).
+**W3 (optional remainder)** per-horizon precision in `eval-world`.
 
-**W4 ensemble.** `--world` takes several checkpoints. Each model keeps its own hidden state and rolls out on
-its own predictions. A candidate is valid only if valid under every model. Score = single-model score computed
-on the mean predicted observation and the mean calibrated risk. `--disagreement-weight w` (default 0) subtracts
-`w ×` the across-model standard deviation of predicted LiDAR ranges, averaged over rays and horizon. Hover
-threshold for an ensemble = mean of the members' `risk_threshold`. One checkpoint, identity calibration,
-`w = 0` must equal today's planner exactly. Latency for 1 and 3 models is measured against the 100 ms step;
-if the 3-model p95 exceeds it, that is reported at gate 2 before any ensemble flight.
+**W4 ensemble.** `--world` takes several checkpoints.
+- Each member keeps its own hidden state, rolls out on its own predictions and is scored exactly as today on
+  its own rollout with its own calibrated risk. A candidate's score is the mean of the member scores.
+- A candidate is valid only if valid under every member. Because that raises fallbacks with ensemble size,
+  `episodes.csv` gains fallback counts by reason (no valid candidate, risk above threshold, non-finite
+  observation) so E1 can tell them apart.
+- Hover rule: mean over members of the calibrated first-step risk of the winning sequence, against an
+  ensemble threshold. `calibrate --ensemble CKPT... --data DIR... --output FILE.json` computes it as TL
+  prescribes: the value exceeded by the ensemble-mean one-step probability on `val-mpc` as often as 0.85 is
+  exceeded by the members' uncalibrated probabilities (mean of the members' fractions). If that fraction is
+  zero, the threshold is the mean of the members' thresholds. `--ensemble-config FILE.json` supplies it.
+- `--disagreement-weight w` (default 0) subtracts `w ×` the across-member population standard deviation of
+  predicted LiDAR ranges, averaged over rays and horizon. The term is skipped when `w == 0` or there is one
+  member, so it can never introduce NaN.
+- One checkpoint, identity calibration, `w = 0` must equal today's planner exactly; the golden must include
+  at least one episode with a hover fallback.
+- Latency for 1 and 3 members is measured; the 3-member p95 must be under the 100 ms step. If the member loop
+  misses it, the rollout is vectorised; if it still misses, the phase stops at gate 2 before any ensemble flight.
 
 **W5 retraining.** Configs as in TL (each about 400k; `mixed-200k` = phase 02 checkpoints, reference only),
 3 seeds, patience 8, cap 100, validation = `--val-data` on the planner-like set. Shortlist rule as in TL,
-written to `predictions.md` before training. **Review gate 2.** Test sets are read once, after the shortlist.
+written to `predictions.md` before training. Each run's `pos_weight` is recorded; the configs are comparable
+on validation loss only if it is the same for all (it is clamped at 20 today, E12). A timing estimate from one
+run precedes the batch. **Review gate 2.** Test sets are read once, after the shortlist.
 
 ### 4.3 Stage E — closed loop
 
 **E1** as in TL: step 1 on 50 val courses per scenario (runs A–D, at most 600 episodes), step 2 on 100 fresh
-test courses per scenario (600 episodes), logged `eval_only`. The winner of A/B is the (config, single or
-ensemble) pair with the highest success rate pooled over both scenarios. Run C's outcome fixes calibrated vs
-uncalibrated for both final models; run D's fixes the ensemble's disagreement weight. `scripts/nav_compare.py`
-reports Wilson intervals and exact McNemar tests on success, paired by course.
+test courses per scenario (600 episodes), logged `eval_only`. Decision rules, all on the 100 pooled selection
+courses, with one ordering throughout: higher success rate, then fewer collisions, then more waypoints reached.
+1. Winner = best of the four (config, single or ensemble) cells of runs A and B; a full tie goes to the
+   single model, then to the first config in the shortlist.
+2. Run C flies the winner uncalibrated. Calibration is kept unless C is strictly better under the ordering.
+3. Run D flies the winner's config as an ensemble at weight 0.5, with the calibration setting from rule 2.
+   Weight 0.5 is used in step 2 only if D is strictly better than that config's run B cell. If rule 2 chose
+   uncalibrated, D and B differ in calibration as well as weight; this is recorded with the result.
+4. Step 2 flies the baseline, the winning config's seed 0, and its ensemble, with the settings from rules 2–3.
+
+`scripts/nav_compare.py` reports Wilson intervals and exact McNemar tests on success, paired by course.
 **E2** hand-off: `runs/world-v2/` (un-ignored in `.gitignore`), README commands, `results.md` section.
 
 ## 5. Layout ranges (to be copied into `seed-ranges.md` with exact ends after each collection)
 
 Reserved, never flown or trained on here: test **2500000–2599999** (phase 03 matrix at 2500000–2500099) and
-**2600000–2999999** (phase 03 pilots and smokes). Already used: train 0–1528, val 1000000–1000155,
+**2600000–2999999** (phase 03 pilots and smokes). Already used: train 0–1533, val 1000000–1000155,
 test 2000000–2000157. PPO trained on random train ids, which does not concern world-model data.
+
+Overlap is judged per (scenario, id): the existing sparse and challenge sets already share ids, and a layout id
+means a different course in each scenario. Index starts differ between splits so that no two `collect` runs
+share a noise seed. Challenge starts are nominal until the pre-scan (§4.1) confirms them.
 
 | Set | Split | Index start (sparse / challenge) |
 |---|---|---|
 | `train-collision` | train | 100000 / 110000 |
 | `mpc-train` | train | 120000 / 130000 |
 | `train-recovery` (conditional) | train | — / 140000 |
-| `val-sparse-v2`, `val-challenge-v2` | val | 100000 / 110000 |
-| `val-mpc` | val | 120000 / 130000 |
-| E1 selection courses (50) | val | 150000–150049, both scenarios |
-| `test-sparse-v2`, `test-challenge-v2` | test | 100000 / 110000 |
-| `test-mpc` | test | 120000 / 130000 |
-| `test-collision` | test | 140000 / 145000 |
-| E1 final courses (100) | test | 200000–200099, both scenarios |
-| pilots, smokes, timing runs | val | 900000 onward |
+| `val-sparse-v2`, `val-challenge-v2` | val | 300000 / 310000 |
+| `val-mpc` | val | 320000 / 330000 |
+| E1 selection courses (50) | val | 350000–350049, both scenarios |
+| `test-sparse-v2`, `test-challenge-v2` | test | 400000 / 410000 |
+| `test-mpc` | test | 420000 / 430000 |
+| `test-collision` | test | 440000 / 445000 |
+| E1 final courses (100) | test | 450000–450099, both scenarios |
+| pilots, smokes, timing runs | train / val | 900000 onward / 950000 onward; never test |
 
 ## 6. Verification criteria and pre-registered predictions
 
 Criteria (a task is not done until they hold, or the failure is reported at a gate):
 - **V1** Default `collect` on sparse and on challenge is identical before and after D2–D3 under
-  `scripts/compare_episodes.py`, ignoring only the added `scenario` key.
+  `scripts/compare_episodes.py` with the golden as its first argument (it iterates only that side's keys,
+  E16b), plus an assertion that `scenario` is the only added key.
 - **V2** `evaluate` without new flags gives the same outcome columns in `episodes.csv` before and after D5, W1
   and W4; `train-world` and `eval-world` without new flags pass `compare_training.py` / `compare_forecast.py`.
-- **V3** `risky` (20k sample per scenario): collided-episode fraction at least 0.8, or collision events per 10k
-  transitions at least 5× its base pilot's, whichever is met; and the `< 0.3 m` near-miss fraction at least 2×
-  the base pilot's. `yaw`: commanded `|yaw_rate| > 0.2` on at least 30% of steps.
+- **V3** On a 20k sample per scenario, with the base pilot's own numbers measured and reported first:
+  - `risky` collided-episode fraction at least 0.6 (TL's "5× events per 10k" is kept as a reported number,
+    not a criterion: an episode holds at most one event, E4, and the ratio is undefined for a base near 0);
+  - at least 70% of `risky` collisions end more than 0.2 m from floor and ceiling, i.e. against an obstacle
+    or wall and not from a dive;
+  - `risky` `< 0.3 m` near-miss fraction at least twice the base pilot's and at least 0.02;
+  - `yaw`: commanded `|yaw_rate| > 0.2` on at least 30% of steps (TL's bar; a correct pilot gives about 80%,
+    so this only catches a broken one, and the measured value is reported).
+  The three `risky` thresholds are this spec's own; if the base pilot's measured numbers make one of them
+  meaningless, that is raised at gate 1 and not adjusted silently.
 - **V4** Each leakage guard rejects a known-bad fixture and accepts a known-good one.
 - **V5** Planner-like validation holds at least 100 collision events.
 
@@ -196,23 +269,31 @@ Predictions (written to `predictions.md` before the run; failure is a result, no
 - Step 1 of E1 uses 50 courses per scenario; differences of a few courses between runs are within noise and
   the selection is made anyway, as TL prescribes.
 - `test-collision` is risky-pilot data and is reported as a stress test only.
+- Platt parameters are fitted on teacher-forced one-step logits, but the planner applies them to open-loop
+  steps 2–10 too. Calibration shrinks the collision penalty and raises survival for a fixed weight, so the
+  planner may become less cautious. The per-horizon calibrated metrics show how far the fit carries; run C
+  tests the effect in flight, but only on a winner that was itself chosen under calibration.
+- Schema 3 adds fields only. Nothing reads the manifest version, so "readers accept 1, 2, 3" is checked by
+  loading one fixture of each, not by a version branch.
 
 ## 9. Guards
 
 G1 `compare_episodes.py` golden for V1, captured to WSL `~/dreamnav-golden/p04/` before any code edit.
 G2 `episodes.csv` outcome-column comparator (`scripts/compare_nav_episodes.py`) with a known-bad pair, golden
 captured before any code edit. G3 `compare_training.py` and `compare_forecast.py` goldens. G4 leakage-guard
-fixtures (V4). G5 a range check script that reads every manifest under `data/` and fails on any overlap between
-sets or with the reserved ranges, proven on a synthetic overlapping pair. G6 `git check-ignore` confirms raw
+fixtures (V4). G5 a range check script that reads every manifest under `data/` and fails on any overlap, per
+(scenario, id), between sets or with the reserved ranges; proven on a synthetic overlapping pair and required
+to pass on today's `data/`. G6 `git check-ignore` confirms raw
 episodes stay ignored and `runs/world-v2/**/world.pt` is tracked.
 
 ## 10. Draft live-smoke checklist (real WSL runs, outputs under `/tmp` unless stated)
 
-Stage D: (1) `collect` 2k transitions with each of `risky`, `yaw`, default, both scenarios, then `data-stats`
-and `check-data` on each; (2) `evaluate --controllers mpc --split train --layout-offset 900000 --episodes 2
---log-episodes` on both scenarios, then `data-stats` and a 1-epoch `train-world` on the logged directory;
-(3) `train-world` 1 epoch on existing data plus a train-only directory with `--val-data`; (4) `train-world`
-on a test-split log must refuse.
+Stage D: (1) `collect` 2k train-split transitions with each of `risky`, `yaw`, default, both scenarios, then
+`data-stats` on each (`check-data` needs all three splits, so it is not used here); (2) `evaluate --controllers
+mpc --split train --layout-offset 900000 --episodes 2 --log-episodes` on both scenarios, then `data-stats` and
+a 1-epoch `train-world` on the logged directory with `--val-data` pointing at existing data; (3) `train-world`
+1 epoch on existing data plus a train-only directory with `--val-data`; (4) `train-world` on a test-split log
+must refuse; (4b) `collect` and `evaluate` at a reserved id must refuse.
 Stage W: (5) `calibrate` the baseline on real validation data and `eval-world` before/after; (6) one MPC
 episode per scenario with the calibrated checkpoint, and one with a 3-checkpoint ensemble, latency recorded.
 Stage E: the E1 flights are the smoke; (7) one command from the E2 hand-off section run verbatim.
@@ -223,3 +304,28 @@ Stage E: the E1 flights are the smoke; (7) one command from the E2 hand-off sect
   mount before each delegation. Collections, training, calibration and flights run on Claude in WSL.
 - One-line commits, no trailers. Nothing is pushed.
 - Report figures: at most four (dataset statistics, reliability before/after, W5 skill and Brier, E1 outcomes).
+
+## 12. Review fold-in (rev 1 → rev 2)
+
+| Finding | Resolution |
+|---|---|
+| B1 `risky` would dive at the floor; V3 could not fail | Horizontal ring and horizontal flight only; V3 restated with absolute floors and a floor/ceiling check. |
+| B2 `--log-episodes` could not produce the D6/D7 sets | `DIR/<split>/`, one controller, per-episode writes, manifest in `finally`, `--log-transitions`. |
+| B3 a failing challenge id aborts a run | Range pre-scan; manifests written in `finally`. |
+| S1 calibrated threshold never used | Precedence rule, `--uncalibrated`, test. |
+| S2 ensemble threshold deviated from TL unrecorded | TL quantile rule restored; recorded in §3. |
+| S3 mean-observation scoring is optimistic | Mean of member scores; recorded in §3. |
+| S4 fallbacks grow with ensemble size | Fallback counts by reason. |
+| S5 NaN from the disagreement term | Term skipped for `w == 0` or one member; population std. |
+| S6 one-step fit used on steps 2–10 | Disclosed in §8; per-horizon calibrated metrics made core. |
+| S7 range check fails on existing data | Overlap is per (scenario, id). |
+| S8 smokes 1 and 2 could not pass | `check-data` dropped there; `--val-data` added; smoke ranges per split. |
+| S9 `--val-data` checkpoint metadata undefined | Fields specified and tested. |
+| S10 reservation guard on `collect` only | Shared helper, also in `evaluate`, with `--allow-reserved`. |
+| S11 `risky` on challenge without replanning | `PathPilot.action` called every step; failure to rejoin accepted and reported. |
+| S12 identical noise seeds across splits | Staggered starts in §5. |
+| S13 noise handling of new pilots undefined | Defined in D3. |
+| S14 E1 selection rule incomplete | Decision rules 1–4, with TL's tie-breaks. |
+| Minor: E3, E16, E19 wording; schema test; `compare_episodes` direction; cap 0; NumPy floats; NaN-to-1 | Corrected in §2, D2, W1, V1. |
+| Dropped TL items: 2 000-episode cap, V5 remedy, no Platt on risky data, `"legacy"`, timing estimates, 100 ms as a requirement | Restored in D1, D6/D7, W1, W4, W5. |
+| Not verified by the review: the test count in E22; how often `challenge_layout` fails in the new ranges | The pre-scan measures the second; the first is re-counted at the stage D baseline run. |
