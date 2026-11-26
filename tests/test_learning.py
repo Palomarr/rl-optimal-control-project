@@ -109,3 +109,45 @@ def test_forecasts_use_matched_windows_and_count_short_collision_episodes(tmp_pa
     assert {v["samples"] for v in metrics["horizons"].values()} == {2}
     assert metrics["one_step_collision_all_transitions"]["transitions"] == 52
     assert metrics["one_step_collision_all_transitions"]["positive_transitions"] == 1
+
+
+def test_forecasts_report_physical_unit_errors_and_base_rate_brier(tmp_path):
+    import json
+    from dataclasses import asdict
+    from dreamnav.evaluate import evaluate_world
+
+    directory = tmp_path / "data/test"
+    directory.mkdir(parents=True)
+    length = 45
+    obs = np.ones((length, 44), dtype=np.float32)
+    target = obs.copy()
+    target[:, 32:35] += .1
+    target[:, 35:38] += .2
+    target[:, 41:44] += .3
+    ended = np.zeros(length, dtype=bool)
+    ended[-1] = True
+    np.savez(directory / "episode-000000.npz", observations=obs, next_observations=target,
+             actions=np.zeros((length, 4), dtype=np.float32), collisions=ended,
+             goal_changed=np.zeros(length, dtype=bool), terminated=ended,
+             truncated=np.zeros(length, dtype=bool), sensor_validity=np.ones((length, 32), dtype=bool),
+             layout_id=2_000_000)
+    cfg = asdict(EnvConfig())
+    (directory / "manifest.json").write_text(json.dumps({"env_config": cfg}))
+    model = GRUWorldModel(np.zeros(44, dtype=np.float32), np.full(44, 2., dtype=np.float32))
+    with torch.no_grad():
+        model.delta.weight.zero_()  # Each step then adds bias * std: a known drift, unlike persistence.
+        model.delta.bias[32:35] = .005
+        model.delta.bias[35:38] = .01
+        model.delta.bias[41:44] = .01
+    checkpoint = tmp_path / "world.pt"
+    torch.save({"model": model.state_dict(), "env_config": cfg,
+                "train_layout_ids": [0], "val_layout_ids": [1_000_000]}, checkpoint)
+    evaluate_world(checkpoint, tmp_path / "data", tmp_path / "results", max_windows=100)
+    metrics = json.loads((tmp_path / "results/forecast.json").read_text())
+    assert set(metrics["horizons"]) == {"1", "5", "10", "20"}
+    for steps, horizon in metrics["horizons"].items():
+        for name, value, drift in [("velocity", .1, .01), ("attitude", .2, .02), ("goal_offset", .3, .02)]:
+            assert horizon[f"persistence_{name}_rmse"] == pytest.approx(value, abs=1e-4)
+            assert horizon[f"{name}_rmse"] == pytest.approx(abs(drift * int(steps) - value), abs=1e-4)
+    block = metrics["one_step_collision_all_transitions"]
+    assert block["base_rate_brier_score"] == pytest.approx((1 / 45) * (44 / 45))
