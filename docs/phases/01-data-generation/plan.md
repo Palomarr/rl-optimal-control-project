@@ -16,7 +16,7 @@ $PY -m pytest -q -p no:cacheprovider
 
 | Task | Owner | State | Commit |
 |---|---|---|---|
-| T0 goldens + compare script | Claude | todo | |
+| T0 goldens + compare script | Claude | done (3 proofs pass; sparse golden reproduces) | "Add spec, plan and golden compare script" |
 | T1 `layouts.py` | Qwen | todo | |
 | T2 env integration | Qwen | todo | |
 | T3 `PathPilot` | Qwen | todo | |
