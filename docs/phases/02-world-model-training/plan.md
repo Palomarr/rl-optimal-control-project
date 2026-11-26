@@ -9,9 +9,9 @@ update it as tasks close (never re-derive from `git log`).
 | T1 | `cap_episodes` + multi-directory `train_world` + CLI | Qwen, Claude-written tests | done 2026-11-26 (first Qwen diff accepted; 82 passed, G1 exit 0, mixed smoke, 9/9 known-bads killed) |
 | T2 | Physical-unit errors and base-rate Brier in `evaluate_world` | Qwen, Claude-written tests | done 2026-11-26 (first Qwen diff accepted; G2 exit 0 on both, 3/3 known-bads killed) |
 | T3 | `scripts/world_matrix.py` (table, predictions, figures) | Qwen, Claude-written tests | done 2026-11-26 (first Qwen diff accepted; 104 passed, 10/10 known-bads killed) |
-| T4 | Run scripts, `.gitignore`, the fifteen training runs, extension decision | Claude | todo |
-| T5 | The 32 evaluations, matrix, results | Claude | todo |
-| T6 | Gates, smokes, docs, merge, handoff | Claude | todo |
+| T4 | Run scripts, `.gitignore`, the fifteen training runs, extension decision | Claude | done 2026-11-26 (extension fired: `base-half/seed0` best epoch 30, all fifteen rerun at 60; determinism rerun identical at 30 and 60) |
+| T5 | The 32 evaluations, matrix, results | Claude | done 2026-11-26 (32 forecasts, shipped rows identical to goldens, 128 cells; Q1–Q4b and Q6 pass, Q5 fails; `val_loss.png` widened) |
+| T6 | Gates, smokes, docs, merge, handoff | Claude | done 2026-11-26 (104 passed, smoke, G1, G2, G4 + known-bad, §8.5 and §8.6 recorded in `results.md`; merged to local `main`, not pushed) |
 
 Riskiest first: T1 changes the training path every later task depends on. Droppable, in this order if
 time runs out: figure 1 (validation-loss panels), then figures 2–3. `matrix.json`, the tables and

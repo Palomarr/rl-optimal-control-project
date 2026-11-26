@@ -200,6 +200,24 @@ Acceptance checks: 32 `forecast.json` (16 with 871 windows, 16 with 860); the tw
 identical to the T0 goldens (`scripts/compare_forecast.py` exit 0 for both); `matrix.json` has 128
 cells and 32 collision rows.
 
+## Final gates and consumption smokes (spec §7, §8)
+
+Run on 2026-11-26 at `baa1d8a`, after the last code change, all outputs under `/tmp/p02/final`.
+
+| Check | Result |
+|---|---|
+| `pytest -q` | 104 passed |
+| `dreamnav smoke` | exit 0 |
+| G1 (2-epoch D-base training against the `7a0a373` golden) | identical, exit 0 |
+| G2 (shipped model on both test sets against the goldens) | identical, exit 0 for both |
+| G4 (`git status --porcelain -- runs data`) | empty. Known-bad: in a scratch clone, `demo` without `--output` modifies three files under `runs/demo` |
+| §8.5 `demo --controller mpc --world runs/world-matrix/mixed/seed0/world.pt --scenario challenge` | exit 0, video decodes (19 frames). The single episode collided after 1.8 s with no waypoint reached |
+| §8.6 `evaluate --controllers mpc --world runs/world-matrix/base/seed0/world.pt --episodes 5 --split val` | exit 0. 5 of 5 sparse courses completed, no collisions, mean latency 17 ms |
+
+The last two rows show that the planner loads and runs the new checkpoints. They are not navigation
+results: one challenge episode and five checkpoint-selection layouts say nothing about success rates.
+The crash in the single challenge episode is a reason to run the navigation evaluation, not a finding.
+
 ## What the numbers do not show
 
 - **Nothing about flying.** These are open-loop forecast errors. Whether a planner using the mixed or
