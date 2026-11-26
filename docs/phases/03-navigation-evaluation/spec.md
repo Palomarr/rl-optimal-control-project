@@ -1,5 +1,14 @@
 # Phase 03 — Navigation evaluation (spec, rev 2)
 
+> **Phase 04 note (2026-11-26).** From phase 04 stage D on, `dreamnav evaluate` refuses layout ids
+> 2500000–2999999 (this phase's reserved test layouts) unless `--allow-reserved` is passed
+> (`allow_reserved=True` from Python). Without it the command exits 2 with `... reserved ... Pass
+> --allow-reserved`: that is the guard, not a broken run. Every command in this document that flies
+> `--layout-offset 500000` or `600000` on the test split (the matrix runner, the pilots, the T1 smoke and
+> known-bads, the dry run) and every test that calls `evaluate(..., layout_offset=6xx_xxx)` needs the flag
+> or the argument. Phase 04 also implements `--layout-offset` itself (its plan, T5), so T1 here is to be
+> re-scoped when this plan is revised after phase 04.
+
 Branch `phase/navigation-evaluation` off `main` @ `7b323e3`. Date 2026-11-26.
 Rev 2 folds in the adversarial review (6 blockers, 12 should-fix, 7 nits); see §10.
 
