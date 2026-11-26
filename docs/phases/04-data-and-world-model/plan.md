@@ -1759,8 +1759,12 @@ spec §5. `W` is the baseline checkpoint; planner settings are the defaults.
    for `val-mpc`, `test-mpc`; 4999 for `test-collision` (445000–449999); 50 for 350000 and 100 for 450000
    (stage E courses, reserved now). A start that moves is recorded; `span_start = None` stops the phase.
 2. **`seed-ranges.md`**: reserved ranges first (2500000–2599999, 2600000–2999999; the phase 03 files give
-   no upper end, so the whole block is reserved), then used ranges (train 0–1533, val 1000000–1000155,
-   test 2000000–2000157), then every range of this plan with purpose (train / val / eval-only) and, after
+   no upper end, so the whole block is reserved), then used ranges, one row per directory and never
+   dropped when a directory is retired: `data/flights` (sparse, **retired**, raw data deleted) train 0–1533,
+   val 1000000–1000147, test 2000000–2000157; `data/flights-local` (sparse) train 0–1528, val
+   1000000–1000155, test 2000000–2000136; `data/flights-challenge` train 0–1325, val 1000000–1000132,
+   test 2000000–2000126; no new range of either scenario may enter train 0–1533, val 1000000–1000155 or
+   test 2000000–2000157. Then every range of this plan with purpose (train / val / eval-only) and, after
    each collection, its exact end. Smoke and timing ranges (900000+, 950000+) are listed as such.
 3. **Timing runs** before any planner-flown collection: 5 episodes per scenario with
    `evaluate --controllers mpc --world $W --split train --layout-offset 900300 --log-episodes /tmp/...`.
