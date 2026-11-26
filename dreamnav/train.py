@@ -9,7 +9,7 @@ from torch.nn import functional as F
 from torch.utils.data import DataLoader
 
 from .config import config_dict, layout_seed, save_json
-from .data import EpisodeWindows, read_episodes, training_statistics
+from .data import EpisodeWindows, cap_episodes, read_episodes, training_statistics
 from .model import GRUWorldModel, prediction_difference
 
 
@@ -47,26 +47,54 @@ def batch_loss(model, batch, positive_weight, rollout_steps=0):
     return loss
 
 
-def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, device="cpu", rollout_steps=5):
+def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, device="cpu",
+                rollout_steps=5, train_transitions=None):
     if epochs < 1 or batch_size < 1 or length < 2 or rollout_steps < 0:
         raise ValueError("Use positive epochs/batch size, sequence length >= 2 and rollout_steps >= 0.")
     seed_everything(seed)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    training = read_episodes(Path(data_dir) / "train")
-    validation = read_episodes(Path(data_dir) / "val")
+    directories = [Path(data_dir)] if isinstance(data_dir, (str, os.PathLike)) else [Path(d) for d in data_dir]
+    if not directories:
+        raise ValueError("Give at least one data directory.")
+    sources, env_configs, directory_val, training, validation = [], [], [], [], []
+    reference_config = None
+    for directory in directories:
+        manifests = [json.loads((directory / split / "manifest.json").read_text()) for split in ["train", "val"]]
+        if manifests[0]["env_config"] != manifests[1]["env_config"]:
+            raise ValueError("Training and validation environment configurations differ.")
+        env_config = manifests[0]["env_config"]
+        without_scenario = {key: value for key, value in env_config.items() if key != "scenario"}
+        if reference_config is None:
+            reference_config = without_scenario
+        elif without_scenario != reference_config:
+            raise ValueError("Data directories differ in environment configuration beyond scenario.")
+        env_configs.append(env_config)
+        train_episodes = cap_episodes(read_episodes(directory / "train"), train_transitions)
+        val_episodes = read_episodes(directory / "val")
+        training.extend(train_episodes)
+        validation.extend(val_episodes)
+        directory_val.append(val_episodes)
+        train_layout_ids = sorted({int(ep["layout_id"]) for ep in train_episodes})
+        val_layout_ids = sorted({int(ep["layout_id"]) for ep in val_episodes})
+        sources.append({"directory": str(directory), "scenario": env_config["scenario"],
+                        "train_transitions_cap": train_transitions, "train_episodes": len(train_episodes),
+                        "train_transitions": sum(len(ep["actions"]) for ep in train_episodes),
+                        "val_episodes": len(val_episodes),
+                        "val_transitions": sum(len(ep["actions"]) for ep in val_episodes),
+                        "train_layouts": len(train_layout_ids), "val_layouts": len(val_layout_ids),
+                        "train_layout_ids": train_layout_ids, "val_layout_ids": val_layout_ids})
     train_ids = {int(ep["layout_id"]) for ep in training}
     val_ids = {int(ep["layout_id"]) for ep in validation}
     if train_ids & val_ids:
         raise ValueError("Training and validation layouts overlap.")
-    manifests = [json.loads((Path(data_dir) / split / "manifest.json").read_text()) for split in ["train", "val"]]
-    if manifests[0]["env_config"] != manifests[1]["env_config"]:
-        raise ValueError("Training and validation environment configurations differ.")
     mean, std = training_statistics(training)
     model = GRUWorldModel(mean, std).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=3e-4)
     train_loader = DataLoader(EpisodeWindows(training, length), batch_size=batch_size, shuffle=True)
     val_loader = DataLoader(EpisodeWindows(validation, length), batch_size=batch_size)
+    val_source_loaders = ([DataLoader(EpisodeWindows(episodes, length), batch_size=batch_size)
+                           for episodes in directory_val] if len(directories) > 1 else None)
     positives = sum(ep["collisions"].sum() for ep in training)
     total = sum(len(ep["actions"]) for ep in training)
     pos_weight = torch.tensor(min(20., max(1., (total - positives) / max(1, positives))), device=device)
@@ -89,20 +117,28 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
         with torch.inference_mode():
             val_losses = [batch_loss(model, {k: v.to(device) for k, v in batch.items()}, pos_weight, rollout_steps).item()
                           for batch in val_loader]
+            val_source_losses = ([float(np.mean([batch_loss(model, {k: v.to(device) for k, v in batch.items()},
+                                            pos_weight, rollout_steps).item() for batch in loader]))
+                                  for loader in val_source_loaders] if val_source_loaders else None)
         row = {"epoch": epoch + 1, "train_loss": float(np.mean(losses)), "val_loss": float(np.mean(val_losses))}
+        if val_source_losses is not None:
+            row["val_loss_by_source"] = {source["directory"]: loss for source, loss in zip(sources, val_source_losses)}
         history.append(row)
         print(json.dumps(row), flush=True)
         if row["val_loss"] < best:
             best = row["val_loss"]
             torch.save({"model": model.state_dict(), "epoch": epoch + 1, "val_loss": best,
-                        "env_config": manifests[0]["env_config"], "train_transitions": total,
-                        "train_layout_ids": sorted(train_ids), "val_layout_ids": sorted(val_ids),
-                        "seed": seed, "architecture": "gru", "schema_version": 1}, output / "world.pt")
+                        "env_config": env_configs[0], "train_transitions": total,
+                        "train_layout_ids": sorted({layout for source in sources for layout in source["train_layout_ids"]}),
+                        "val_layout_ids": sorted({layout for source in sources for layout in source["val_layout_ids"]}),
+                        "seed": seed, "architecture": "gru", "schema_version": 2, "data_sources": sources}, output / "world.pt")
     result = {"history": history, "seconds": time.perf_counter() - started, "train_transitions": total,
               "validation_transitions": sum(len(ep["actions"]) for ep in validation),
               "collision_positive_transitions": int(positives), "positive_weight": float(pos_weight),
               "seed": seed, "sequence_length": length, "rollout_training_steps": rollout_steps,
-              "best_val_loss": best}
+              "best_val_loss": best,
+              "data_sources": [{key: value for key, value in source.items()
+                                if key not in ("train_layout_ids", "val_layout_ids")} for source in sources]}
     save_json(output / "training.json", result)
     os.environ.setdefault("MPLCONFIGDIR", "/tmp/dreamnav-matplotlib")
     import matplotlib

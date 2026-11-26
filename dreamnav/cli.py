@@ -40,7 +40,8 @@ def _main():
     collect.add_argument("--transitions", type=int, default=200_000)
     collect.add_argument("--seed", type=int, default=0)
     train = sub.add_parser("train-world", help="Train a GRU dynamics model")
-    train.add_argument("--data", default="data/flights")
+    train.add_argument("--data", nargs="+", default=["data/flights"])
+    train.add_argument("--train-transitions", type=int, default=None)
     train.add_argument("--output", default="runs/world")
     train.add_argument("--epochs", type=int, default=30)
     train.add_argument("--batch-size", type=int, default=64)
@@ -101,7 +102,7 @@ def _main():
         elif args.command == "train-world":
             from .train import train_world
             result = train_world(args.data, args.output, args.epochs, args.batch_size, args.sequence_length,
-                                 args.seed, args.device, args.rollout_steps)
+                                 args.seed, args.device, args.rollout_steps, args.train_transitions)
         elif args.command == "train-ppo":
             from .train import train_ppo
             result = train_ppo(config, args.output, args.transitions, args.seed, args.envs)
