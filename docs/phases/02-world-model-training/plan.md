@@ -7,8 +7,8 @@ update it as tasks close (never re-derive from `git log`).
 |---|---|---|---|
 | T0 | Goldens and compare scripts (G1, G2) | Claude | done 2026-11-26 (acceptance 1–5 shown) |
 | T1 | `cap_episodes` + multi-directory `train_world` + CLI | Qwen, Claude-written tests | done 2026-11-26 (first Qwen diff accepted; 82 passed, G1 exit 0, mixed smoke, 9/9 known-bads killed) |
-| T2 | Physical-unit errors and base-rate Brier in `evaluate_world` | Qwen, Claude-written tests | todo |
-| T3 | `scripts/world_matrix.py` (table, predictions, figures) | Qwen, Claude-written tests | todo |
+| T2 | Physical-unit errors and base-rate Brier in `evaluate_world` | Qwen, Claude-written tests | done 2026-11-26 (first Qwen diff accepted; G2 exit 0 on both, 3/3 known-bads killed) |
+| T3 | `scripts/world_matrix.py` (table, predictions, figures) | Qwen, Claude-written tests | done 2026-11-26 (first Qwen diff accepted; 104 passed, 10/10 known-bads killed) |
 | T4 | Run scripts, `.gitignore`, the fifteen training runs, extension decision | Claude | todo |
 | T5 | The 32 evaluations, matrix, results | Claude | todo |
 | T6 | Gates, smokes, docs, merge, handoff | Claude | todo |
