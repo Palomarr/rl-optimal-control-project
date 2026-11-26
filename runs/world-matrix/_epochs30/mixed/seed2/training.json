@@ -1,0 +1,307 @@
+{
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.6857199838988857,
+      "val_loss": 0.4567113972372479,
+      "val_loss_by_source": {
+        "data/flights-local": 0.42029509531415027,
+        "data/flights-challenge": 0.48393490780954773
+      }
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.4402994165137478,
+      "val_loss": 0.4001439521710078,
+      "val_loss_by_source": {
+        "data/flights-local": 0.35971837911916815,
+        "data/flights-challenge": 0.4322434832220492
+      }
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.38916552869696597,
+      "val_loss": 0.35415724681483374,
+      "val_loss_by_source": {
+        "data/flights-local": 0.3101431876420975,
+        "data/flights-challenge": 0.39103738898816315
+      }
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.3479873715606454,
+      "val_loss": 0.32547711531321205,
+      "val_loss_by_source": {
+        "data/flights-local": 0.27866718756115955,
+        "data/flights-challenge": 0.3661498906819717
+      }
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.32394561464111554,
+      "val_loss": 0.3092900683482488,
+      "val_loss_by_source": {
+        "data/flights-local": 0.2613907475834307,
+        "data/flights-challenge": 0.35160052063672437
+      }
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.31031457045579064,
+      "val_loss": 0.30239161981476675,
+      "val_loss_by_source": {
+        "data/flights-local": 0.25371506745400635,
+        "data/flights-challenge": 0.3455306712699973
+      }
+    },
+    {
+      "epoch": 7,
+      "train_loss": 0.30219674763614185,
+      "val_loss": 0.29451001899109946,
+      "val_loss_by_source": {
+        "data/flights-local": 0.24580162860777066,
+        "data/flights-challenge": 0.3379721686891887
+      }
+    },
+    {
+      "epoch": 8,
+      "train_loss": 0.29577589450089353,
+      "val_loss": 0.2904058335555924,
+      "val_loss_by_source": {
+        "data/flights-local": 0.24194226802691168,
+        "data/flights-challenge": 0.33374359879804694
+      }
+    },
+    {
+      "epoch": 9,
+      "train_loss": 0.2906563517437678,
+      "val_loss": 0.28864211092392605,
+      "val_loss_by_source": {
+        "data/flights-local": 0.23982619364624438,
+        "data/flights-challenge": 0.3322314108195512
+      }
+    },
+    {
+      "epoch": 10,
+      "train_loss": 0.2860940066782851,
+      "val_loss": 0.28791702886422477,
+      "val_loss_by_source": {
+        "data/flights-local": 0.2392056027184362,
+        "data/flights-challenge": 0.3314170805008515
+      }
+    },
+    {
+      "epoch": 11,
+      "train_loss": 0.28253455439659014,
+      "val_loss": 0.2842917246950997,
+      "val_loss_by_source": {
+        "data/flights-local": 0.23635331184967703,
+        "data/flights-challenge": 0.3270698371140853
+      }
+    },
+    {
+      "epoch": 12,
+      "train_loss": 0.2790068531553495,
+      "val_loss": 0.28076103313101664,
+      "val_loss_by_source": {
+        "data/flights-local": 0.23175675162802573,
+        "data/flights-challenge": 0.32472911995390186
+      }
+    },
+    {
+      "epoch": 13,
+      "train_loss": 0.2756778124260576,
+      "val_loss": 0.2781916487548086,
+      "val_loss_by_source": {
+        "data/flights-local": 0.229089699037697,
+        "data/flights-challenge": 0.3222973236571188
+      }
+    },
+    {
+      "epoch": 14,
+      "train_loss": 0.27205698253357247,
+      "val_loss": 0.28001465698083244,
+      "val_loss_by_source": {
+        "data/flights-local": 0.23216803760632224,
+        "data/flights-challenge": 0.3228891135557838
+      }
+    },
+    {
+      "epoch": 15,
+      "train_loss": 0.2702691725808192,
+      "val_loss": 0.2766690043939484,
+      "val_loss_by_source": {
+        "data/flights-local": 0.22819359956876092,
+        "data/flights-challenge": 0.320224316223808
+      }
+    },
+    {
+      "epoch": 16,
+      "train_loss": 0.2659914441848999,
+      "val_loss": 0.2746378969815042,
+      "val_loss_by_source": {
+        "data/flights-local": 0.2269606347317281,
+        "data/flights-challenge": 0.3176019204699475
+      }
+    },
+    {
+      "epoch": 17,
+      "train_loss": 0.2630620470193967,
+      "val_loss": 0.27215837902492945,
+      "val_loss_by_source": {
+        "data/flights-local": 0.22436778020599615,
+        "data/flights-challenge": 0.3154096175795016
+      }
+    },
+    {
+      "epoch": 18,
+      "train_loss": 0.2613619323734823,
+      "val_loss": 0.2713875888122453,
+      "val_loss_by_source": {
+        "data/flights-local": 0.22400394373613855,
+        "data/flights-challenge": 0.31407664651456085
+      }
+    },
+    {
+      "epoch": 19,
+      "train_loss": 0.2578062174935319,
+      "val_loss": 0.268592764933904,
+      "val_loss_by_source": {
+        "data/flights-local": 0.2195858262155367,
+        "data/flights-challenge": 0.3133949060802874
+      }
+    },
+    {
+      "epoch": 20,
+      "train_loss": 0.2551329733982478,
+      "val_loss": 0.26917714012993704,
+      "val_loss_by_source": {
+        "data/flights-local": 0.22141821293727212,
+        "data/flights-challenge": 0.3127627256123916
+      }
+    },
+    {
+      "epoch": 21,
+      "train_loss": 0.2520822969745828,
+      "val_loss": 0.26984121120638316,
+      "val_loss_by_source": {
+        "data/flights-local": 0.21951290058053058,
+        "data/flights-challenge": 0.3156171492908312
+      }
+    },
+    {
+      "epoch": 22,
+      "train_loss": 0.2508595538874195,
+      "val_loss": 0.26968979040781654,
+      "val_loss_by_source": {
+        "data/flights-local": 0.22320131439229715,
+        "data/flights-challenge": 0.3116877901813258
+      }
+    },
+    {
+      "epoch": 23,
+      "train_loss": 0.24808754033693983,
+      "val_loss": 0.2663701368702783,
+      "val_loss_by_source": {
+        "data/flights-local": 0.2189705281153969,
+        "data/flights-challenge": 0.309131748650385
+      }
+    },
+    {
+      "epoch": 24,
+      "train_loss": 0.24653093312701133,
+      "val_loss": 0.2715333862437142,
+      "val_loss_by_source": {
+        "data/flights-local": 0.22290072946444803,
+        "data/flights-challenge": 0.3150477506544279
+      }
+    },
+    {
+      "epoch": 25,
+      "train_loss": 0.24438784594677354,
+      "val_loss": 0.26522363656096987,
+      "val_loss_by_source": {
+        "data/flights-local": 0.21794452939344489,
+        "data/flights-challenge": 0.30772105701591657
+      }
+    },
+    {
+      "epoch": 26,
+      "train_loss": 0.2404631234059051,
+      "val_loss": 0.26517233567105397,
+      "val_loss_by_source": {
+        "data/flights-local": 0.21734090700097705,
+        "data/flights-challenge": 0.308547327051992
+      }
+    },
+    {
+      "epoch": 27,
+      "train_loss": 0.23907988086410853,
+      "val_loss": 0.26906130562225977,
+      "val_loss_by_source": {
+        "data/flights-local": 0.225137690163177,
+        "data/flights-challenge": 0.3083526563385259
+      }
+    },
+    {
+      "epoch": 28,
+      "train_loss": 0.23635907090145702,
+      "val_loss": 0.26426924384302564,
+      "val_loss_by_source": {
+        "data/flights-local": 0.21617638384518417,
+        "data/flights-challenge": 0.30817872026692267
+      }
+    },
+    {
+      "epoch": 29,
+      "train_loss": 0.23484569325294669,
+      "val_loss": 0.2640409792462985,
+      "val_loss_by_source": {
+        "data/flights-local": 0.21703328742929126,
+        "data/flights-challenge": 0.3066131096819173
+      }
+    },
+    {
+      "epoch": 30,
+      "train_loss": 0.23377742056977258,
+      "val_loss": 0.2634049865934584,
+      "val_loss_by_source": {
+        "data/flights-local": 0.21653321223414462,
+        "data/flights-challenge": 0.30566724486972974
+      }
+    }
+  ],
+  "seconds": 204.43617689400025,
+  "train_transitions": 200162,
+  "validation_transitions": 40135,
+  "collision_positive_transitions": 473,
+  "positive_weight": 20.0,
+  "seed": 2,
+  "sequence_length": 32,
+  "rollout_training_steps": 5,
+  "best_val_loss": 0.2634049865934584,
+  "data_sources": [
+    {
+      "directory": "data/flights-local",
+      "scenario": "sparse",
+      "train_transitions_cap": 100000,
+      "train_episodes": 740,
+      "train_transitions": 100074,
+      "val_episodes": 156,
+      "val_transitions": 20007,
+      "train_layouts": 740,
+      "val_layouts": 156
+    },
+    {
+      "directory": "data/flights-challenge",
+      "scenario": "challenge",
+      "train_transitions_cap": 100000,
+      "train_episodes": 670,
+      "train_transitions": 100088,
+      "val_episodes": 133,
+      "val_transitions": 20128,
+      "train_layouts": 670,
+      "val_layouts": 133
+    }
+  ]
+}
