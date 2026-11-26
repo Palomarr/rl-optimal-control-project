@@ -1,4 +1,4 @@
-# Phase 04, stage D — Data (plan, rev 1)
+# Phase 04, stage D — Data (plan, rev 2)
 
 Implements `spec.md` rev 2 §4.1 (D1–D7) on branch `data/phase-04` (off `main` @ `7b323e3`). Stages W and E
 get their own plans after this stage merges. The Status column is the phase state; update it as tasks
@@ -23,6 +23,42 @@ every existing dataset came from. T9 is last and is the only droppable task: it 
 shows low off-route or near-miss coverage in `flights-challenge`, and then it needs a plan addendum and
 the user's approval, because it adds replanning (`layouts.astar`) that this plan does not specify.
 
+## Review fold-in (rev 1 → rev 2)
+
+One adversarial review wrote a reference implementation of T1–T6 from the Interfaces text alone in a WSL
+scratch copy, ran every literal test (182 passed, none uncollectable; the pre-existing suite is 104
+passed), checked every fixture fact this plan relies on (all true), and ran 104 mutations. No blocker
+and no wrong fixture fact; every finding is a wrong diff that stayed green: 7 of the plan's own listed
+known-bads and 27 further mutations survived. The rev 2 tests were re-run against the reference
+implementation and the survivors re-run after folding (see "Rev 2 verification" at the end).
+
+| Finding | Fix in this revision |
+|---|---|
+| F1 loop stop `>` for `>=` survived | T5 `test_log_transitions_stops_exactly_at_the_limit` |
+| F2 unclipped / uncast logged action survived | T5 `test_logged_actions_are_clipped_float32` (stub controller through `run_episode`) |
+| F3 `layout_offset` added to the controller seed survived | T5 `test_layout_offset_does_not_reach_the_controller_seed` |
+| F4 `eval_only` true for `val` survived | T5 `test_log_transitions_stops_the_run` asserts `eval_only is False` |
+| F5 reserved check after `env.reset` survived | T3 `test_reserved_check_comes_before_reset` |
+| F6 gate rule `<=` and `off_route_fraction` `<= 0` survived | T1 `test_boundaries_room_height_and_vertical_speed` |
+| F7 log manifest counters swapped / miscounted survived | T5 literal counters in the guided test (`[0, 2, 0]`) and the hover test (`[0, 0, 1]`) |
+| F8 logged `goal_progress` all zeros survived | T5 guided test asserts it is positive somewhere and not constant |
+| F9 guard on the first episode only, or after the cap, survived | T4 rule 1 sentence; `test_guard_reads_every_episode_before_the_cap` |
+| F10 ring offset dropped, yaw-only rotation, risky draw order survived | T2 `test_excursion_uses_the_full_attitude_and_the_mid_rings` (tilted attitude; the fixture asserts it tells the rings apart), `test_segment_draw_order` |
+| F11 wrapper stream not per episode / seeded from the layout survived | T2 `test_collect_gives_every_episode_its_own_wrapper_stream` |
+| F12 `check_ranges` problems 1 and 4 masked by problem 3; covered ids as a set | T6 `test_range_problems_one_at_a_time`; "sorted list with repeats" in Interfaces |
+| F13 merged `eval_only` constant; `requested_transitions: None`; `DST` created before refusing | T6 third merge in `test_merge_renumbers_and_sums`; refusals assert `DST` does not exist |
+| F14 `--retired` by name prefix; prescan `main` exit code | T6 `test_retired_is_by_directory_not_by_name_prefix`, `test_prescan_main_fails_without_a_span` |
+| F15 `collect --eval-only` could be left unwired | T3 `test_cli_eval_only_flag` |
+| F16 `collect --split test` wrote `eval_only: false`, unlike `EpisodeLog` | T3 rule 3: `eval_only = bool(eval_only) or split == "test"` (mapping table changed); asserted in `test_collect_stops_at_the_reserved_block` |
+| F17 `parse_pilots` accepted `nan` / `inf` weights | T2 rule 1 (`math.isfinite`); two refusal cases |
+| F18 `val_loss_by_source` keyed on training-directory count; guard message without the directory | T4 two-train-one-val case; guard test asserts the directory is named |
+| F19 room index, xy-only speed, yaw `>= 0.2` survived | T1 `test_boundaries_room_height_and_vertical_speed` |
+| F20 empty-log manifest shape unpinned | T5 `test_reserved_layouts_need_allow_reserved` logs a refused first episode |
+| F21 merge refusing differing `mix.pilots` is not in the spec | Kept (no step of T7 merges different mixes); now a row of the mapping table |
+
+Not folded, by design: `np.savez` for `savez_compressed` in `save_episode` (unobservable in the arrays;
+G1 compares content, not bytes).
+
 ## Mapping decisions made in this plan (need approval with it)
 
 | Spec says | Plan does | Why |
@@ -31,8 +67,9 @@ the user's approval, because it adds replanning (`layouts.astar`) that this plan
 | `data_sources` "gains a separate `val` list" | New sibling key `val_sources` in the checkpoint and in `training.json`, present only with `--val-data` | `data_sources` is a list of per-directory records pinned by `tests/test_train_sources.py`. |
 | Manifest `mix` holds "index range" | `mix.layout_ranges`: a list of inclusive `[first_id, last_id]` pairs of full layout ids | A merged set is not one contiguous range, and G5 needs the ranges from manifests alone. |
 | G5 "required to pass on today's `data/`" | `check_ranges.py --retired data/flights` | `data/flights` (schema 1, raw data deleted) and `data/flights-local` are both sparse from index 0. Retired directories are checked against the reservation only. |
-| `eval_only` on `collect` | `collect(..., eval_only=False)` and `--eval-only`; never set automatically | A test-split manifest is refused by the training guard regardless. |
+| `eval_only` on `collect` | `collect(..., eval_only=False)` and `--eval-only`; the manifest value is `eval_only or split == "test"` (rev 2; rev 1 never set it automatically) | Same rule as `EpisodeLog`, so no T7 test-split manifest says `false`. The flag is for a train- or val-split set that must never be trained or validated on. |
 | "aborted run leaves a readable directory" | Every schema-3 manifest carries `complete` (bool) | So an aborted set cannot be mistaken for a finished one. |
+| (nothing) | `merge_episodes.py` refuses sources whose `mix.pilots` differ | A merged manifest has one `mix.pilots`; T7 only merges workers and top-ups of the same mix. Exceeds the spec. |
 
 ## Conventions (every task)
 
@@ -185,11 +222,13 @@ KEYS = {"episodes", "transitions", "collision_episodes", "timeout_episodes", "su
 
 
 def write_episode(directory, index, length, *, pilot=None, scenario=None, collide=False, timeout=False,
-                  min_range=2.0, yaw=.1, speed=0.0, progress=.1, final_z=1.2, gates=None, xs=(0, 0)):
+                  min_range=2.0, yaw=.1, speed=0.0, progress=.1, final_z=1.2, gates=None, xs=(0, 0),
+                  room=(4.0, 3.0, 3.0), vz=0.0):
     obs = np.zeros((length, 44), dtype=np.float32)
     obs[:, :32] = 5.0
     obs[:, 7] = min_range
     obs[:, 33] = speed
+    obs[:, 34] = vz
     actions = np.zeros((length, 4), dtype=np.float32)
     actions[:, 3] = yaw
     last = np.zeros(length, dtype=bool)
@@ -202,7 +241,7 @@ def write_episode(directory, index, length, *, pilot=None, scenario=None, collid
                   terminated=last & (not timeout), truncated=last & timeout,
                   goal_changed=np.zeros(length, dtype=bool), goal_progress=np.full(length, progress),
                   sensor_validity=np.ones((length, 32), dtype=bool), layout_id=np.array(index),
-                  positions=positions, room=np.array([4.0, 3.0, 3.0]),
+                  positions=positions, room=np.array(room),
                   gates=np.zeros((0, 3)) if gates is None else np.array(gates, dtype=float))
     if pilot is not None:
         fields["pilot"] = np.array(pilot)
@@ -315,14 +354,28 @@ def test_cli(mixed, tmp_path):
     missing = subprocess.run([sys.executable, "-m", "dreamnav", "data-stats", "--data", str(mixed), "--split",
                               "val"], capture_output=True, text=True)
     assert missing.returncode == 2
+
+
+def test_boundaries_room_height_and_vertical_speed(tmp_path):
+    directory = tmp_path / "set/train"
+    directory.mkdir(parents=True)
+    write_episode(directory, 0, 10, progress=0.0, yaw=.2, gates=[[2.0, 0, .8], [1.0, 0, .8]], xs=(0, 2))
+    write_episode(directory, 1, 10, collide=True, final_z=2.9, room=(6.0, 4.0, 3.0), vz=2.0)
+    group = data_stats(tmp_path / "set", "train")["all"]
+    assert group["gates_total"] == 2 and group["gate_passages"] == 1     # a gate at the path's end is not passed
+    assert group["off_route_fraction"] == 0.0                            # zero progress is not off-route
+    assert group["yaw_rate_fraction"] == 0.0                             # exactly 0.2 is not above 0.2
+    assert group["floor_ceiling_collision_fraction"] == pytest.approx(1.0)   # ceiling from room[2], not room[1]
+    assert group["speed_max"] == pytest.approx(2.0) and group["speed_mean"] == pytest.approx(1.0)
 ```
 
 ### Acceptance
 
-1. `$PY -m pytest -q tests/test_datastats.py` passes; full suite passes with the T0 count + 6.
+1. `$PY -m pytest -q tests/test_datastats.py` passes; full suite passes with the T0 count + 7.
 2. Known-bads, each turns at least one test red: `<` → `<=` in a near-miss; manifest scenario taking
    precedence over the episode field; `0.2` floor margin → `0.3`; `collisions.any()` → `terminated[-1]`
-   for `collision_episodes`; gate rule using `<=`; `off_route_fraction` using `<= 0`.
+   for `collision_episodes`; gate rule using `<=`; `off_route_fraction` using `<= 0`; `room[1]` for the
+   ceiling; speed from `observations[:, 32:34]`; yaw fraction using `>=`.
 3. Live: `data-stats` on the six existing split directories (`data/flights-local`, `data/flights-challenge`
    × train/val/test) with `--output /tmp/p04-stats/<name>-<split>.json`; `episodes`, `transitions` and
    `collision_episodes` of `all` equal the manifest values for all six.
@@ -361,7 +414,7 @@ Rules:
 
 1. `parse_pilots(text, scenario)`: `text` is `name:weight` items separated by commas. Apply `ALIASES`,
    then raise `ValueError` for: empty text, an item without exactly one `:`, a name not in `PILOT_NAMES`,
-   a weight that is not a float or is `<= 0`, a name appearing twice after aliasing, or `astar` when
+   a weight that is not a float, is not finite (`math.isfinite`) or is `<= 0`, a name appearing twice after aliasing, or `astar` when
    `scenario != "challenge"`. Returns `[(name, float(weight)), ...]` in the order given; weights are not
    normalised.
 2. `choose_pilot(spec, u)`: `thresholds = np.cumsum(weights) / np.sum(weights)`; return the first name
@@ -420,7 +473,7 @@ import pytest
 
 from dreamnav.config import EnvConfig, layout_seed
 from dreamnav.data import PathPilot, collect, guided_action, read_episodes
-from dreamnav.env import DreamNavEnv
+from dreamnav.env import DreamNavEnv, heading_rotation, lidar_directions
 from dreamnav.pilots import (BasePilot, RandomPilot, RiskyPilot, YawPilot, choose_pilot, default_pilots,
                              make_pilot, parse_pilots)
 
@@ -453,7 +506,8 @@ def test_default_and_parsed_specs():
 
 
 @pytest.mark.parametrize("text", ["", "guided", "guided:x", "guided:0", "guided:-1", "warp:1", "guided:1:2",
-                                  "guided:1,guided:1", "astar:1", "route:1", "guided:1,"])
+                                  "guided:1,guided:1", "astar:1", "route:1", "guided:1,", "guided:nan",
+                                  "guided:inf"])
 def test_bad_specs_are_refused(text):
     with pytest.raises(ValueError):
         parse_pilots(text, "sparse")
@@ -646,7 +700,56 @@ def test_cli_pilots_flag(tmp_path):
     assert manifest["pilot"] == "mix" and set(manifest["transitions_by_pilot"]) == {"yaw"}
     bad = subprocess.run(base + [str(tmp_path / "bad"), "--pilots", "warp:1"], capture_output=True, text=True)
     assert bad.returncode == 2
+
+
+def test_excursion_uses_the_full_attitude_and_the_mid_rings():
+    import pybullet as p
+    pilot = RiskyPilot(StubBase(), EnvConfig(), np.random.default_rng(0))
+    for index in (9, 13, 18, 23):
+        obs = clear_obs(yaw=.7)
+        obs[35:37] = [.3, -.2]                             # roll and pitch: the rings no longer share azimuths
+        obs[index] = .4
+        rotation = np.asarray(p.getMatrixFromQuaternion(p.getQuaternionFromEuler(obs[35:38]))).reshape(3, 3)
+
+        def command(ray, frame):
+            d = (lidar_directions() @ frame.T)[ray]
+            d[2] = 0
+            return (heading_rotation(obs[37]).T @ (d / np.linalg.norm(d)))[:2]
+
+        pilot.remaining, pilot.excursion, pilot.speed = 5, True, .5
+        action = pilot.action(obs, np.zeros(4))
+        assert np.allclose(action, np.r_[.5 * command(index, rotation), 0, 0], atol=1e-6)
+        assert not np.allclose(command(index, rotation), command(index - 8, rotation), atol=1e-3)
+        assert not np.allclose(command(index, rotation), command(index, heading_rotation(obs[37])), atol=1e-3)
+
+
+def test_segment_draw_order():
+    rng = np.random.default_rng([0, 0])
+    excursion, remaining, speed = rng.random() < .3, int(rng.integers(10, 31)), float(rng.uniform(.3, 1.0))
+    risky = RiskyPilot(StubBase(), EnvConfig(), np.random.default_rng([0, 0]))
+    risky.action(clear_obs(), np.zeros(4))
+    assert (risky.excursion, risky.remaining, risky.speed) == (excursion, remaining - 1, speed)
+    rng = np.random.default_rng([0, 0])
+    rate, remaining = float(rng.uniform(-1, 1)), int(rng.integers(10, 21))
+    yaw = YawPilot(StubBase(), EnvConfig(), np.random.default_rng([0, 0]))
+    assert yaw.action(clear_obs(), np.zeros(4))[3] == rate and (yaw.rate, yaw.remaining) == (rate, remaining - 1)
+
+
+def test_collect_gives_every_episode_its_own_wrapper_stream(tmp_path, monkeypatch):
+    import dreamnav.pilots as pilots_module
+    real, seen = pilots_module.make_pilot, []
+
+    def spy(name, env, config, seed, episode):
+        seen.append((seed, episode))
+        return real(name, env, config, seed, episode)
+
+    monkeypatch.setattr(pilots_module, "make_pilot", spy)
+    manifest = collect(tmp_path, EnvConfig(max_steps=10), "train", transitions=25, seed=900_050, pilots="yaw:1")
+    assert manifest["episodes"] >= 3 and seen == [(900_050, k) for k in range(manifest["episodes"])]
 ```
+
+`collect` must look `make_pilot` up at call time (`from .pilots import make_pilot, ...` inside `collect`,
+or `pilots.make_pilot(...)`), which is what rule 8 already says; the last test depends on it.
 
 The plan review must confirm, by running these against a reference implementation, the fixture-dependent
 facts: both labels occur at seed 900010 for both scenarios; both `risky` and `yaw` occur at seed 900020;
@@ -662,7 +765,10 @@ extremes 10/30 and 10/20 are reached. Any that fails is fixed in the test (seed 
    `.2 * noise`; base not called during an excursion; excursion using ray indices `0:32`; `heading_rotation(...)`
    without `.T`; excursion direction not projected (`d[2]` kept); `integers(10, 30)` in `RiskyPilot`;
    `YawPilot` drawing a new rate every step; wrapper generator seeded with `seed` only; drawing the pilot
-   choice from the wrapper generator; the 8-step noise draw skipped for `random` episodes.
+   choice from the wrapper generator; the 8-step noise draw skipped for `random` episodes; `8 +` dropped
+   from the ray index; rotation from yaw only; `RiskyPilot` drawing `remaining` before `excursion`;
+   `make_pilot(..., seed, 0)` for every episode; `make_pilot(..., current_seed, episode)`; `nan` weight
+   accepted.
 4. **V3 (Claude, real runs)**: per scenario, `collect --seed 900100 --transitions 20000` into `/tmp` with
    `--pilots guided:1` (sparse) or `route:1` (challenge), then `risky:1`, then `yaw:1` at seeds 902000 and
    904000; `data-stats` on each. Record in `results.md`, base numbers first: collided fraction, coll/10k
@@ -703,7 +809,7 @@ def collect(root, config, split="train", transitions=200_000, seed=0, pilots=Non
    - `"mix": {"pilots": [[name, weight], ...], "scenario": config.scenario, "layout_ranges": R}` where
      `pilots` is the parsed spec as lists and `R = [[layout_seed(split, seed), layout_seed(split, seed) + episode - 1]]`
      for `episode >= 1` finished episodes, else `[]`;
-   - `"eval_only": bool(eval_only)`;
+   - `"eval_only": bool(eval_only) or split == "test"`;
    - `"complete": True` only if the loop ended without an exception.
    `collect` returns the same dict it saved (lists, not tuples, so `returned == saved`).
 4. CLI: `collect --eval-only` (`store_true`), passed as `eval_only=args.eval_only`.
@@ -712,8 +818,8 @@ def collect(root, config, split="train", transitions=200_000, seed=0, pilots=Non
 
 Edits to `tests/test_collect_metadata.py`: in `test_manifest_counts_match_a_recount` change
 `saved["schema_version"] == 2` to `== 3`; rename `test_windows_load_schema_2_episodes` to
-`test_windows_load_schema_3_episodes`; add `from dreamnav.config import layout_seed`, the `LEGACY_KEYS`
-constant, and:
+`test_windows_load_schema_3_episodes`; add `from dreamnav.config import layout_seed`, `import subprocess`
+and `import sys` if absent, the `LEGACY_KEYS` constant, and:
 
 ```python
 @pytest.mark.parametrize("name", list(CONFIGS))
@@ -756,15 +862,28 @@ def test_an_aborted_run_leaves_a_manifest(tmp_path, monkeypatch, failing, episod
     assert saved["mix"]["layout_ranges"] == ranges
     assert len(list((tmp_path / "train").glob("episode-*.npz"))) == episodes
     assert saved["transitions"] == (len(read_episodes(tmp_path / "train")[0]["actions"]) if episodes else 0)
+
+
+def test_cli_eval_only_flag(tmp_path):
+    base = [sys.executable, "-m", "dreamnav", "collect", "--max-steps", "20", "--transitions", "30", "--split",
+            "val", "--seed", "950200", "--data"]
+    for extra, expected in [([], False), (["--eval-only"], True)]:
+        root = tmp_path / f"set{len(extra)}"
+        done = subprocess.run(base + [str(root)] + extra, capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        assert json.loads((root / "val/manifest.json").read_text())["eval_only"] is expected
 ```
 
 New `tests/test_reserved.py`:
 
 ```python
+import json
+
 import pytest
 
 from dreamnav.config import EnvConfig, check_not_reserved
 from dreamnav.data import collect
+from dreamnav.env import DreamNavEnv
 
 
 def test_reserved_block_is_half_open():
@@ -785,6 +904,18 @@ def test_collect_stops_at_the_reserved_block(tmp_path):
     with pytest.raises(ValueError, match="reserved"):
         collect(tmp_path, EnvConfig(max_steps=5), "test", transitions=1000, seed=499_998)
     assert len(list((tmp_path / "test").glob("episode-*.npz"))) == 2
+    saved = json.loads((tmp_path / "test/manifest.json").read_text())
+    assert [saved["eval_only"], saved["complete"], saved["episodes"]] == [True, False, 2]   # test split, no flag
+    assert saved["mix"]["layout_ranges"] == [[2_499_998, 2_499_999]]
+
+
+def test_reserved_check_comes_before_reset(tmp_path, monkeypatch):
+    def no_reset(self, *args, **kwargs):
+        raise AssertionError("reset before the reserved check")
+
+    monkeypatch.setattr(DreamNavEnv, "reset", no_reset)
+    with pytest.raises(ValueError, match="reserved"):
+        collect(tmp_path, EnvConfig(max_steps=5), "test", transitions=5, seed=500_000)
 ```
 
 ### Acceptance
@@ -795,7 +926,8 @@ def test_collect_stops_at_the_reserved_block(tmp_path):
    the new key set minus the golden key set is exactly `{"scenario"}`.
 3. Known-bads: manifest write left outside `finally`; `complete` always true; `layout_ranges` end off by
    one; reserved check after `env.reset`; reserved upper bound inclusive of nothing below 3 000 000
-   (`<= 2_999_998`); `scenario` saved from a constant.
+   (`<= 2_999_998`); `scenario` saved from a constant; `--eval-only` parsed but not passed on;
+   `eval_only` from the flag alone.
 4. Live: `$PY -m dreamnav collect --scenario challenge --data /tmp/p04-t3 --split val --seed 950100
    --transitions 2000 --pilots risky:0.6,route:0.2,yaw:0.2`, then `data-stats --data /tmp/p04-t3 --split val`
    shows three pilots and scenario `challenge`.
@@ -819,7 +951,8 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
    `manifest.get("split") == "test"`; `"eval_only"` if `manifest.get("eval_only")` is true;
    `"test layout"` if any episode has `int(layout_id) >= 2_000_000`. It is called for every split
    directory `train_world` reads (each `DIR/train`, and each validation directory actually used), right
-   after its episodes are read and before any overlap check.
+   after its episodes are read and before any overlap check. It receives the **uncapped** episode list:
+   the guard runs before `cap_episodes`, and looks at every episode, not the first.
 2. `train_transitions`: `None`, an int, or a list of ints. A list must have length 1 or
    `len(directories)`, else `ValueError("Give one cap or one per data directory.")`. A single value
    applies to every directory. `0` means no cap and is recorded as `None`; a negative value still raises
@@ -909,6 +1042,10 @@ def test_one_val_directory_and_no_val_data(tmp_path):
     result = train_world(a, tmp_path / "out", val_data=str(v), **SMALL)
     assert set(result["history"][0]) == {"epoch", "train_loss", "val_loss"}
     assert [s["directory"] for s in result["val_sources"]] == [str(v)]
+    b = tmp_path / "b"
+    write_split(b, "train", (30, 30), "challenge", first_id=100)
+    two = train_world([a, b], tmp_path / "two", val_data=[v], **SMALL)       # two train dirs, one val dir
+    assert set(two["history"][0]) == {"epoch", "train_loss", "val_loss"}
     plain = train_world(dataset(tmp_path / "p"), tmp_path / "plain", **SMALL)
     assert "val_sources" not in plain
     assert "val_sources" not in torch.load(tmp_path / "plain/world.pt", weights_only=True)
@@ -947,8 +1084,20 @@ def test_guards_refuse_test_and_eval_only_inputs(tmp_path, where, bad, message):
     else:
         write_split(bad_root, "val", (30,), **({"first_id": 1_000_500} | bad))
         arguments = dict(data_dir=good, val_data=[bad_root])
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(ValueError, match=message) as error:
         train_world(output=tmp_path / "out", **arguments, **SMALL)
+    assert str(bad_root) in str(error.value)
+
+
+def test_guard_reads_every_episode_before_the_cap(tmp_path):
+    a = tmp_path / "a"
+    write_split(a, "train", (30, 30, 30), first_id=10)
+    write_split(a, "val", (30,), first_id=1_000_500)
+    last = dict(np.load(a / "train/episode-000002.npz"))                     # beyond a cap of 50
+    last["layout_id"] = np.array(2_000_001)
+    np.savez(a / "train/episode-000002.npz", **last)
+    with pytest.raises(ValueError, match="test layout"):
+        train_world(a, tmp_path / "out", train_transitions=50, **SMALL)
 
 
 def test_guards_accept_schema_3_training_inputs(tmp_path):
@@ -989,7 +1138,9 @@ def test_cli_accepts_caps_per_directory_and_val_data(tmp_path):
 3. Known-bads: guard skipped for `val_data` directories; guard skipped for a directory's own `val/`;
    `>= 2_000_000` → `> 2_000_000`; `DIR/val` still read when `val_data` is given; cap list applied in
    reverse; `0` treated as a cap of zero; `val_loss_by_source` keyed by training directories; checkpoint
-   `val_layout_ids` left as the (empty) union over `data_sources`.
+   `val_layout_ids` left as the (empty) union over `data_sources`; guard on `episodes[0]` only; guard
+   called after `cap_episodes`; `val_loss_by_source` written whenever there are two training directories;
+   guard message without the directory.
 
 Commits: `Add failing training input tests`, `Add validation directories, per-directory caps and training guards`.
 
@@ -1061,8 +1212,10 @@ import torch
 
 from dreamnav.check import check_split
 from dreamnav.config import EnvConfig, MPCConfig
-from dreamnav.data import read_episodes
-from dreamnav.evaluate import evaluate
+import dreamnav.evaluate as evaluate_module
+from dreamnav.data import STEP_KEYS, read_episodes
+from dreamnav.env import DreamNavEnv
+from dreamnav.evaluate import evaluate, run_episode
 from dreamnav.model import GRUWorldModel
 from dreamnav.train import check_training_input
 
@@ -1107,8 +1260,12 @@ def test_logged_episodes_match_the_collect_schema(tmp_path):
     assert manifest["transitions"] == total and manifest["transitions_by_pilot"] == {"guided": total}
     assert manifest["collision_episodes"] == sum(bool(ep["collisions"][-1]) for ep in episodes)
     assert manifest["timeout_episodes"] == sum(bool(ep["truncated"][-1]) for ep in episodes)
-    assert manifest["success_episodes"] == 2 - manifest["collision_episodes"] - manifest["timeout_episodes"]
-    assert [int(row["layout_id"]) for row in csv_rows(tmp_path / "out/episodes.csv")] == [900_003, 900_004]
+    assert [manifest[k] for k in ("collision_episodes", "success_episodes", "timeout_episodes")] == [0, 2, 0]
+    rows = csv_rows(tmp_path / "out/episodes.csv")
+    assert [sum(row[k] == "True" for row in rows) for k in ("collision", "success", "timeout")] == [0, 2, 0]
+    for ep in episodes:                                          # progress is the environment's, not a placeholder
+        assert ep["goal_progress"].max() > 0 and len(np.unique(ep["goal_progress"])) > 1
+    assert [int(row["layout_id"]) for row in rows] == [900_003, 900_004]
     assert result["layout_seed_start"] == 900_003 and result["split"] == "train"
     check_training_input(directory, manifest, episodes)
 
@@ -1118,6 +1275,7 @@ def test_test_split_logs_are_eval_only_and_refused_for_training(tmp_path):
     directory = tmp_path / "log/test"
     manifest = json.loads((directory / "manifest.json").read_text())
     assert manifest["eval_only"] is True and manifest["mix"]["layout_ranges"] == [[2_000_007, 2_000_007]]
+    assert [manifest[k] for k in ("collision_episodes", "success_episodes", "timeout_episodes")] == [0, 0, 1]
     with pytest.raises(ValueError, match="test-split"):
         check_training_input(directory, manifest, read_episodes(directory))
 
@@ -1127,7 +1285,53 @@ def test_log_transitions_stops_the_run(tmp_path):
              layout_offset=950_000, log_episodes=tmp_path / "log", log_transitions=25)
     manifest = json.loads((tmp_path / "log/val/manifest.json").read_text())
     assert [manifest["episodes"], manifest["transitions"], manifest["requested_transitions"]] == [2, 40, 25]
+    assert manifest["eval_only"] is False                        # only the test split is eval-only
     assert len(csv_rows(tmp_path / "out/episodes.csv")) == 2
+
+
+def test_log_transitions_stops_exactly_at_the_limit(tmp_path):
+    evaluate(EnvConfig(max_steps=20), tmp_path / "out", ["hover"], episodes=3, split="val",
+             layout_offset=950_000, log_episodes=tmp_path / "log", log_transitions=20)
+    manifest = json.loads((tmp_path / "log/val/manifest.json").read_text())
+    assert [manifest["episodes"], manifest["transitions"]] == [1, 20]
+
+
+class WildController:
+    name, planner, training_transitions = "hover", None, None
+
+    def reset(self):
+        pass
+
+    def act(self, obs):
+        return np.array([2.0, -3.0, .5, 9.0])
+
+    def update(self, obs, action, info):
+        pass
+
+
+def test_logged_actions_are_clipped_float32():
+    env = DreamNavEnv(EnvConfig(max_steps=3))
+    steps = {}
+    try:
+        run_episode(env, WildController(), 1_950_000, steps=steps)
+    finally:
+        env.close()
+    assert set(steps) == set(STEP_KEYS) and len({len(values) for values in steps.values()}) == 1
+    assert steps["actions"] and all(action.dtype == np.float32 for action in steps["actions"])
+    assert all(np.array_equal(action, np.float32([1, -1, .5, 1])) for action in steps["actions"])
+
+
+def test_layout_offset_does_not_reach_the_controller_seed(tmp_path, monkeypatch):
+    real, seen = evaluate_module.Controller.__init__, []
+
+    def spy(self, name, config, checkpoint=None, mpc_config=None, seed=0):
+        seen.append(seed)
+        real(self, name, config, checkpoint, mpc_config, seed)
+
+    monkeypatch.setattr(evaluate_module.Controller, "__init__", spy)
+    evaluate(EnvConfig(max_steps=3), tmp_path / "out", ["hover", "guided"], episodes=1, seed=4, split="val",
+             layout_offset=950_000)
+    assert seen and set(seen) == {4}
 
 
 def test_logging_argument_errors(tmp_path):
@@ -1165,6 +1369,12 @@ def test_reserved_layouts_need_allow_reserved(tmp_path):
     assert manifest["complete"] is False and manifest["episodes"] == 2
     evaluate(config, tmp_path / "o3", ["hover"], episodes=1, layout_offset=500_000, allow_reserved=True)
     assert int(csv_rows(tmp_path / "o3/episodes.csv")[0]["layout_id"]) == 2_500_000
+    with pytest.raises(ValueError, match="reserved"):            # refused before anything was logged
+        evaluate(config, tmp_path / "o4", ["hover"], episodes=1, layout_offset=500_000, log_episodes=tmp_path / "empty")
+    empty = json.loads((tmp_path / "empty/test/manifest.json").read_text())
+    assert set(empty) == MANIFEST_KEYS
+    assert [empty[k] for k in ("episodes", "transitions", "transitions_by_pilot", "complete")] == [0, 0, {}, False]
+    assert empty["mix"]["layout_ranges"] == []
 
 
 def test_mpc_episodes_are_logged(tmp_path):
@@ -1218,7 +1428,9 @@ other layouts used; the demo renders headless in WSL.
 3. Known-bads: `next_observations` taken from the environment's returned observation; logged action not
    clipped; `layout_offset` also added to the controller seed; `eval_only` true for `val`; manifest
    written outside `finally`; loop stop using `>` instead of `>=`; reserved check skipped when logging;
-   `steps` shared across episodes.
+   `steps` shared across episodes; logged action not cast to float32; collision and timeout counters
+   swapped; a timeout counted as a success; `goal_progress` logged as zeros; an empty log writing
+   `{pilot: 0}` or `[[None, None]]`.
 4. Live (state ordering, run here, not deferred): per scenario,
    `$PY -m dreamnav evaluate --scenario $s --controllers mpc --world $W --split train --layout-offset 900200
    --episodes 2 --log-episodes /tmp/p04-t5-$s --output /tmp/p04-t5-out-$s`, then
@@ -1244,7 +1456,8 @@ nothing from `dreamnav` except where stated.
 split directory (it holds `episode-*.npz` and `manifest.json`). Raises `ValueError` if: `DST` already
 holds `episode-*.npz`; a source has no manifest, no episodes, or no `mix` key; the sources' `split`
 differ; their `env_config` differ (this covers scenario); their `mix["pilots"]` differ; any `layout_id`
-occurs twice across all sources. Nothing is written when it raises. Otherwise copies the files
+occurs twice across all sources. Every check runs before `DST` is created: when it raises, nothing is
+written and a `DST` that did not exist still does not exist. Otherwise copies the files
 (`shutil.copyfile`) in source order then name order to `DST/episode-{n:06d}.npz`, `n` from 0, and writes
 `DST/manifest.json`: `schema_version: 3`; `split`, `env_config`, `pilot` from the first source;
 `seed: None`; sums of `transitions`, `requested_transitions` (treating `None` as 0), `episodes`,
@@ -1259,12 +1472,15 @@ per key; `mix: {"pilots": <common>, "scenario": <common>, "layout_ranges": <conc
 "scenario": env_config["scenario"], "ranges", "retired": bool, "file_ids"}` where `ranges` is
 `mix["layout_ranges"]` if the manifest has `mix`, else `[[SPLIT_OFFSET[split] + seed, SPLIT_OFFSET[split] + seed + episodes - 1]]`
 (`[]` when `episodes` is 0), with `SPLIT_OFFSET` imported from `dreamnav.config`; `retired` is true when
-the manifest's directory is inside one of the `retired` directories; `file_ids` is the sorted list of
+the manifest's directory is one of the `retired` directories or below one (compare resolved paths with
+`Path.is_relative_to`, never string prefixes: `data/flights` does not retire `data/flights-local`);
+`file_ids` is the sorted list of
 `int(layout_id)` of the `episode-*.npz` files next to the manifest, or `None` when there are none.
 `find_problems` returns one string per problem, each naming the path(s):
 1. a range with `first > last`, or not inside its split's block `[offset, offset + 1_000_000)`;
 2. a range intersecting `dreamnav.config.RESERVED_LAYOUT_IDS`;
-3. `file_ids` not `None` and not equal to the sorted ids covered by `ranges`;
+3. `file_ids` not `None` and not equal to the sorted ids covered by `ranges` (a sorted list **with
+   repeats**: an id covered by two ranges appears twice, so it is never a set comparison);
 4. two ranges of the same entry intersecting;
 5. two non-retired entries with the same `scenario` whose ranges intersect.
 Retired entries are subject to 1 and 2 only. `main` prints one line per entry
@@ -1272,7 +1488,8 @@ Retired entries are subject to 1 and 2 only. `main` prints one line per entry
 
 **`prescan_layouts.py --split S --start I --count N [--search 10000]`** —
 `first_generable_span(split, start, count, search, generate=None) -> (int | None, list[int])`.
-`generate` defaults to `dreamnav.layouts.challenge_layout`; a layout "fails" when `generate(layout_seed(split, index))`
+`generate=None` means `dreamnav.layouts.challenge_layout`, looked up at call time (`from dreamnav import
+layouts` at module level, `generate = generate or layouts.challenge_layout` in the function); a layout "fails" when `generate(layout_seed(split, index))`
 raises `RuntimeError`. Scan indices upward from `start`, keeping the start of the current failure-free
 run; return `(run_start, failed)` as soon as the run holds `count` indices; return `(None, failed)` as
 soon as `run_start > start + search`. `failed` is the sorted list of failing **indices** seen. `main`
@@ -1337,6 +1554,9 @@ def test_merge_renumbers_and_sums(tmp_path):
     assert manifest["merged_from"] == [str(b), str(a)]
     assert manifest["env_config"] == asdict(EnvConfig()) and manifest["pilot"] == "mix"
     assert merge_episodes.main([str(a), str(b), "--output", str(tmp_path / "m2/train")]) == 0
+    c = make_set(tmp_path / "c/train", [300], eval_only=True, requested_transitions=None)
+    third = merge_episodes.merge([a, c], tmp_path / "m3/train")
+    assert [third["eval_only"], third["complete"], third["requested_transitions"]] == [True, True, 5]
 
 
 def test_merge_refusals(tmp_path):
@@ -1352,8 +1572,7 @@ def test_merge_refusals(tmp_path):
     for name, other in cases.items():
         with pytest.raises(ValueError):
             merge_episodes.merge([a, other], tmp_path / f"out-{name}/train")
-        assert not list((tmp_path / f"out-{name}").rglob("*.npz")), name
-        assert not list((tmp_path / f"out-{name}").rglob("manifest.json")), name
+        assert not (tmp_path / f"out-{name}").exists(), name
     old = make_set(tmp_path / "old/train", [600])
     legacy = json.loads((old / "manifest.json").read_text())
     del legacy["mix"]
@@ -1422,6 +1641,46 @@ def test_retired_directories_only_answer_for_the_reservation(tmp_path):
     assert problems(root, [root / "gone"])
 
 
+def test_retired_is_by_directory_not_by_name_prefix(tmp_path):
+    root = tmp_path / "data"
+    make_set(root / "flights/train", [100, 101], files=False)
+    make_set(root / "flights-local/train", [100, 101])
+    make_set(root / "other/train", [101, 102])
+    entries = check_ranges.collect_entries(root, [root / "flights"])
+    assert [e["path"] for e in entries] == [str(root / p) for p in ("flights/train", "flights-local/train", "other/train")]
+    assert [e["retired"] for e in entries] == [True, False, False]
+    assert len(check_ranges.find_problems(entries)) == 1                          # flights-local against other
+
+
+def entry(ranges, file_ids=None, split="train"):
+    return {"path": "data/x/" + split, "split": split, "scenario": "sparse", "ranges": ranges, "retired": False,
+            "file_ids": file_ids}
+
+
+@pytest.mark.parametrize("ranges, file_ids, count", [
+    ([[10, 20], [20, 30]], None, 1),                       # problem 4 alone: shared endpoint
+    ([[5, 4]], None, 1),                                   # problem 1 alone: first > last
+    ([[999_999, 1_000_000]], None, 1),                     # problem 1 alone: leaves the train block
+    ([[10, 11], [11, 12]], [10, 11, 12], 2),               # problems 3 and 4: covered ids are [10, 11, 11, 12]
+    ([[10, 12]], [10, 11, 12], 0),
+])
+def test_range_problems_one_at_a_time(ranges, file_ids, count):
+    found = check_ranges.find_problems([entry(ranges, file_ids)])
+    assert len(found) == count and all("data/x/train" in line for line in found)
+
+
+def test_prescan_main_fails_without_a_span(monkeypatch, capsys):
+    import dreamnav.layouts as layouts_module
+
+    def never(layout_id):
+        raise RuntimeError("no layout")
+
+    monkeypatch.setattr(layouts_module, "challenge_layout", never)
+    assert prescan.main(["--split", "train", "--start", "900000", "--count", "3", "--search", "0"]) == 1
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["span_start"] is None and printed["failed"] == [900_000]
+
+
 def test_prescan_finds_the_first_failure_free_span():
     def generate(layout_id):
         if layout_id in (1_000_105, 1_000_130):
@@ -1479,7 +1738,10 @@ def test_controller_and_planner_never_read_the_map():
 3. Known-bads: merge copying in name order across sources; duplicate check per source only; `layout_ranges`
    sorted instead of concatenated; range intersection test missing the shared-endpoint case; scenario
    ignored in problem 5; retired entries exempt from problem 2; prescan returning the first non-failing
-   index instead of the start of a full span; prescan's search bound off by one.
+   index instead of the start of a full span; prescan's search bound off by one; problem 4 dropped;
+   `first > last` check dropped; upper block bound dropped; covered ids compared as a set; merged
+   `eval_only` constant `False`; `None + int` in `requested_transitions`; `DST.mkdir` before the checks;
+   `--retired` matched by string prefix; prescan `main` returning 0 with `span_start` `None`.
 4. **D4 `route`**: `tests/test_pilot.py::test_pilot_completes_real_layouts` still passes, and the T2 V3 run
    with `route:1` reports its success fraction next to phase 01's 97/100 in `results.md`.
 
