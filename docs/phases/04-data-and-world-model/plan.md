@@ -182,7 +182,7 @@ keys, all plain Python `int` / `float` / `list` / `None` (JSON-serialisable with
 | `floor_ceiling_collision_fraction` | among collided episodes that have `positions`: fraction with `positions[-1, 2] < 0.2` or `positions[-1, 2] > room_z - 0.2`, where `room_z = float(episode["room"][2])` if `room` exists else `3.0`. `None` if there is no such episode. |
 | `near_miss_0.5`, `near_miss_0.3` | fraction of steps with `observations[:, :32].min(axis=1)` strictly below 0.5 / 0.3 |
 | `action_histograms` | four lists of ten ints: `np.histogram(actions[:, i], bins=10, range=(-1, 1))[0]` |
-| `yaw_rate_fraction` | fraction of steps with `abs(actions[:, 3]) > 0.2` |
+| `yaw_rate_fraction` | fraction of steps with `abs(actions[:, 3]) > 0.2`, compared in the stored dtype (float32, no cast to float64 first: `np.float32(.2) > 0.2` is False) |
 | `speed_mean`, `speed_p50`, `speed_p90`, `speed_max` | of `np.linalg.norm(observations[:, 32:35], axis=1)`; percentiles by `np.percentile` |
 | `off_route_fraction` | fraction of steps with `goal_progress < 0` over the episodes that have `goal_progress`; `None` if none has it |
 | `gates_total`, `gate_passages` | over episodes that have both `gates` and `positions`: number of gate rows, and number of gate rows with `positions[:, 0].min() < gate[0] < positions[:, 0].max()` (the rule of `check.py::_check_split`) |
@@ -443,7 +443,8 @@ Rules:
    `action[3] = self.rate`; return it.
 8. `collect(root, config, split="train", transitions=200_000, seed=0, pilots=None)`; `pilots` is the
    spec text or `None`. `spec = parse_pilots(pilots, config.scenario)` runs **before** the directory is
-   created. Import from `.pilots` inside `collect` (`pilots.py` imports `data.py`). Per episode, replace
+   created. Import from `.pilots` inside `collect`, never at module level (`pilots.py` imports `data.py`,
+   and the wrapper-stream test replaces `pilots.make_pilot`, so it must be looked up at call time). Per episode, replace
    the three lines that set `exploratory`, `pilot` and `action` so that the main stream is consumed
    exactly as today:
 
@@ -1473,7 +1474,8 @@ per key; `mix: {"pilots": <common>, "scenario": <common>, "layout_ranges": <conc
 `mix["layout_ranges"]` if the manifest has `mix`, else `[[SPLIT_OFFSET[split] + seed, SPLIT_OFFSET[split] + seed + episodes - 1]]`
 (`[]` when `episodes` is 0), with `SPLIT_OFFSET` imported from `dreamnav.config`; `retired` is true when
 the manifest's directory is one of the `retired` directories or below one (compare resolved paths with
-`Path.is_relative_to`, never string prefixes: `data/flights` does not retire `data/flights-local`);
+`Path.is_relative_to`, never string prefixes: `data/flights` does not retire `data/flights-local`;
+resolve only for this comparison, `path` itself is stored unresolved);
 `file_ids` is the sorted list of
 `int(layout_id)` of the `episode-*.npz` files next to the manifest, or `None` when there are none.
 `find_problems` returns one string per problem, each naming the path(s):
@@ -1811,3 +1813,26 @@ Commits: one per set (`Add <set> manifests`), then `Record new dataset statistic
 Skipped unless gate 1 (T1 acceptance 4) decides otherwise. If skipped, `results.md` records the
 `flights-challenge` off-route and near-miss numbers that justify it. If built, a plan addendum with its own
 interfaces, tests and approval comes first; index start 140000.
+
+## Rev 2 verification
+
+Run on 2026-11-26 in a WSL scratch copy (`/tmp/p04-review`, import path checked on every run), with the
+literal test blocks extracted from this file and the reviewer's reference implementation updated for
+the rev 2 rules (`math.isfinite` on weights, `eval_only = flag or split == "test"`, resolved-path
+`retired`, call-time `challenge_layout`):
+
+- Reference implementation: 201 passed, 0 failed (rev 1: 182; pre-existing suite: 104). No test needed
+  correcting; the fixture-dependent values asked about (float32 yaw boundary, excursion asserts at rings
+  9/13/18/23, three episodes at seed 900050, guided counters on 900003/900004, hover `[0, 0, 1]`) hold.
+- 108 mutants (the 67 caught in rev 1, the 7 surviving plan known-bads, the 27 other survivors, the new
+  rev 2 known-bads): 107 killed, 1 survived — `np.savez` for `savez_compressed`, not folded by design.
+- Gates on the updated reference: G1 sparse and challenge identical to golden; G3 training compare
+  identical; G5 with `--retired data/flights` rc 0 (nine entries), without it rc 1.
+- Three tests depended on choices the Interfaces text left open; the text is now explicit (no test
+  changed): `yaw_rate_fraction` compares in float32; `make_pilot` is imported inside `collect`; `path`
+  is stored unresolved.
+- Thin margin, accepted: T2 excursion ring 13 differs from the yaw-only rotation by 0.0025 against
+  atol 1e-3.
+- Not run here: G2 and the forecast half of G3 (untouched by the rev 2 rules); G1 in the reverse
+  direction; the rev 1 fixture-fact battery beyond the items above; other numpy versions for the
+  float32 boundary.
