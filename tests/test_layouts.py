@@ -86,6 +86,13 @@ def test_astar_refuses_corner_cutting_and_blocked_goals():
     grid = np.zeros((3, 3), bool); grid[2, 2] = True
     assert astar(grid, (0, 0), (2, 2)) is None
 
+def test_occupancy_inflates_by_euclidean_distance():
+    room = np.array([ROOM_X, 3.0, 3.0])
+    grid = occupancy(room, [(np.array([0.0, 0.0, 1.5]), np.array([.5, .5, 1.5]))])
+    assert grid[cell_of(room, (.63, .63))]            # cell centre 0.18 m from the corner
+    assert not grid[cell_of(room, (.71, .71))]        # 0.225 m on each axis, 0.32 m from the corner
+    assert grid[cell_of(room, (.71, 0))] and not grid[cell_of(room, (.79, 0))]
+
 def test_leg_kind_mix():
     kinds = [k for i in range(300) for k in challenge_layout(i)["leg_kinds"]]
     assert kinds.count("gate") > 300 and kinds.count("blocker") > 150 and kinds.count("open") > 60
