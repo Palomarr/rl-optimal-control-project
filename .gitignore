@@ -11,6 +11,9 @@ data/**
 !data/**/check.json
 runs/*
 !runs/world/
+!runs/world-matrix/
+runs/world-matrix/**/*.log
+runs/world-matrix/**/forecast*.png
 !runs/ppo/
 !runs/evaluation/
 !runs/forecasts/

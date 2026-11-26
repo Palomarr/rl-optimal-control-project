@@ -52,6 +52,8 @@ dreamnav check-data --data data/flights-local
 dreamnav check-data --data data/flights-challenge
 ```
 
+`train-world --data` takes several directories (trained together, validated on the union), and `--train-transitions N` caps the training data per directory at whole episodes.
+
 Repeat each `collect` with `--split val --transitions 20000` and `--split test --transitions 20000`. `check-data` writes `check.json` in the data directory and exits non-zero on any failure. The `challenge` scenario adds variable room width, gate walls and blockers; its collection pilot follows a stored A* path using the map and the true position, so it is a data collector, not a deployable controller. Measured outcomes: [data generation results](docs/phases/01-data-generation/results.md).
 
 On Windows, run everything in WSL: `pybullet==3.2.7` has no Windows wheel and needs MSVC Build Tools to build natively.

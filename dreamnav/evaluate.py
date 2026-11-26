@@ -257,6 +257,12 @@ def evaluate_world(checkpoint, data_dir, output, split="test", max_windows=256):
                                        "lidar_mse": lidar_mse,
                                        "persistence_state_normalized_mse": float((persistence[32:] / model.std[32:]).square().mean()),
                                        "persistence_lidar_mse": float(persistence[:32][valid_rays].square().mean()) if valid_rays.any() else None,
+                                       "velocity_mse": float(error[32:35].square().mean()),
+                                       "persistence_velocity_mse": float(persistence[32:35].square().mean()),
+                                       "attitude_mse": float(error[35:38].square().mean()),
+                                       "persistence_attitude_mse": float(persistence[35:38].square().mean()),
+                                       "goal_offset_mse": float(error[41:44].square().mean()),
+                                       "persistence_goal_offset_mse": float(persistence[41:44].square().mean()),
                                        "collision_probability": float(torch.sigmoid(logits[0])),
                                        "collision_label": float(ep["collisions"][start + k])})
         if example is None:
@@ -270,7 +276,9 @@ def evaluate_world(checkpoint, data_dir, output, split="test", max_windows=256):
         summary[str(horizon)] = {"samples": len(values), "collision_positives": int(labels.sum()),
                                  "collision_brier_score": float(np.square(probs - labels).mean()),
                                  "collision_recall_at_0.5": float(((probs >= .5) & (labels == 1)).sum() / labels.sum()) if labels.sum() else None}
-        for key in ["state_normalized_mse", "lidar_mse", "persistence_state_normalized_mse", "persistence_lidar_mse"]:
+        for key in ["state_normalized_mse", "lidar_mse", "persistence_state_normalized_mse", "persistence_lidar_mse",
+                    "velocity_mse", "persistence_velocity_mse", "attitude_mse", "persistence_attitude_mse",
+                    "goal_offset_mse", "persistence_goal_offset_mse"]:
             numbers = [v[key] for v in values if v[key] is not None]
             summary[str(horizon)][key.replace("mse", "rmse")] = float(np.sqrt(np.mean(numbers))) if numbers else None
     # Count all collisions, including those outside sampled windows.
@@ -290,7 +298,8 @@ def evaluate_world(checkpoint, data_dir, output, split="test", max_windows=256):
     diagnostics = {"transitions": len(labels), "positive_transitions": int(labels.sum()),
                    "brier_score": float(np.square(probs - labels).mean()),
                    "recall_at_0.5": tp / int(labels.sum()) if labels.any() else None,
-                   "precision_at_0.5": tp / int(predicted_positive.sum()) if predicted_positive.any() else None}
+                   "precision_at_0.5": tp / int(predicted_positive.sum()) if predicted_positive.any() else None,
+                   "base_rate_brier_score": float(labels.mean() * (1 - labels.mean()))}
     save_json(output / "forecast.json", {"split": split, "windows": windows, "horizons": summary,
                                           "sampling": "Fixed seed 0; same uniformly sampled 20-step windows at every horizon",
                                           "one_step_collision_all_transitions": diagnostics})

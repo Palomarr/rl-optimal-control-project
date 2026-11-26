@@ -33,6 +33,10 @@ Evidence: [data manifest](data/flights/train/manifest.json), [GRU training recor
 
 Two further datasets were generated and validated with `dreamnav check-data` (0 failures each); no model reported in this file was trained on them. D-base (`data/flights-local`, default sparse scenario): 200,068 train transitions in 1,529 episodes. D-challenge (`data/flights-challenge`, variable room width, gate walls and blockers): 200,196 train transitions in 1,326 episodes, collected by a map-privileged A* path follower whose noisy episodes succeed 96.9% of the time; the local guided pilot completes 15% of the same kind of layout. One path-planning constant was adjusted once after the pilot first missed its pre-registered 90% line (88%, then 97%). All predictions, the adjustment and the checks: [data generation results](docs/phases/01-data-generation/results.md).
 
+### World-model training (phase 02)
+
+Fifteen GRU world models were trained on those datasets (D-base, D-challenge, half of each, and a mixed set of both halves; seeds 0–2; 60 epochs after one pre-registered extension from 30) and scored once on both test sets with the shipped model as a reference row. No model reported elsewhere in this file was replaced. LiDAR skill is 1 − RMSE / persistence RMSE. In-domain 10-step skill is 0.20 (base) and 0.25 (challenge); across course types it falls to 0.03 and 0.01, so a model trained on one course type barely beats persistence on the other. The mixed model reaches 0.15 and 0.23. Five of six pre-registered predictions held; the one-step collision prediction failed, with 8 of 18 in-domain rows (all on D-base) no better than the base rate by Brier score. These are open-loop forecast errors, not navigation results. All cells, predictions and limits: [world-model training results](docs/phases/02-world-model-training/results.md).
+
 ## Prediction quality
 
 All horizons use the same 256 sampled test windows, with up to 32 steps of real-history warm-up. No prediction crosses a waypoint change. Persistence means holding the current observation constant.

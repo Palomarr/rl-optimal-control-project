@@ -154,6 +154,22 @@ def read_episodes(directory):
     return episodes
 
 
+def cap_episodes(episodes, limit=None):
+    """Leading episodes, whole, until their transition count reaches limit (None keeps all)."""
+    if limit is None:
+        return episodes
+    if limit < 1:
+        raise ValueError("train_transitions must be positive")
+    kept = []
+    count = 0
+    for episode in episodes:
+        kept.append(episode)
+        count += len(episode["actions"])
+        if count >= limit:
+            break
+    return kept
+
+
 def segments(episode):
     end = episode["goal_changed"] | episode["terminated"] | episode["truncated"]
     start = 0

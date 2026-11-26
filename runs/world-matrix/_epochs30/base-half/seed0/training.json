@@ -1,0 +1,176 @@
+{
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.8029562186111103,
+      "val_loss": 0.6729187149068584
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.5538099784742702,
+      "val_loss": 0.42400287091732025
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.4329966347325932,
+      "val_loss": 0.3859392592440481
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.40065715421329845,
+      "val_loss": 0.3591244337351426
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.3701202630996704,
+      "val_loss": 0.33193869305693585
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.3426060150970112,
+      "val_loss": 0.30861441045999527
+    },
+    {
+      "epoch": 7,
+      "train_loss": 0.3206998017701236,
+      "val_loss": 0.29154059550036554
+    },
+    {
+      "epoch": 8,
+      "train_loss": 0.30612887062809685,
+      "val_loss": 0.28169784079427307
+    },
+    {
+      "epoch": 9,
+      "train_loss": 0.29483164237304166,
+      "val_loss": 0.2716332304736842
+    },
+    {
+      "epoch": 10,
+      "train_loss": 0.28733735396103427,
+      "val_loss": 0.26545867712601373
+    },
+    {
+      "epoch": 11,
+      "train_loss": 0.2801448151469231,
+      "val_loss": 0.26336410771245544
+    },
+    {
+      "epoch": 12,
+      "train_loss": 0.274203408035365,
+      "val_loss": 0.257031858291315
+    },
+    {
+      "epoch": 13,
+      "train_loss": 0.2699887071143497,
+      "val_loss": 0.254415068289508
+    },
+    {
+      "epoch": 14,
+      "train_loss": 0.2658514205705036,
+      "val_loss": 0.2524248789186063
+    },
+    {
+      "epoch": 15,
+      "train_loss": 0.26151732802391053,
+      "val_loss": 0.24933496182379516
+    },
+    {
+      "epoch": 16,
+      "train_loss": 0.25848634906790474,
+      "val_loss": 0.24833609358124112
+    },
+    {
+      "epoch": 17,
+      "train_loss": 0.25614088638262317,
+      "val_loss": 0.2462083224369132
+    },
+    {
+      "epoch": 18,
+      "train_loss": 0.25303125164725565,
+      "val_loss": 0.24897198314252106
+    },
+    {
+      "epoch": 19,
+      "train_loss": 0.24973940293897282,
+      "val_loss": 0.24458624552125516
+    },
+    {
+      "epoch": 20,
+      "train_loss": 0.24776639233935963,
+      "val_loss": 0.24037654114806134
+    },
+    {
+      "epoch": 21,
+      "train_loss": 0.2439122904430736,
+      "val_loss": 0.24223921091660208
+    },
+    {
+      "epoch": 22,
+      "train_loss": 0.241654703698375,
+      "val_loss": 0.2393033873775731
+    },
+    {
+      "epoch": 23,
+      "train_loss": 0.23966298753565007,
+      "val_loss": 0.24330758271010025
+    },
+    {
+      "epoch": 24,
+      "train_loss": 0.23884425827048042,
+      "val_loss": 0.23771517820980237
+    },
+    {
+      "epoch": 25,
+      "train_loss": 0.23624668310989033,
+      "val_loss": 0.23846489320630612
+    },
+    {
+      "epoch": 26,
+      "train_loss": 0.23330771706321024,
+      "val_loss": 0.23602666446696158
+    },
+    {
+      "epoch": 27,
+      "train_loss": 0.23047946610234,
+      "val_loss": 0.2412344758277354
+    },
+    {
+      "epoch": 28,
+      "train_loss": 0.22823696664788506,
+      "val_loss": 0.23604255266811536
+    },
+    {
+      "epoch": 29,
+      "train_loss": 0.22644061933864246,
+      "val_loss": 0.23627263923054156
+    },
+    {
+      "epoch": 30,
+      "train_loss": 0.2259282564575022,
+      "val_loss": 0.23521932020135547
+    }
+  ],
+  "seconds": 106.67378140100027,
+  "train_transitions": 100074,
+  "validation_transitions": 20007,
+  "collision_positive_transitions": 228,
+  "positive_weight": 20.0,
+  "seed": 0,
+  "sequence_length": 32,
+  "rollout_training_steps": 5,
+  "best_val_loss": 0.23521932020135547,
+  "data_sources": [
+    {
+      "directory": "data/flights-local",
+      "scenario": "sparse",
+      "train_transitions_cap": 100000,
+      "train_episodes": 740,
+      "train_transitions": 100074,
+      "val_episodes": 156,
+      "val_transitions": 20007,
+      "train_layouts": 740,
+      "val_layouts": 156
+    }
+  ]
+}
