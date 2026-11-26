@@ -77,13 +77,18 @@ def test_side_wall_body_follows_room_width():
 def test_out_of_bounds_follows_room_width(monkeypatch):
     env = DreamNavEnv(CFG)
     try:
-        seed, sign = narrow_seed(); env.reset(seed=seed); W = env.room[1]
+        seed, sign = narrow_seed(); env.reset(seed=seed); W = env.room[1]; x, _, z = env.start
         monkeypatch.setattr(p, "getContactPoints", lambda **kwargs: ())    # isolate the bounds test
-        for _ in range(100):
-            _, _, terminated, _, info = env.step(np.array([0, sign, 0, 0], np.float32))
-            if terminated:
-                break
-        assert info["collision"] and W - .04 < abs(info["position"][1]) < W - .04 + .1
+        # The wall body stops the drone before its centre reaches the bounds line, so make the
+        # drone pass through bodies and place it.
+        p.setCollisionFilterGroupMask(env.drone, -1, 0, 0, physicsClientId=env.client)
+        def place(y):
+            p.resetBasePositionAndOrientation(env.drone, [x, y, z], [0, 0, 0, 1], physicsClientId=env.client)
+            return env.step(np.zeros(4, np.float32))
+        _, _, terminated, _, info = place(sign * (W - .3))
+        assert not terminated and not info["collision"]
+        _, _, terminated, _, info = place(sign * (W - .02))
+        assert terminated and info["collision"] and abs(info["position"][1]) < 2.96
     finally:
         env.close()
 

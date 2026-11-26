@@ -37,8 +37,10 @@ class EnvConfig:
             raise ValueError("Frequencies must be positive.")
         if self.physics_hz % self.control_hz or self.control_hz % self.navigation_hz:
             raise ValueError("physics_hz must divide by control_hz, which must divide by navigation_hz.")
-        if self.scenario not in {"empty", "sparse", "dense"}:
+        if self.scenario not in {"empty", "sparse", "dense", "challenge"}:
             raise ValueError("Unknown scenario.")
+        if self.scenario == "challenge" and self.waypoints != 3:
+            raise ValueError("challenge needs 3 waypoints.")
         if not 1 <= self.waypoints <= 8 or self.max_steps < 1:
             raise ValueError("Use 1-8 waypoints and a positive episode length.")
 

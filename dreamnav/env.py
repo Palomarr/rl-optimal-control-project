@@ -16,6 +16,7 @@ from gym_pybullet_drones.envs.CtrlAviary import CtrlAviary
 from gym_pybullet_drones.utils.enums import DroneModel
 
 from .config import EnvConfig
+from .layouts import challenge_layout
 
 
 def heading_rotation(yaw):
@@ -75,14 +76,26 @@ class DreamNavEnv(gym.Env):
         options = options or {}
         self.layout_id = int(options.get("layout_seed", seed if seed is not None else self.np_random.integers(1_000_000)))
         rng = np.random.default_rng(self.layout_id)
-        self.start = np.array([-3.35, 0, 1.2], dtype=float)
-        n = self.config.waypoints
-        self.goals = np.column_stack([np.linspace(-1.1 if n > 1 else 3.2, 3.2, n),
-                                     np.array([0.9 * (-1) ** i for i in range(n)]),
-                                     np.array([1.2 + 0.25 * (i % 2) for i in range(n)])])
-        self.goals[-1, 1] = 0
-        if self.config.scenario != "empty":
-            self.goals[:, 1] += rng.uniform(-0.2, 0.2, n)
+        if self.config.scenario == "challenge":
+            layout = challenge_layout(self.layout_id)
+            self.room = layout["room"].copy()
+            self.start = layout["start"].copy()
+            self.goals = layout["goals"].copy()
+            self.gates = layout["gates"].copy()
+            self.paths = [path.copy() for path in layout["paths"]]
+            self._boxes = [(center.copy(), half.copy()) for center, half in layout["boxes"]]
+        else:
+            self.room = np.array([4.0, 3.0, 3.0])
+            self.gates = np.zeros((0, 3))
+            self.paths = None
+            self.start = np.array([-3.35, 0, 1.2], dtype=float)
+            n = self.config.waypoints
+            self.goals = np.column_stack([np.linspace(-1.1 if n > 1 else 3.2, 3.2, n),
+                                         np.array([0.9 * (-1) ** i for i in range(n)]),
+                                         np.array([1.2 + 0.25 * (i % 2) for i in range(n)])])
+            self.goals[-1, 1] = 0
+            if self.config.scenario != "empty":
+                self.goals[:, 1] += rng.uniform(-0.2, 0.2, n)
         if self.aviary is None:
             with contextlib.redirect_stdout(io.StringIO()):
                 self.aviary = CtrlAviary(drone_model=DroneModel.CF2X, num_drones=1,
@@ -91,6 +104,7 @@ class DreamNavEnv(gym.Env):
                                         user_debug_gui=False)
                 self.pid = DSLPIDControl(drone_model=DroneModel.CF2X)
         else:
+            self.aviary.INIT_XYZS = self.start[None].copy()
             self.aviary.reset(seed=seed)
         self.pid.reset()
         self.goal_index = self.steps = 0
@@ -102,13 +116,14 @@ class DreamNavEnv(gym.Env):
         self.candidate_paths = []
         self.obstacles = []
         self._debug_lines = []
-        for center, half in [([0, -3, 1.5], [4, .06, 1.5]), ([0, 3, 1.5], [4, .06, 1.5]),
-                             ([-4, 0, 1.5], [.06, 3, 1.5]), ([4, 0, 1.5], [.06, 3, 1.5]),
-                             ([0, 0, 3], [4, 3, .06])]:
+        W = float(self.room[1])
+        for center, half in [([0, -W, 1.5], [4, .06, 1.5]), ([0, W, 1.5], [4, .06, 1.5]),
+                             ([-4, 0, 1.5], [.06, W, 1.5]), ([4, 0, 1.5], [.06, W, 1.5]),
+                             ([0, 0, 3], [4, W, .06])]:
             self._box(center, half, None)
-        self._box([0, 0, -.035], [4, 3, .03], [.78, .84, .89, 1])
+        self._box([0, 0, -.035], [4, W, .03], [.78, .84, .89, 1])
         route = np.vstack([self.start, self.goals])
-        count = {"empty": 0, "sparse": 6, "dense": 12}[self.config.scenario]
+        count = 0 if self.config.scenario == "challenge" else {"empty": 0, "sparse": 6, "dense": 12}[self.config.scenario]
         attempts = 0
         while len(self.obstacles) < count and attempts < 1000:
             attempts += 1
@@ -119,6 +134,10 @@ class DreamNavEnv(gym.Env):
                 continue
             self._box(center, half, [.24, .34, .44, 1])
             self.obstacles.append((center.copy(), half.copy()))
+        if self.config.scenario == "challenge":
+            for center, half in self._boxes:
+                self._box(center, half, [.24, .34, .44, 1])
+                self.obstacles.append((center.copy(), half.copy()))
         for goal in self.goals:
             visual = p.createVisualShape(p.GEOM_SPHERE, radius=.10, rgbaColor=[.15, .85, .5, .8], physicsClientId=self.client)
             p.createMultiBody(0, -1, visual, basePosition=goal, physicsClientId=self.client)
@@ -169,7 +188,7 @@ class DreamNavEnv(gym.Env):
             self.aviary.step(rpm[None])
             pos = self._state()[:3]
             contact = bool(p.getContactPoints(bodyA=self.drone, physicsClientId=self.client))
-            collision = contact or bool(abs(pos[0]) > 3.96 or abs(pos[1]) > 2.96 or pos[2] < .08 or pos[2] > 2.96)
+            collision = contact or bool(abs(pos[0]) > 3.96 or abs(pos[1]) > self.room[1] - .04 or pos[2] < .08 or pos[2] > 2.96)
             if collision:
                 break
         self.steps += 1
@@ -229,7 +248,8 @@ class DreamNavEnv(gym.Env):
 
         if len(self.trajectory) > 1:
             draw.line(pixels(self.trajectory), fill="#12b886", width=3)
-        boundary = np.array([[-4, -3, .02], [4, -3, .02], [4, 3, .02], [-4, 3, .02], [-4, -3, .02]])
+        boundary = np.array([[-4, -self.room[1], .02], [4, -self.room[1], .02], [4, self.room[1], .02],
+                             [-4, self.room[1], .02], [-4, -self.room[1], .02]])
         draw.line(pixels(boundary), fill="#607d8b", width=2)
         for i in reversed(range(len(self.candidate_paths))):
             draw.line(pixels(self.candidate_paths[i]), fill="#f59f00" if i == 0 else "#74c0fc", width=3 if i == 0 else 1)

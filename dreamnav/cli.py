@@ -9,7 +9,7 @@ from .config import EnvConfig, MPCConfig, layout_seed, save_json
 
 
 def environment_args(parser):
-    parser.add_argument("--scenario", choices=["empty", "sparse", "dense"], default="sparse")
+    parser.add_argument("--scenario", choices=["empty", "sparse", "dense", "challenge"], default="sparse")
     parser.add_argument("--waypoints", type=int, default=3)
     parser.add_argument("--max-steps", type=int, default=600)
 

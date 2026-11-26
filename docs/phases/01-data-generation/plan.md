@@ -18,7 +18,7 @@ $PY -m pytest -q -p no:cacheprovider
 |---|---|---|---|
 | T0 goldens + compare script | Claude | done (3 proofs pass; sparse golden reproduces) | "Add spec, plan and golden compare script" |
 | T1 `layouts.py` | Qwen | done (9 tests; 13 ms/layout; 0 RuntimeError in 1000 ids). First diff used Chebyshev inflation in `occupancy` and passed all 8 planned tests; added `test_occupancy_inflates_by_euclidean_distance`, re-delegated once, fixed | 614856c, 8d88d64, "Use Euclidean inflation in occupancy" |
-| T2 env integration | Qwen | todo | |
+| T2 env integration | Qwen | done (33 tests; hover smoke exit 0; G1 identical ×3; G1 fails on a planted `rng.random()` for sparse and dense — the empty golden draws no layout randomness and cannot detect it). Qwen's diff accepted first time. The plan's `test_out_of_bounds_follows_room_width` was unpassable (the wall body stops the drone 2 cm before the bounds line); rewritten by Claude to disable drone collisions and place the drone, proven to fail on the literal `2.96`. Smoke must pass `--output /tmp/...`: the default overwrites tracked `runs/demo/*` | "Add challenge scenario to the environment" |
 | T3 `PathPilot` | Qwen | todo | |
 | T4 collector metadata | Qwen | todo | |
 | T5 `check-data` | Qwen | todo | |
