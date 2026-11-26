@@ -5,7 +5,7 @@ update it as tasks close (never re-derive from `git log`).
 
 | Task | What | Executor | Status |
 |---|---|---|---|
-| T0 | Goldens and compare scripts (G1, G2) | Claude | todo |
+| T0 | Goldens and compare scripts (G1, G2) | Claude | done 2026-11-26 (acceptance 1–5 shown) |
 | T1 | `cap_episodes` + multi-directory `train_world` + CLI | Qwen, Claude-written tests | todo |
 | T2 | Physical-unit errors and base-rate Brier in `evaluate_world` | Qwen, Claude-written tests | todo |
 | T3 | `scripts/world_matrix.py` (table, predictions, figures) | Qwen, Claude-written tests | todo |
@@ -17,7 +17,7 @@ Riskiest first: T1 changes the training path every later task depends on. Droppa
 time runs out: figure 1 (validation-loss panels), then figures 2–3. `matrix.json`, the tables and
 every prediction verdict are not droppable.
 
-Two deviations from spec rev 2, both needing the user's sign-off with this plan:
+Two deviations from spec rev 2, both approved by the user with this plan on 2026-11-26:
 
 - §3.1.3: per-directory layout-ID lists go in the checkpoint only, not in `training.json` (fifteen
   committed files would each carry ~3,000 lines of IDs). `training.json` records layout **counts**
