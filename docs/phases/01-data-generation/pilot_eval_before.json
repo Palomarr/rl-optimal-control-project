@@ -1,0 +1,52 @@
+{
+  "layouts": 100,
+  "split": "val",
+  "guided": {
+    "success": 15,
+    "collision": 6,
+    "timeout": 79,
+    "completion": 0.15,
+    "legs": {
+      "gate": {
+        "completed": 18,
+        "attempted": 81,
+        "completion": 0.2222222222222222
+      },
+      "blocker": {
+        "completed": 58,
+        "attempted": 79,
+        "completion": 0.7341772151898734
+      },
+      "open": {
+        "completed": 37,
+        "attempted": 38,
+        "completion": 0.9736842105263158
+      }
+    }
+  },
+  "astar": {
+    "success": 88,
+    "collision": 12,
+    "timeout": 0,
+    "completion": 0.88,
+    "legs": {
+      "gate": {
+        "completed": 118,
+        "attempted": 124,
+        "completion": 0.9516129032258065
+      },
+      "blocker": {
+        "completed": 104,
+        "attempted": 110,
+        "completion": 0.9454545454545454
+      },
+      "open": {
+        "completed": 58,
+        "attempted": 58,
+        "completion": 1.0
+      }
+    }
+  },
+  "mean_reset_ms": 28.84502941487881,
+  "max_reset_ms": 69.64937500015367
+}

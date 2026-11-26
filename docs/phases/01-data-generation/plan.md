@@ -22,7 +22,7 @@ $PY -m pytest -q -p no:cacheprovider
 | T3 `PathPilot` | Qwen | done (40 tests; add-only diff, `guided_action` untouched; accepted first time). Tests written by Claude as literal code (`tests/test_pilot.py`), with 0.06 m path spacing so the look-ahead never lands on a path point | 4f68265, "Add PathPilot" |
 | T4 collector metadata | Qwen | done (49 tests; diff confined to `collect`, no rng call added or moved; accepted first time; G1 identical ×3). Tests written by Claude in `tests/test_collect_metadata.py` (9), not `test_learning.py` | 46a65ee, "Add collector metadata" |
 | T5 `check-data` | Qwen | done (75 tests; G2 = `tests/test_check.py`, 26 tests written by Claude; diff = new `check.py` + 3 additions in `cli.py`, accepted first time; 18 mutants of `check.py`/`cli.py` run on a scratch copy, 0 survive). Decided in the tests: `check_split` takes the split's own directory; a missing split gets no `splits` entry; episodes without `pilot` count as `"unknown"` and as piloted | 373c753, "Add check-data" |
-| T6 measure, tune once, collect | Claude | todo | |
+| T6 measure, tune once, collect | Claude | done (P2 failed at A* 88/100; one tuning pass: `INFLATE` 0.25 → 0.30, then 97/100; P1–P7 pass; both datasets collected at 9a8354d, `check-data` 0 failures; G1 identical ×3 on final code; smoke 6–8 run). See `results.md` | 9a8354d, "Add phase 01 datasets and results" |
 | T7 docs | Claude | todo | |
 
 Executor rules for T1–T5: touch only the files a task lists; do not edit an existing test or an

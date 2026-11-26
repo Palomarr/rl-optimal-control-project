@@ -1,0 +1,48 @@
+{
+  "ok": true,
+  "failures": [],
+  "splits": {
+    "train": {
+      "episodes": 1529,
+      "transitions": 200068,
+      "success_episodes": 1015,
+      "collision_episodes": 503,
+      "timeout_episodes": 11,
+      "transitions_by_pilot": {
+        "guided": 143307,
+        "random": 56761
+      },
+      "p10_min_range_piloted": 0.6577886939048767,
+      "gate_episodes_piloted": 0,
+      "gate_crossing_piloted": 0
+    },
+    "val": {
+      "episodes": 156,
+      "transitions": 20007,
+      "success_episodes": 106,
+      "collision_episodes": 50,
+      "timeout_episodes": 0,
+      "transitions_by_pilot": {
+        "guided": 15011,
+        "random": 4996
+      },
+      "p10_min_range_piloted": 0.6374305486679077,
+      "gate_episodes_piloted": 0,
+      "gate_crossing_piloted": 0
+    },
+    "test": {
+      "episodes": 137,
+      "transitions": 20128,
+      "success_episodes": 87,
+      "collision_episodes": 45,
+      "timeout_episodes": 5,
+      "transitions_by_pilot": {
+        "guided": 12122,
+        "random": 8006
+      },
+      "p10_min_range_piloted": 0.6618980169296265,
+      "gate_episodes_piloted": 0,
+      "gate_crossing_piloted": 0
+    }
+  }
+}

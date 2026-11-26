@@ -8,6 +8,7 @@ __pycache__/
 data/**
 !data/**/
 !data/**/manifest.json
+!data/**/check.json
 runs/*
 !runs/world/
 !runs/ppo/
