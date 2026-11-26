@@ -68,8 +68,8 @@ G1 compares content, not bytes).
 | Manifest `mix` holds "index range" | `mix.layout_ranges`: a list of inclusive `[first_id, last_id]` pairs of full layout ids | A merged set is not one contiguous range, and G5 needs the ranges from manifests alone. |
 | G5 "required to pass on today's `data/`" | `check_ranges.py --retired data/flights` | `data/flights` (schema 1, raw data deleted) and `data/flights-local` are both sparse from index 0. Retired directories are checked against the reservation only. |
 | `eval_only` on `collect` | `collect(..., eval_only=False)` and `--eval-only`; the manifest value is `eval_only or split == "test"` (rev 2; rev 1 never set it automatically) | Same rule as `EpisodeLog`, so no T7 test-split manifest says `false`. The flag is for a train- or val-split set that must never be trained or validated on. |
-| "aborted run leaves a readable directory" | Every schema-3 manifest carries `complete` (bool) | So an aborted set cannot be mistaken for a finished one. |
-| (nothing) | `merge_episodes.py` refuses sources whose `mix.pilots` differ | A merged manifest has one `mix.pilots`; T7 only merges workers and top-ups of the same mix. Exceeds the spec. |
+| "aborted run leaves a readable directory" | Every schema-3 manifest carries `complete` (bool): the run finished writing without an exception. It does **not** mean the transition target was reached; a planner-flown set that stops at its episode cap is `complete: true` and its shortfall is `requested_transitions - transitions`. `merge_episodes.py` and `train-world` refuse `complete: false` (rev 3). | So an aborted set cannot be mistaken for, merged into or trained as a finished one. |
+| (nothing) | `merge_episodes.py` refuses sources whose `mix.pilots` differ | A merged manifest has one `mix.pilots`; T7 only merges workers and top-ups of the same mix. Exceeds the spec. Different mixes are combined by multi-directory training (`--data A B`, `--val-data V1 V2 V3`; one flag with several directories, since a repeated `--data` keeps only the last), never by merging. Pre-schema-3 sets (`flights-local`, `flights-challenge`: no `mix` key) are refused by merge and stay separate directories. |
 
 ## Conventions (every task)
 
@@ -811,7 +811,7 @@ def collect(root, config, split="train", transitions=200_000, seed=0, pilots=Non
      `pilots` is the parsed spec as lists and `R = [[layout_seed(split, seed), layout_seed(split, seed) + episode - 1]]`
      for `episode >= 1` finished episodes, else `[]`;
    - `"eval_only": bool(eval_only) or split == "test"`;
-   - `"complete": True` only if the loop ended without an exception.
+   - `"complete": True` only if the loop ended without an exception (it says nothing about the target).
    `collect` returns the same dict it saved (lists, not tuples, so `returned == saved`).
 4. CLI: `collect --eval-only` (`store_true`), passed as `eval_only=args.eval_only`.
 
@@ -950,6 +950,8 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
 
 1. `check_training_input` raises `ValueError` naming `directory` and containing: `"test-split"` if
    `manifest.get("split") == "test"`; `"eval_only"` if `manifest.get("eval_only")` is true;
+   `"incomplete"` if `manifest.get("complete") is False` (a manifest without the key is a pre-schema-3
+   set and is accepted), checked in this order;
    `"test layout"` if any episode has `int(layout_id) >= 2_000_000`. It is called for every split
    directory `train_world` reads (each `DIR/train`, and each validation directory actually used), right
    after its episodes are read and before any overlap check. It receives the **uncapped** episode list:
@@ -1066,7 +1068,7 @@ def test_val_data_must_match_the_training_configuration_and_not_overlap(tmp_path
 
 
 BAD_INPUTS = [({"manifest": {"split": "test"}}, "test-split"), ({"manifest": {"eval_only": True}}, "eval_only"),
-              ({"first_id": 2_000_000}, "test layout")]
+              ({"manifest": {"complete": False}}, "incomplete"), ({"first_id": 2_000_000}, "test layout")]
 
 
 @pytest.mark.parametrize("bad, message", BAD_INPUTS)
@@ -1103,11 +1105,12 @@ def test_guard_reads_every_episode_before_the_cap(tmp_path):
 
 def test_guards_accept_schema_3_training_inputs(tmp_path):
     root = tmp_path / "a"
-    write_split(root, "train", (30, 30), first_id=999_998, manifest={"split": "train", "eval_only": False})
-    write_split(root, "val", (30,), first_id=1_999_999, manifest={"split": "val", "eval_only": False})
+    write_split(root, "train", (30, 30), first_id=999_998, manifest={"split": "train", "eval_only": False, "complete": True})
+    write_split(root, "val", (30,), first_id=1_999_999, manifest={"split": "val", "eval_only": False, "complete": True})
     train_world(root, tmp_path / "out", **SMALL)
     check_training_input(root / "train", {"split": "train"}, [{"layout_id": np.array(1_999_999)}])
     for manifest, episodes, message in [({"split": "test"}, [], "test-split"), ({"eval_only": True}, [], "eval_only"),
+                                        ({"complete": False}, [], "incomplete"),
                                         ({}, [{"layout_id": np.array(2_000_000)}], "test layout")]:
         with pytest.raises(ValueError, match=message):
             check_training_input(root / "train", manifest, episodes)
@@ -1141,7 +1144,8 @@ def test_cli_accepts_caps_per_directory_and_val_data(tmp_path):
    reverse; `0` treated as a cap of zero; `val_loss_by_source` keyed by training directories; checkpoint
    `val_layout_ids` left as the (empty) union over `data_sources`; guard on `episodes[0]` only; guard
    called after `cap_episodes`; `val_loss_by_source` written whenever there are two training directories;
-   guard message without the directory.
+   guard message without the directory; `complete` guard dropped; a missing `complete` key refused
+   (`not manifest.get("complete")`).
 
 Commits: `Add failing training input tests`, `Add validation directories, per-directory caps and training guards`.
 
@@ -1288,6 +1292,10 @@ def test_log_transitions_stops_the_run(tmp_path):
     assert [manifest["episodes"], manifest["transitions"], manifest["requested_transitions"]] == [2, 40, 25]
     assert manifest["eval_only"] is False                        # only the test split is eval-only
     assert len(csv_rows(tmp_path / "out/episodes.csv")) == 2
+    evaluate(EnvConfig(max_steps=5), tmp_path / "out2", ["hover"], episodes=1, split="val",
+             layout_offset=950_000, log_episodes=tmp_path / "short", log_transitions=25)
+    short = json.loads((tmp_path / "short/val/manifest.json").read_text())      # episode cap before the target
+    assert [short[k] for k in ("episodes", "transitions", "requested_transitions", "complete")] == [1, 5, 25, True]
 
 
 def test_log_transitions_stops_exactly_at_the_limit(tmp_path):
@@ -1456,7 +1464,7 @@ nothing from `dreamnav` except where stated.
 **`merge_episodes.py SRC... --output DST`** — `merge(sources, output) -> dict`. Each `SRC` and `DST` is a
 split directory (it holds `episode-*.npz` and `manifest.json`). Raises `ValueError` if: `DST` already
 holds `episode-*.npz`; a source has no manifest, no episodes, or no `mix` key; the sources' `split`
-differ; their `env_config` differ (this covers scenario); their `mix["pilots"]` differ; any `layout_id`
+differ; their `env_config` differ (this covers scenario); their `mix["pilots"]` differ; a source's `complete` is not `True`; any `layout_id`
 occurs twice across all sources. Every check runs before `DST` is created: when it raises, nothing is
 written and a `DST` that did not exist still does not exist. Otherwise copies the files
 (`shutil.copyfile`) in source order then name order to `DST/episode-{n:06d}.npz`, `n` from 0, and writes
@@ -1464,7 +1472,7 @@ written and a `DST` that did not exist still does not exist. Otherwise copies th
 `seed: None`; sums of `transitions`, `requested_transitions` (treating `None` as 0), `episodes`,
 `collision_episodes`, `success_episodes`, `timeout_episodes`, `seconds`; `transitions_by_pilot` summed
 per key; `mix: {"pilots": <common>, "scenario": <common>, "layout_ranges": <concatenation in source order>}`;
-`eval_only`: any source's; `complete`: all sources'; `merged_from: [str(SRC), ...]`; `note`. Returns it.
+`eval_only`: any source's; `complete: True`; `merged_from: [str(SRC), ...]`; `note`. Returns it.
 `main` prints the manifest as JSON; a `ValueError` prints `error: <text>` and returns 1.
 
 **`check_ranges.py [ROOT=data] [--retired DIR ...]`** — `collect_entries(root, retired=()) -> list` and
@@ -1541,7 +1549,7 @@ def make_set(directory, ids, split="train", scenario="sparse", files=True, **man
 
 def test_merge_renumbers_and_sums(tmp_path):
     a = make_set(tmp_path / "a/train", [100, 101, 102])
-    b = make_set(tmp_path / "b/train", [200, 201], transitions_by_pilot={"risky": 4, "yaw": 6}, complete=False)
+    b = make_set(tmp_path / "b/train", [200, 201], transitions_by_pilot={"risky": 4, "yaw": 6})
     manifest = merge_episodes.merge([b, a], tmp_path / "m/train")
     files = sorted((tmp_path / "m/train").glob("episode-*.npz"))
     assert [f.name for f in files] == [f"episode-{n:06d}.npz" for n in range(5)]
@@ -1549,7 +1557,7 @@ def test_merge_renumbers_and_sums(tmp_path):
     assert manifest == json.loads((tmp_path / "m/train/manifest.json").read_text())
     assert [manifest[k] for k in ("schema_version", "split", "seed", "transitions", "requested_transitions",
                                   "episodes", "collision_episodes", "success_episodes", "timeout_episodes",
-                                  "seconds", "eval_only", "complete")] == [3, "train", None, 25, 10, 5, 2, 3, 0, 3.0, False, False]
+                                  "seconds", "eval_only", "complete")] == [3, "train", None, 25, 10, 5, 2, 3, 0, 3.0, False, True]
     assert manifest["transitions_by_pilot"] == {"risky": 19, "yaw": 6}
     assert manifest["mix"] == {"pilots": [["risky", 1.0]], "scenario": "sparse",
                                "layout_ranges": [[200, 201], [100, 102]]}
@@ -1570,6 +1578,7 @@ def test_merge_refusals(tmp_path):
         "pilots": make_set(tmp_path / "p/train", [400], mix={"pilots": [["yaw", 1.0]], "scenario": "sparse",
                                                              "layout_ranges": [[400, 400]]}),
         "empty": make_set(tmp_path / "e/train", [500], files=False),
+        "incomplete": make_set(tmp_path / "i/train", [700], complete=False),
     }
     for name, other in cases.items():
         with pytest.raises(ValueError):
@@ -1742,7 +1751,7 @@ def test_controller_and_planner_never_read_the_map():
    ignored in problem 5; retired entries exempt from problem 2; prescan returning the first non-failing
    index instead of the start of a full span; prescan's search bound off by one; problem 4 dropped;
    `first > last` check dropped; upper block bound dropped; covered ids compared as a set; merged
-   `eval_only` constant `False`; `None + int` in `requested_transitions`; `DST.mkdir` before the checks;
+   `eval_only` constant `False`; `None + int` in `requested_transitions`; `DST.mkdir` before the checks; an incomplete source merged;
    `--retired` matched by string prefix; prescan `main` returning 0 with `span_start` `None`.
 4. **D4 `route`**: `tests/test_pilot.py::test_pilot_completes_real_layouts` still passes, and the T2 V3 run
    with `route:1` reports its success fraction next to phase 01's 97/100 in `results.md`.
@@ -1840,3 +1849,18 @@ the rev 2 rules (`math.isfinite` on weights, `eval_only = flag or split == "test
 - Not run here: G2 and the forecast half of G3 (untouched by the rev 2 rules); G1 in the reverse
   direction; the rev 1 fixture-fact battery beyond the items above; other numpy versions for the
   float32 boundary.
+
+## Rev 3 (2026-11-26, user decisions 4, 6, 7)
+
+- Decision 4: `data/flights` holds manifests only (0 episode files); phase 02's base data is
+  `data/flights-local` (`runs/world-matrix/*/seed0/training.json` `data_sources`), so W5's "all existing
+  sparse" is unaffected by retiring it. T7 step 2 keeps its ranges in `seed-ranges.md` by name.
+- Decision 6: `complete` means "finished writing without an exception". `check_training_input` and
+  `merge` now refuse `complete: false`; a missing key (pre-schema-3) is accepted for training.
+- Decision 7: unchanged; merge already refuses sources without `mix` (`test_merge_refusals`, `old`).
+
+Verified the same day on the reference (`/tmp/p04-rev3`, import path checked): the rev 3 tests are red on
+the rev 2 reference (5 failures: the three `incomplete` guard cases, the schema-3 accept test, merge
+refusals), 204 passed with the two guards added (201 + the three new parametrised cases); mutants
+"missing `complete` key refused" (24 failures) and "incomplete source merged" (1 failure) are killed.
+The episode-cap shortfall assert (`[1, 5, 25, True]`) passed on the unchanged reference `evaluate.py`.
