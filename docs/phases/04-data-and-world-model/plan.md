@@ -66,7 +66,7 @@ G1 compares content, not bytes).
 | `risky` uses "the horizontal LiDAR ring" (§4.1 D3; E3 says the LiDAR has a horizontal ring) | The two **±15° rings**, ray indices 8–23 | `env.lidar_directions` has elevations −45, −15, 15, 45 only; there is no 0° ring. The ±45° rings (0–7, 24–31) are still excluded. |
 | `data_sources` "gains a separate `val` list" | New sibling key `val_sources` in the checkpoint and in `training.json`, present only with `--val-data` | `data_sources` is a list of per-directory records pinned by `tests/test_train_sources.py`. |
 | Manifest `mix` holds "index range" | `mix.layout_ranges`: a list of inclusive `[first_id, last_id]` pairs of full layout ids | A merged set is not one contiguous range, and G5 needs the ranges from manifests alone. |
-| G5 "required to pass on today's `data/`" | `check_ranges.py --retired data/flights` | `data/flights` (schema 1, raw data deleted) and `data/flights-local` are both sparse from index 0. Retired directories are checked against the reservation only. |
+| G5 "required to pass on today's `data/`" | `check_ranges.py --retired data/flights` | `data/flights` (schema 1, raw data deleted, manifests only) and `data/flights-local` are both sparse from index 0. Rev 4: a retired directory keeps its ranges in the overlap check (tolerated only against pre-schema-3 sets), must keep its manifests, and must hold no episode files. |
 | `eval_only` on `collect` | `collect(..., eval_only=False)` and `--eval-only`; the manifest value is `eval_only or split == "test"` (rev 2; rev 1 never set it automatically) | Same rule as `EpisodeLog`, so no T7 test-split manifest says `false`. The flag is for a train- or val-split set that must never be trained or validated on. |
 | "aborted run leaves a readable directory" | Every schema-3 manifest carries `complete` (bool): the run finished writing without an exception. It does **not** mean the transition target was reached; a planner-flown set that stops at its episode cap is `complete: true` and its shortfall is `requested_transitions - transitions`. `merge_episodes.py` and `train-world` refuse `complete: false` (rev 3). | So an aborted set cannot be mistaken for, merged into or trained as a finished one. |
 | (nothing) | `merge_episodes.py` refuses sources whose `mix.pilots` differ | A merged manifest has one `mix.pilots`; T7 only merges workers and top-ups of the same mix. Exceeds the spec. Different mixes are combined by multi-directory training (`--data A B`, `--val-data V1 V2 V3`; one flag with several directories, since a repeated `--data` keeps only the last), never by merging. Pre-schema-3 sets (`flights-local`, `flights-challenge`: no `mix` key) are refused by merge and stay separate directories. |
@@ -1478,12 +1478,16 @@ per key; `mix: {"pilots": <common>, "scenario": <common>, "layout_ranges": <conc
 **`check_ranges.py [ROOT=data] [--retired DIR ...]`** — `collect_entries(root, retired=()) -> list` and
 `find_problems(entries) -> list[str]`. `collect_entries` finds every `manifest.json` under `root`
 (`rglob`, sorted) and returns one dict per manifest: `{"path": str(manifest's directory), "split",
-"scenario": env_config["scenario"], "ranges", "retired": bool, "file_ids"}` where `ranges` is
+"scenario": env_config["scenario"], "ranges", "retired": bool, "legacy": bool, "file_ids"}` where `legacy` is
+`"mix" not in manifest` (a pre-schema-3 set) and `ranges` is
 `mix["layout_ranges"]` if the manifest has `mix`, else `[[SPLIT_OFFSET[split] + seed, SPLIT_OFFSET[split] + seed + episodes - 1]]`
 (`[]` when `episodes` is 0), with `SPLIT_OFFSET` imported from `dreamnav.config`; `retired` is true when
 the manifest's directory is one of the `retired` directories or below one (compare resolved paths with
 `Path.is_relative_to`, never string prefixes: `data/flights` does not retire `data/flights-local`;
-resolve only for this comparison, `path` itself is stored unresolved);
+resolve only for this comparison, `path` itself is stored unresolved). `collect_entries` raises
+`ValueError` containing `"retired"` and the directory when a `retired` directory retires no entry (it is
+missing, holds no manifest, or lies outside `root`): a retired set keeps its manifests so that its
+ranges stay checked;
 `file_ids` is the sorted list of
 `int(layout_id)` of the `episode-*.npz` files next to the manifest, or `None` when there are none.
 `find_problems` returns one string per problem, each naming the path(s):
@@ -1492,9 +1496,18 @@ resolve only for this comparison, `path` itself is stored unresolved);
 3. `file_ids` not `None` and not equal to the sorted ids covered by `ranges` (a sorted list **with
    repeats**: an id covered by two ranges appears twice, so it is never a set comparison);
 4. two ranges of the same entry intersecting;
-5. two non-retired entries with the same `scenario` whose ranges intersect.
-Retired entries are subject to 1 and 2 only. `main` prints one line per entry
-(`path split scenario ranges`), then the problems; returns 1 if there are any, else 0.
+5. two entries with the same `scenario` whose ranges intersect, one line per pair naming both paths,
+   **except** when both are retired, or one is retired and the other is `legacy` (the single tolerated
+   case: `data/flights` and `data/flights-local` were both collected from index 0 before this phase).
+   A retired entry against a schema-3 entry is a problem whether or not the retired files exist: its
+   layouts were used to train and test earlier models;
+6. a retired entry with `file_ids` not `None`. The line contains the path and the text
+   `retired directory still holds episode files; keep only its manifest.json here and move the episode
+   files outside the data root (do not delete them: they may not be reproducible from their seeds), or
+   stop passing --retired for it`.
+Retired entries are exempt from 3 and 4 only. `main` prints one line per entry
+(`path split scenario ranges`), then the problems; returns 1 if there are any, else 0; a `ValueError`
+from `collect_entries` prints `error: <text>` and returns 1.
 
 **`prescan_layouts.py --split S --start I --count N [--search 10000]`** —
 `first_generable_span(split, start, count, search, generate=None) -> (int | None, list[int])`.
@@ -1618,6 +1631,7 @@ def test_ranges_clean_cases(tmp_path):
     by_path = {e["path"]: e for e in entries}
     assert by_path[str(root / "old/test")]["ranges"] == [[2_000_000, 2_000_002]]
     assert by_path[str(root / "old/test")]["file_ids"] is None
+    assert [by_path[str(root / p)]["legacy"] for p in ("old/test", "a/train")] == [True, False]
     assert by_path[str(root / "a/train")]["file_ids"] == [100, 101, 102]
     assert by_path[str(root / "b/train")]["scenario"] == "challenge" and not by_path[str(root / "a/train")]["retired"]
     assert check_ranges.find_problems(entries) == []
@@ -1642,30 +1656,71 @@ def test_ranges_problems(tmp_path, build, words):
     assert check_ranges.main([str(root)]) == 1
 
 
-def test_retired_directories_only_answer_for_the_reservation(tmp_path):
+def legacy_set(directory, ids, **manifest):                  # schema <= 2: no mix, range from seed + episodes
+    make_set(directory, ids, seed=ids[0], **manifest)
+    saved = json.loads((directory / "manifest.json").read_text())
+    del saved["mix"]
+    (directory / "manifest.json").write_text(json.dumps(saved))
+    return directory
+
+
+def norm(lines):
+    return [line.replace("\\", "/") for line in lines]
+
+
+def test_retired_ranges_stay_in_the_overlap_check(tmp_path):
     root = tmp_path / "data"
-    make_set(root / "live/train", [100, 101])
-    make_set(root / "gone/train", [100, 101], files=False)
-    assert problems(root) and problems(root, [root / "gone"]) == []
+    legacy_set(root / "local/train", [100, 101])
+    legacy_set(root / "gone/train", [100, 101, 102], files=False)             # retired: manifest only
+    assert problems(root)                                                     # two live sets on the same layouts
+    assert problems(root, [root / "gone"]) == []                              # retired against a pre-schema-3 set
     assert check_ranges.main([str(root), "--retired", str(root / "gone")]) == 0
+    make_set(root / "gone2/train", [100, 101], files=False)                   # schema 3: only "both retired"
+    make_set(root / "gone3/train", [100, 101], files=False)                   # can excuse this pair
+    retired = [root / "gone", root / "gone2", root / "gone3"]
+    assert problems(root, retired) == []
+    make_set(root / "new/train", [102, 103])                                  # a new set on a retired layout
+    found = norm(problems(root, retired))
+    assert len(found) == 1 and "gone/train" in found[0] and "new/train" in found[0]
+    assert check_ranges.main([str(root), "--retired", *map(str, retired)]) == 1
     make_set(root / "gone/test", [2_500_000], split="test", files=False)
-    assert problems(root, [root / "gone"])
+    assert len(problems(root, retired)) == 2          # retired sets answer for the reservation
+
+
+def test_retired_directories_hold_no_episode_files(tmp_path):
+    root = tmp_path / "data"
+    make_set(root / "kept/train", [500, 501])
+    assert problems(root) == []
+    found = norm(problems(root, [root / "kept"]))
+    assert len(found) == 1 and "kept/train" in found[0] and "retired" in found[0] and "episode files" in found[0]
+
+
+def test_a_retired_directory_must_still_have_its_manifests(tmp_path, capsys):
+    root = tmp_path / "data"
+    make_set(root / "a/train", [100])
+    (root / "emptied").mkdir()
+    for missing in (root / "nowhere", root / "emptied", tmp_path / "outside"):
+        with pytest.raises(ValueError, match="retired"):
+            check_ranges.collect_entries(root, [missing])
+    assert check_ranges.main([str(root), "--retired", str(root / "nowhere")]) == 1
+    assert "error:" in capsys.readouterr().out
 
 
 def test_retired_is_by_directory_not_by_name_prefix(tmp_path):
     root = tmp_path / "data"
-    make_set(root / "flights/train", [100, 101], files=False)
-    make_set(root / "flights-local/train", [100, 101])
+    legacy_set(root / "flights/train", [100, 101], files=False)
+    legacy_set(root / "flights-local/train", [100, 101])
     make_set(root / "other/train", [101, 102])
     entries = check_ranges.collect_entries(root, [root / "flights"])
     assert [e["path"] for e in entries] == [str(root / p) for p in ("flights/train", "flights-local/train", "other/train")]
     assert [e["retired"] for e in entries] == [True, False, False]
-    assert len(check_ranges.find_problems(entries)) == 1                          # flights-local against other
+    assert [e["legacy"] for e in entries] == [True, True, False]
+    assert len(check_ranges.find_problems(entries)) == 2                          # other against each of the two
 
 
 def entry(ranges, file_ids=None, split="train"):
     return {"path": "data/x/" + split, "split": split, "scenario": "sparse", "ranges": ranges, "retired": False,
-            "file_ids": file_ids}
+            "legacy": False, "file_ids": file_ids}
 
 
 @pytest.mark.parametrize("ranges, file_ids, count", [
@@ -1752,7 +1807,9 @@ def test_controller_and_planner_never_read_the_map():
    index instead of the start of a full span; prescan's search bound off by one; problem 4 dropped;
    `first > last` check dropped; upper block bound dropped; covered ids compared as a set; merged
    `eval_only` constant `False`; `None + int` in `requested_transitions`; `DST.mkdir` before the checks; an incomplete source merged;
-   `--retired` matched by string prefix; prescan `main` returning 0 with `span_start` `None`.
+   `--retired` matched by string prefix; retired entries left out of problem 5 (rev 2 rule);
+   retired against `legacy` reported; two retired entries reported; `legacy` alone exempting a pair;
+   problem 6 dropped; a `--retired` directory without manifests accepted; prescan `main` returning 0 with `span_start` `None`.
 4. **D4 `route`**: `tests/test_pilot.py::test_pilot_completes_real_layouts` still passes, and the T2 V3 run
    with `route:1` reports its success fraction next to phase 01's 97/100 in `results.md`.
 
@@ -1864,3 +1921,19 @@ the rev 2 reference (5 failures: the three `incomplete` guard cases, the schema-
 refusals), 204 passed with the two guards added (201 + the three new parametrised cases); mutants
 "missing `complete` key refused" (24 failures) and "incomplete source merged" (1 failure) are killed.
 The episode-cap shortfall assert (`[1, 5, 25, True]`) passed on the unchanged reference `evaluate.py`.
+
+## Rev 4 (2026-11-26, user decision 4 follow-up)
+
+`check_ranges.py`: a retired directory's ranges stay in the overlap check (tolerated only against another
+retired entry or a pre-schema-3 entry), a retired directory must hold no episode files (problem 6), and a
+`--retired` directory without manifests is an error. `data/flights` stays retired: it has no episode
+files, and phase 02's base data is `data/flights-local`, so nothing W5 needs is affected. It cannot be
+promised reproducible from the README commands (`flights-local`, collected from the same seeds in
+phase 01, has 1529 train episodes against its 1534), so the problem 6 text says "move", not "regenerate".
+No archive path was added: files moved outside the data root are simply not scanned.
+
+Verified the same day on the reference (`/tmp/p04-rev4`, import path checked): the rev 4 tests are red on
+the rev 3 reference (5 failures), 206 passed with the rev 4 `check_ranges.py`; eight mutants killed
+(retired left out of problem 5; retired against legacy reported; two retired reported; `legacy` alone
+exempting; two legacy sets exempt; problem 6 dropped; missing retired directory accepted; retired by
+prefix). G5 on the real `data/`: rc 0 with `--retired data/flights`, rc 1 without.
