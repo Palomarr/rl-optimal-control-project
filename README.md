@@ -43,6 +43,19 @@ dreamnav train-ppo --transitions 200000
 dreamnav eval-world --world runs/world/world.pt
 ```
 
+Two larger local datasets (200,000 / 20,000 / 20,000 transitions) are generated per split and then validated:
+
+```bash
+dreamnav collect --data data/flights-local --split train --transitions 200000
+dreamnav collect --scenario challenge --data data/flights-challenge --split train --transitions 200000
+dreamnav check-data --data data/flights-local
+dreamnav check-data --data data/flights-challenge
+```
+
+Repeat each `collect` with `--split val --transitions 20000` and `--split test --transitions 20000`. `check-data` writes `check.json` in the data directory and exits non-zero on any failure. The `challenge` scenario adds variable room width, gate walls and blockers; its collection pilot follows a stored A* path using the map and the true position, so it is a data collector, not a deployable controller. Measured outcomes: [data generation results](docs/phases/01-data-generation/results.md).
+
+On Windows, run everything in WSL: `pybullet==3.2.7` has no Windows wheel and needs MSVC Build Tools to build natively.
+
 Use `dreamnav --help` for commands and `dreamnav <command> --help` for options.
 
 ## Results and report

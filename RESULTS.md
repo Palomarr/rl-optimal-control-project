@@ -29,6 +29,10 @@ The GRU's extra validation simulation data and collection time are reported sepa
 
 Evidence: [data manifest](data/flights/train/manifest.json), [GRU training record](runs/world/training.json), [PPO training record](runs/ppo/training.json), [loss curve](runs/world/loss.png).
 
+### Data generation (phase 01)
+
+Two further datasets were generated and validated with `dreamnav check-data` (0 failures each); no model reported in this file was trained on them. D-base (`data/flights-local`, default sparse scenario): 200,068 train transitions in 1,529 episodes. D-challenge (`data/flights-challenge`, variable room width, gate walls and blockers): 200,196 train transitions in 1,326 episodes, collected by a map-privileged A* path follower whose noisy episodes succeed 96.9% of the time; the local guided pilot completes 15% of the same kind of layout. One path-planning constant was adjusted once after the pilot first missed its pre-registered 90% line (88%, then 97%). All predictions, the adjustment and the checks: [data generation results](docs/phases/01-data-generation/results.md).
+
 ## Prediction quality
 
 All horizons use the same 256 sampled test windows, with up to 32 steps of real-history warm-up. No prediction crosses a waypoint change. Persistence means holding the current observation constant.
