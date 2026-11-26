@@ -1,0 +1,79 @@
+{
+  "split": "test",
+  "windows": 860,
+  "horizons": {
+    "1": {
+      "samples": 860,
+      "collision_positives": 0,
+      "collision_brier_score": 4.813412255757067e-06,
+      "collision_recall_at_0.5": null,
+      "state_normalized_rmse": 0.34386738578134757,
+      "lidar_rmse": 0.33095584777168335,
+      "persistence_state_normalized_rmse": 0.9752928239372444,
+      "persistence_lidar_rmse": 0.3496756157463887,
+      "velocity_rmse": 0.019333619006511763,
+      "persistence_velocity_rmse": 0.08336771326621671,
+      "attitude_rmse": 0.01856501271526052,
+      "persistence_attitude_rmse": 0.06603220624153641,
+      "goal_offset_rmse": 0.006034060730598049,
+      "persistence_goal_offset_rmse": 0.03003423036814013
+    },
+    "5": {
+      "samples": 860,
+      "collision_positives": 0,
+      "collision_brier_score": 6.276108437721517e-05,
+      "collision_recall_at_0.5": null,
+      "state_normalized_rmse": 0.41670546062193853,
+      "lidar_rmse": 0.5280071355225563,
+      "persistence_state_normalized_rmse": 1.0398098371620534,
+      "persistence_lidar_rmse": 0.6445763670894821,
+      "velocity_rmse": 0.052664738781673194,
+      "persistence_velocity_rmse": 0.3119640720880774,
+      "attitude_rmse": 0.025271415809884713,
+      "persistence_attitude_rmse": 0.10097419447296048,
+      "goal_offset_rmse": 0.026152033004318835,
+      "persistence_goal_offset_rmse": 0.15731626640872884
+    },
+    "10": {
+      "samples": 860,
+      "collision_positives": 0,
+      "collision_brier_score": 0.0011799122978665122,
+      "collision_recall_at_0.5": null,
+      "state_normalized_rmse": 0.39093374358900046,
+      "lidar_rmse": 0.6701251472185856,
+      "persistence_state_normalized_rmse": 0.963097330824714,
+      "persistence_lidar_rmse": 0.8989747401928029,
+      "velocity_rmse": 0.05024113607288601,
+      "persistence_velocity_rmse": 0.3260078408415908,
+      "attitude_rmse": 0.0280218588845594,
+      "persistence_attitude_rmse": 0.09820799499631963,
+      "goal_offset_rmse": 0.050587718073687345,
+      "persistence_goal_offset_rmse": 0.31336671095253626
+    },
+    "20": {
+      "samples": 860,
+      "collision_positives": 2,
+      "collision_brier_score": 0.008855226658923928,
+      "collision_recall_at_0.5": 0.0,
+      "state_normalized_rmse": 0.5881159930335919,
+      "lidar_rmse": 0.8309818936739476,
+      "persistence_state_normalized_rmse": 1.1077702275340404,
+      "persistence_lidar_rmse": 1.115587327412068,
+      "velocity_rmse": 0.07206845055423725,
+      "persistence_velocity_rmse": 0.3653722163764948,
+      "attitude_rmse": 0.03631583031897829,
+      "persistence_attitude_rmse": 0.1047424159270142,
+      "goal_offset_rmse": 0.09245528501907468,
+      "persistence_goal_offset_rmse": 0.5859013790406873
+    }
+  },
+  "sampling": "Fixed seed 0; same uniformly sampled 20-step windows at every horizon",
+  "one_step_collision_all_transitions": {
+    "transitions": 20013,
+    "positive_transitions": 39,
+    "brier_score": 0.0017544907957976863,
+    "recall_at_0.5": 0.8717948717948718,
+    "precision_at_0.5": 0.4146341463414634,
+    "base_rate_brier_score": 0.001944935761774334
+  }
+}
