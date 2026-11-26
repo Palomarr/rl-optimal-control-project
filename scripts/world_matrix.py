@@ -358,7 +358,8 @@ def _plot_val_loss(histories, output):
     import matplotlib.pyplot as plt
 
     configs = sorted(histories)
-    figure, axes = plt.subplots(1, max(len(configs), 1), squeeze=False)
+    columns = max(len(configs), 1)
+    figure, axes = plt.subplots(1, columns, squeeze=False, figsize=(3.2 * columns, 3.6))
     for ax, config in zip(axes[0], configs):
         per_seed = histories[config]
         arrays = [np.asarray(per_seed[seed], dtype=float) for seed in sorted(per_seed)]
