@@ -89,7 +89,8 @@ def collect(root, config, split="train", transitions=200_000, seed=0):
         raise ValueError(f"{directory} already contains episodes. Use a fresh data directory.")
     env = DreamNavEnv(config)
     rng = np.random.default_rng(seed)
-    count = episode = collisions = 0
+    count = episode = collisions = successes = timeouts = 0
+    transitions_by_pilot = {}
     started = time.perf_counter()
     try:
         while count < transitions:
@@ -99,10 +100,11 @@ def collect(root, config, split="train", transitions=200_000, seed=0):
                                         "truncated", "goal_changed", "goal_progress", "sensor_validity"]}
             noise = np.zeros(4)
             exploratory = rng.random() < .35
+            pilot = PathPilot(env) if config.scenario == "challenge" else None
             for step in range(config.max_steps):
                 if step % 8 == 0:
                     noise = rng.uniform(-1, 1, 4) * [1, 1, .65, .6]
-                action = noise if exploratory else guided_action(obs, config) + .2 * noise
+                action = noise if exploratory else (pilot.action(obs) if pilot else guided_action(obs, config)) + .2 * noise
                 action = np.clip(action, -1, 1).astype(np.float32)
                 next_obs, _, terminated, truncated, info = env.step(action)
                 values = [obs, action, info["model_next_observation"], info["collision"], terminated, truncated,
@@ -113,19 +115,29 @@ def collect(root, config, split="train", transitions=200_000, seed=0):
                 if terminated or truncated:
                     break
             arrays = {key: np.asarray(value) for key, value in rows.items()}
+            centers = np.array([center for center, _ in env.obstacles], dtype=np.float64).reshape(-1, 3)
+            halves = np.array([half for _, half in env.obstacles], dtype=np.float64).reshape(-1, 3)
+            label = "random" if exploratory else ("astar" if pilot else "guided")
             np.savez_compressed(directory / f"episode-{episode:06d}.npz", **arrays,
                                 layout_id=np.array(current_seed), timestep=np.arange(len(rows["actions"])),
-                                positions=np.asarray(env.trajectory), goals=env.goals)
+                                positions=np.asarray(env.trajectory), goals=env.goals,
+                                pilot=np.array(label), room=env.room, start=env.start,
+                                obstacle_centers=centers, obstacle_halves=halves, gates=env.gates)
             count += len(rows["actions"])
             collisions += int(info["collision"])
+            successes += int(info["is_success"])
+            timeouts += int(truncated)
+            transitions_by_pilot[label] = transitions_by_pilot.get(label, 0) + len(rows["actions"])
             episode += 1
             if episode % 10 == 0 or count >= transitions:
                 print(f"{split}: {count} transitions, {episode} episodes, {collisions} collisions", flush=True)
     finally:
         env.close()
-    manifest = {"schema_version": 1, "split": split, "env_config": config_dict(config), "seed": seed,
+    manifest = {"schema_version": 2, "split": split, "env_config": config_dict(config), "seed": seed,
+                "pilot": "astar-privileged" if config.scenario == "challenge" else "guided-local",
                 "transitions": count, "requested_transitions": transitions, "episodes": episode,
-                "collision_episodes": collisions, "seconds": time.perf_counter() - started,
+                "collision_episodes": collisions, "success_episodes": successes, "timeout_episodes": timeouts,
+                "transitions_by_pilot": transitions_by_pilot, "seconds": time.perf_counter() - started,
                 "note": "Complete episodes; count may exceed requested budget. Seeds are disjoint by split."}
     save_json(directory / "manifest.json", manifest)
     return manifest
