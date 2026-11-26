@@ -25,6 +25,61 @@ def guided_action(obs, config):
     return np.clip(np.r_[command / [config.max_speed_xy, config.max_speed_xy, config.max_speed_z], 0], -1, 1).astype(np.float32)
 
 
+LOOKAHEAD = 0.4
+WINDOW = 20
+
+
+def repel_and_command(velocity, obs, config):
+    """The repulsion and body-frame command half of guided_action, for any world-frame velocity."""
+    velocity = np.array(velocity, dtype=float)
+    import pybullet as p
+    rotation = np.asarray(p.getMatrixFromQuaternion(p.getQuaternionFromEuler(obs[35:38]))).reshape(3, 3)
+    rays = lidar_directions() @ rotation.T
+    weight = np.maximum(0, .6 - obs[:32]) / .6
+    velocity -= .35 * (rays * weight[:, None]).sum(axis=0)
+    command = heading_rotation(obs[37]).T @ velocity
+    return np.clip(np.r_[command / [config.max_speed_xy, config.max_speed_xy, config.max_speed_z], 0], -1, 1).astype(np.float32)
+
+
+class PathPilot:
+    """Follows the layout's A* path with a look-ahead point (map-privileged; data collection only)."""
+
+    def __init__(self, env):
+        self.env = env
+        self.leg = -1
+        self.index = 0
+
+    def action(self, obs):
+        env = self.env
+        leg = env.goal_index
+        if leg != self.leg:
+            self.leg = leg
+            self.index = 0
+        path = env.paths[leg]
+        pos = env._state()[:3]
+        goal = env.goals[leg]
+        last = min(self.index + WINDOW, len(path) - 1)
+        best = self.index
+        best_distance = np.linalg.norm(path[best] - pos[:2])
+        for i in range(self.index + 1, last + 1):
+            distance = np.linalg.norm(path[i] - pos[:2])
+            if distance < best_distance:
+                best, best_distance = i, distance
+        self.index = best
+        arc = 0.0
+        target = path[-1]
+        for i in range(self.index, len(path)):
+            if arc >= LOOKAHEAD:
+                target = path[i]
+                break
+            if i + 1 < len(path):
+                arc += np.linalg.norm(path[i + 1] - path[i])
+        d = target - pos[:2]
+        speed = min(.6, .65 * np.linalg.norm(goal - pos))
+        velocity = np.r_[d / max(np.linalg.norm(d), 1e-6) * speed, np.clip(.65 * (goal[2] - pos[2]), -.4, .4)]
+        return repel_and_command(velocity, obs, env.config)
+
+
 def collect(root, config, split="train", transitions=200_000, seed=0):
     if transitions < 1:
         raise ValueError("transitions must be positive")
