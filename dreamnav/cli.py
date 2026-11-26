@@ -82,6 +82,8 @@ def _main():
     demo.add_argument("--seed", type=int, default=0)
     smoke = sub.add_parser("smoke", help="Small end-to-end integration run, not a performance benchmark")
     smoke.add_argument("--output", default="runs/smoke")
+    check = sub.add_parser("check-data", help="Validate a collected dataset")
+    check.add_argument("--data", default="data/flights")
     args = parser.parse_args()
     started = time.perf_counter()
     print("Loading PyTorch... Please wait; first startup can take longer.", file=sys.stderr, flush=True)
@@ -135,9 +137,14 @@ def _main():
             finally:
                 env.close()
                 controller.close()
+        elif args.command == "check-data":
+            from .check import check_data
+            result = check_data(args.data)
         else:
             result = smoke_run(args.output)
         print(json.dumps(result, indent=2), flush=True)
+        if args.command == "check-data" and not result["ok"]:
+            return 1
     except (ValueError, FileNotFoundError) as error:
         parser.error(str(error))
 
