@@ -291,3 +291,72 @@ def test_the_best_epoch_is_chosen_on_the_total_and_its_two_parts_are_recorded(tm
     saved = json.loads((tmp_path / "out/training.json").read_text())
     assert [saved[k] for k in ("best_val_loss", "best_val_base_loss", "best_val_lead_loss")] == [3.0, 2.75, 0.25]
     assert torch.load(tmp_path / "out/world.pt", weights_only=True)["epoch"] == 2
+
+
+def test_each_window_takes_the_labels_of_its_own_episode():
+    quiet = episode()
+    quiet["collisions"] = np.zeros(12, dtype=bool)
+    windows = EpisodeWindows([episode(), quiet], 8, lead_steps=3)    # crash episode: labels true for steps 9..11
+    assert [w["lead"].sum().item() for w in windows] == [0, 0, 3, 2, 0, 0, 0, 0]
+    windows = EpisodeWindows([quiet, episode()], 8, lead_steps=3)
+    assert [w["lead"].sum().item() for w in windows] == [0, 0, 0, 0, 0, 0, 3, 2]
+
+
+def test_training_steps_on_the_total_with_the_training_labels_and_logs_its_parts(tmp_path, monkeypatch):
+    data = dataset(tmp_path / "a")
+    real, positives, parts = train_module.batch_loss, [], []
+
+    def spy(model, batch, *args, **kwargs):
+        out = real(model, batch, *args, **kwargs)
+        if model.training:
+            positives.append(batch["lead"].sum().item())
+            parts.append([part.item() for part in out])
+        return out
+
+    monkeypatch.setattr(train_module, "batch_loss", spy)
+    result = train_world(data, tmp_path / "out", lead_steps=3, **SMALL)
+    monkeypatch.undo()
+    windows = EpisodeWindows(read_episodes(data / "train"), 8, lead_steps=3)
+    assert sum(positives) == sum(w["lead"].sum().item() for w in windows) == 24    # 4 episodes x (1 + 3 + 2)
+    assert sum(w["lead"].sum().item() for w in EpisodeWindows(read_episodes(data / "train"), 8, lead_steps=1)) == 8
+    total, base, lead = np.mean(parts, axis=0)
+    assert base - lead > 0.01                                        # the two parts cannot be mistaken for each other
+    row = result["history"][0]
+    assert [row[k] for k in ("train_loss", "train_base_loss", "train_lead_loss")] == pytest.approx([total, base, lead], abs=1e-9)
+    model, _ = load_world_model(tmp_path / "out/world.pt")
+    torch.manual_seed(0)
+    initial = GRUWorldModel(lead_steps=3)
+    assert torch.equal(initial.lead.bias, torch.tensor([-3.]))
+    assert model.lead.bias.item() != -3                              # the optimiser stepped on the lead term
+    assert not torch.equal(model.lead.weight, initial.lead.weight)
+
+
+def test_a_run_without_the_head_calls_batch_loss_as_before(tmp_path, monkeypatch):
+    a, b = tmp_path / "a", tmp_path / "b"
+    for root, first in ((a, 0), (b, 100)):
+        write_split(root, "train", (30, 30, 30, 30), first, True)
+        write_split(root, "val", (30, 30), 1_000_000 + first, True)
+    real, seen = train_module.batch_loss, []
+
+    def spy(model, batch, *args, **kwargs):
+        bound = inspect.signature(real).bind(model, batch, *args, **kwargs).arguments
+        seen.append((model.training, set(bound), "lead" in batch))
+        return real(model, batch, *args, **kwargs)
+
+    monkeypatch.setattr(train_module, "batch_loss", spy)
+    train_world([a, b], tmp_path / "out", patience=2, **SMALL)
+    monkeypatch.undo()
+    assert {training for training, _, _ in seen} == {True, False} and len(seen) > 16
+    assert all(bound == {"model", "batch", "positive_weight", "rollout_steps"} and not has for _, bound, has in seen)
+
+
+def test_cli_defaults_leave_patience_and_lead_steps_off(tmp_path):
+    data = dataset(tmp_path / "a")
+    done = subprocess.run([sys.executable, "-m", "dreamnav", "train-world", "--data", str(data), "--epochs", "1",
+                           "--batch-size", "4", "--sequence-length", "8", "--output", str(tmp_path / "out")],
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    saved = json.loads((tmp_path / "out/training.json").read_text())
+    assert not {"patience", "best_epoch", "stopped_epoch", "lead_steps", "lead_positive_transitions",
+                "lead_positive_weight", "best_val_base_loss", "best_val_lead_loss"} & set(saved)
+    assert "lead_steps" not in torch.load(tmp_path / "out/world.pt", weights_only=True)
