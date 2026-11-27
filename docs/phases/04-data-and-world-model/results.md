@@ -193,7 +193,11 @@ D4 `route`: `tests/test_pilot.py::test_pilot_completes_real_layouts` passes in t
 T2 V3 run with `route:1` on challenge (table above, base `astar`) succeeded in 98 of 104 episodes (0.942) with
 pilot noise on; phase 01 reported 97 of 100 (0.970).
 
-Acceptance 5 (the planned-range scratch check) needs T7's `data/planned-ranges.json` and is recorded there.
+Acceptance 5 (the planned-range scratch check), run in T7 at commit `Reserve stage E layout ranges` with
+`data/planned-ranges.json` in place: a full copy of `data/` in `/tmp` plus `probe/test/manifest.json`
+(challenge, test, `mix.layout_ranges`). With `[[2449990, 2450000]]`, `check_ranges.py <copy> --retired
+<copy>/flights` exits 1 with the single problem line `probe/test: enters the planned range 'E1 final courses
+(stage E)' [2450000, 2450099]`; with `[[2449990, 2449999]]` it exits 0 with no problem line.
 
 Open, not fixed (review findings outside the plan's interfaces): a `planned-ranges.json` or `manifest.json`
 that is not valid JSON exits 1 with `error:` but the message does not name the file; a manifest with episode
@@ -202,3 +206,188 @@ gives a traceback instead of `error:`; `--retired a --retired b` keeps only `b` 
 and `--retired DIR ROOT` reads `ROOT` as a retired directory (put `ROOT` first); `prescan_layouts.py` raises
 at index 1,000,000 and does not avoid the reserved test ids; `merge_episodes.py` overwrites a `manifest.json`
 in an episode-free `DST`.
+
+## Ranges and timing (T7 steps 1–3)
+
+Challenge pre-scan (`prescan_layouts.py`, 2026-11-26): `train` 110000 × 3000 and 130000 × 5000, `val`
+310000 × 3000, 330000 × 1000 and 350000 × 50, `test` 410000 × 3000, 430000 × 1000, 445000 × 4999 and
+450000 × 100 all return `span_start` equal to the nominal start with `failed: []`. No start moved, so
+`data/planned-ranges.json` holds the nominal stage E spans. All ranges are in `seed-ranges.md`.
+
+Timing, before any planner-flown collection: `evaluate --controllers mpc --world
+runs/world-matrix/mixed/seed0/world.pt --split train --layout-offset 900300 --episodes 5 --log-episodes /tmp/...`,
+default planner, one thread, WSL (`nproc` = 24).
+
+| | sparse | challenge |
+|---|---|---|
+| episodes / transitions | 5 / 440 | 5 / 223 |
+| outcome | 5 successes | 5 collisions |
+| manifest `seconds` | 12.8 s | 6.4 s |
+| transitions/s | 34.5 | 34.9 |
+
+Estimate at 35 transitions/s: 140,000 planner-flown transitions cost about 67 minutes of one core; the largest
+single set (50,000) about 24 minutes. No set exceeds one hour, so no set was split into workers and
+`merge_episodes.py` was not needed. Measured: the two `mpc-train` sets took 1552 s and 1614 s (32 and 31
+transitions/s) with 14 collections running at once.
+
+## New datasets (T7 steps 4–8, D6 and D7)
+
+Collected 2026-11-26/27 at commit `Reserve stage E layout ranges`, WSL, baseline checkpoint
+`runs/world-matrix/mixed/seed0/world.pt`, default planner. The 14 collections ran in parallel as separate
+processes (one directory each); step 6 was then run once over the finished tree rather than after each set,
+which gives the same result as the last per-set run: `scripts/check_ranges.py data --retired data/flights`
+exits 0 with the 14 new entries, both planned rows and no problem line. `git check-ignore` confirms the
+`.npz` files are ignored; only manifests are committed. `check.check_split` (one-off script, step 8) returns
+no failures on any of the 14 split directories, and in each the number of episode files equals the manifest's
+`episodes`. Every manifest is `complete: true`; no planner-flown set hit its episode cap.
+
+| Directory | Split | Pilots | Requested | Transitions | Episodes | Success / collision / timeout | Layout ids |
+|---|---|---|---|---|---|---|---|
+| `data/val-sparse-v2` | val | default | 20000 | 20092 | 154 | 100 / 53 / 1 | 1300000–1300153 |
+| `data/val-challenge-v2` | val | default | 20000 | 20075 | 141 | 81 / 60 / 0 | 1310000–1310140 |
+| `data/test-sparse-v2` | test | default | 20000 | 20070 | 154 | 109 / 45 / 0 | 2400000–2400153 |
+| `data/test-challenge-v2` | test | default | 20000 | 20076 | 143 | 81 / 62 / 0 | 2410000–2410142 |
+| `data/test-collision-sparse` | test | `risky:1` | 32000 | 32042 | 293 | 119 / 174 / 0 | 2440000–2440292 |
+| `data/test-collision-challenge` | test | `risky:1` | 14000 | 14006 | 197 | 13 / 184 / 0 | 2445000–2445196 |
+| `data/train-collision-sparse` | train | `risky:0.6,guided:0.2,yaw:0.2` | 50000 | 50081 | 412 | 257 / 155 / 0 | 100000–100411 |
+| `data/train-collision-challenge` | train | `risky:0.6,route:0.2,yaw:0.2` | 50000 | 50149 | 402 | 173 / 229 / 0 | 110000–110401 |
+| `data/val-mpc-sparse` | val | `mpc` | 10000 | 10024 | 109 | 109 / 0 / 0 | 1320000–1320108 |
+| `data/val-mpc-challenge` | val | `mpc` | 10000 | 10131 | 180 | 11 / 169 / 0 | 1330000–1330179 |
+| `data/test-mpc-sparse` | test | `mpc` | 10000 | 10007 | 108 | 107 / 1 / 0 | 2420000–2420107 |
+| `data/test-mpc-challenge` | test | `mpc` | 10000 | 10071 | 218 | 7 / 211 / 0 | 2430000–2430217 |
+| `data/mpc-train-sparse` | train | `mpc` | 50000 | 50055 | 544 | 544 / 0 / 0 | 120000–120543 |
+| `data/mpc-train-challenge` | train | `mpc` | 50000 | 50014 | 1021 | 39 / 981 / 1 | 130000–131020 |
+
+`test-collision` sizing: from T2's `risky` rates (53.48 and 121.27 collisions per 10k transitions), 150 events
+need about 28,000 sparse and 12,400 challenge transitions; 32,000 and 14,000 were requested. Result: 174 and
+184 collision events (358 in total), so no top-up was needed and the blocks end far below 2449999.
+
+**V5** (≥ 100 collision events over `val-sparse-v2` + `val-challenge-v2` + `val-mpc-*`): 53 + 60 + 0 + 169 =
+**282**, pass. `val-mpc` was not extended. Note the composition: `val-mpc-sparse` contributes none.
+
+What the planner-flown sets show (baseline model as the pilot): on sparse courses MPC succeeds in 760 of 761
+logged episodes over the three sets; on challenge courses it collides in 1361 of 1419 (success 39/1021,
+11/180 and 7/218). The challenge `mpc` sets are therefore mostly short collision episodes (about 49
+transitions each, 39–40% of steps closer than 0.3 m), not successful MPC navigation.
+
+`data-stats` tables for the 14 new split directories (compare "Baseline datasets" above):
+
+### `data/val-sparse-v2/val`
+
+| group | episodes | transitions | success | collision | timeout | coll/10k | floor/ceil | <0.5 m | <0.3 m | yaw>0.2 | speed mean | off-route | gates |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| all | 154 | 20092 | 100 | 53 | 1 | 26.379 | 0.057 | 0.064 | 0.021 | 0.194 | 0.544 | 0.161 | 0/0 |
+| pilot=guided | 100 | 14081 | 100 | 0 | 0 | 0.000 | — | 0.012 | 0.000 | 0.000 | 0.513 | 0.002 | 0/0 |
+| pilot=random | 54 | 6011 | 0 | 53 | 1 | 88.172 | 0.057 | 0.184 | 0.069 | 0.648 | 0.616 | 0.535 | 0/0 |
+| scenario=sparse | 154 | 20092 | 100 | 53 | 1 | 26.379 | 0.057 | 0.064 | 0.021 | 0.194 | 0.544 | 0.161 | 0/0 |
+
+### `data/val-challenge-v2/val`
+
+| group | episodes | transitions | success | collision | timeout | coll/10k | floor/ceil | <0.5 m | <0.3 m | yaw>0.2 | speed mean | off-route | gates |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| all | 141 | 20075 | 81 | 60 | 0 | 29.888 | 0.000 | 0.286 | 0.033 | 0.151 | 0.551 | 0.180 | 104/176 |
+| pilot=astar | 81 | 15872 | 81 | 0 | 0 | 0.000 | — | 0.275 | 0.008 | 0.000 | 0.539 | 0.089 | 103/103 |
+| pilot=random | 60 | 4203 | 0 | 60 | 0 | 142.755 | 0.000 | 0.327 | 0.128 | 0.722 | 0.595 | 0.524 | 1/73 |
+| scenario=challenge | 141 | 20075 | 81 | 60 | 0 | 29.888 | 0.000 | 0.286 | 0.033 | 0.151 | 0.551 | 0.180 | 104/176 |
+
+### `data/test-sparse-v2/test`
+
+| group | episodes | transitions | success | collision | timeout | coll/10k | floor/ceil | <0.5 m | <0.3 m | yaw>0.2 | speed mean | off-route | gates |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| all | 154 | 20070 | 109 | 45 | 0 | 22.422 | 0.067 | 0.062 | 0.024 | 0.147 | 0.531 | 0.119 | 0/0 |
+| pilot=guided | 109 | 15464 | 109 | 0 | 0 | 0.000 | — | 0.009 | 0.000 | 0.000 | 0.510 | 0.001 | 0/0 |
+| pilot=random | 45 | 4606 | 0 | 45 | 0 | 97.699 | 0.067 | 0.241 | 0.105 | 0.639 | 0.600 | 0.516 | 0/0 |
+| scenario=sparse | 154 | 20070 | 109 | 45 | 0 | 22.422 | 0.067 | 0.062 | 0.024 | 0.147 | 0.531 | 0.119 | 0/0 |
+
+### `data/test-challenge-v2/test`
+
+| group | episodes | transitions | success | collision | timeout | coll/10k | floor/ceil | <0.5 m | <0.3 m | yaw>0.2 | speed mean | off-route | gates |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| all | 143 | 20076 | 81 | 62 | 0 | 30.883 | 0.016 | 0.298 | 0.038 | 0.123 | 0.547 | 0.163 | 103/176 |
+| pilot=astar | 85 | 16528 | 81 | 4 | 0 | 2.420 | 0.000 | 0.294 | 0.012 | 0.000 | 0.537 | 0.084 | 102/103 |
+| pilot=random | 58 | 3548 | 0 | 58 | 0 | 163.472 | 0.017 | 0.319 | 0.157 | 0.699 | 0.594 | 0.529 | 1/73 |
+| scenario=challenge | 143 | 20076 | 81 | 62 | 0 | 30.883 | 0.016 | 0.298 | 0.038 | 0.123 | 0.547 | 0.163 | 103/176 |
+
+### `data/test-collision-sparse/test`
+
+| group | episodes | transitions | success | collision | timeout | coll/10k | floor/ceil | <0.5 m | <0.3 m | yaw>0.2 | speed mean | off-route | gates |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| all | 293 | 32042 | 119 | 174 | 0 | 54.304 | 0.000 | 0.101 | 0.044 | 0.000 | 0.514 | 0.201 | 0/0 |
+| pilot=risky | 293 | 32042 | 119 | 174 | 0 | 54.304 | 0.000 | 0.101 | 0.044 | 0.000 | 0.514 | 0.201 | 0/0 |
+| scenario=sparse | 293 | 32042 | 119 | 174 | 0 | 54.304 | 0.000 | 0.101 | 0.044 | 0.000 | 0.514 | 0.201 | 0/0 |
+
+### `data/test-collision-challenge/test`
+
+| group | episodes | transitions | success | collision | timeout | coll/10k | floor/ceil | <0.5 m | <0.3 m | yaw>0.2 | speed mean | off-route | gates |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| all | 197 | 14006 | 13 | 184 | 0 | 131.372 | 0.000 | 0.363 | 0.078 | 0.000 | 0.521 | 0.228 | 49/224 |
+| pilot=risky | 197 | 14006 | 13 | 184 | 0 | 131.372 | 0.000 | 0.363 | 0.078 | 0.000 | 0.521 | 0.228 | 49/224 |
+| scenario=challenge | 197 | 14006 | 13 | 184 | 0 | 131.372 | 0.000 | 0.363 | 0.078 | 0.000 | 0.521 | 0.228 | 49/224 |
+
+### `data/train-collision-sparse/train`
+
+| group | episodes | transitions | success | collision | timeout | coll/10k | floor/ceil | <0.5 m | <0.3 m | yaw>0.2 | speed mean | off-route | gates |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| all | 412 | 50081 | 257 | 155 | 0 | 30.950 | 0.000 | 0.062 | 0.027 | 0.167 | 0.515 | 0.110 | 0/0 |
+| pilot=guided | 81 | 11356 | 81 | 0 | 0 | 0.000 | — | 0.004 | 0.000 | 0.000 | 0.514 | 0.001 | 0/0 |
+| pilot=risky | 258 | 28365 | 103 | 155 | 0 | 54.645 | 0.000 | 0.104 | 0.047 | 0.000 | 0.517 | 0.193 | 0/0 |
+| pilot=yaw | 73 | 10360 | 73 | 0 | 0 | 0.000 | — | 0.009 | 0.000 | 0.805 | 0.510 | 0.001 | 0/0 |
+| scenario=sparse | 412 | 50081 | 257 | 155 | 0 | 30.950 | 0.000 | 0.062 | 0.027 | 0.167 | 0.515 | 0.110 | 0/0 |
+
+### `data/train-collision-challenge/train`
+
+| group | episodes | transitions | success | collision | timeout | coll/10k | floor/ceil | <0.5 m | <0.3 m | yaw>0.2 | speed mean | off-route | gates |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| all | 402 | 50149 | 173 | 229 | 0 | 45.664 | 0.000 | 0.298 | 0.035 | 0.267 | 0.537 | 0.126 | 281/488 |
+| pilot=astar | 81 | 15713 | 78 | 3 | 0 | 1.909 | 0.000 | 0.285 | 0.009 | 0.000 | 0.536 | 0.089 | 93/93 |
+| pilot=risky | 237 | 17490 | 13 | 224 | 0 | 128.073 | 0.000 | 0.344 | 0.082 | 0.000 | 0.535 | 0.198 | 84/291 |
+| pilot=yaw | 84 | 16946 | 82 | 2 | 0 | 1.180 | 0.000 | 0.261 | 0.012 | 0.789 | 0.539 | 0.085 | 104/104 |
+| scenario=challenge | 402 | 50149 | 173 | 229 | 0 | 45.664 | 0.000 | 0.298 | 0.035 | 0.267 | 0.537 | 0.126 | 281/488 |
+
+### `data/val-mpc-sparse/val`
+
+| group | episodes | transitions | success | collision | timeout | coll/10k | floor/ceil | <0.5 m | <0.3 m | yaw>0.2 | speed mean | off-route | gates |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| all | 109 | 10024 | 109 | 0 | 0 | 0.000 | — | 0.025 | 0.002 | 0.753 | 0.885 | 0.018 | 0/0 |
+| pilot=mpc | 109 | 10024 | 109 | 0 | 0 | 0.000 | — | 0.025 | 0.002 | 0.753 | 0.885 | 0.018 | 0/0 |
+| scenario=sparse | 109 | 10024 | 109 | 0 | 0 | 0.000 | — | 0.025 | 0.002 | 0.753 | 0.885 | 0.018 | 0/0 |
+
+### `data/val-mpc-challenge/val`
+
+| group | episodes | transitions | success | collision | timeout | coll/10k | floor/ceil | <0.5 m | <0.3 m | yaw>0.2 | speed mean | off-route | gates |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| all | 180 | 10131 | 11 | 169 | 0 | 166.815 | 0.000 | 0.583 | 0.387 | 0.704 | 0.687 | 0.143 | 11/207 |
+| pilot=mpc | 180 | 10131 | 11 | 169 | 0 | 166.815 | 0.000 | 0.583 | 0.387 | 0.704 | 0.687 | 0.143 | 11/207 |
+| scenario=challenge | 180 | 10131 | 11 | 169 | 0 | 166.815 | 0.000 | 0.583 | 0.387 | 0.704 | 0.687 | 0.143 | 11/207 |
+
+### `data/test-mpc-sparse/test`
+
+| group | episodes | transitions | success | collision | timeout | coll/10k | floor/ceil | <0.5 m | <0.3 m | yaw>0.2 | speed mean | off-route | gates |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| all | 108 | 10007 | 107 | 1 | 0 | 0.999 | 0.000 | 0.016 | 0.002 | 0.748 | 0.881 | 0.016 | 0/0 |
+| pilot=mpc | 108 | 10007 | 107 | 1 | 0 | 0.999 | 0.000 | 0.016 | 0.002 | 0.748 | 0.881 | 0.016 | 0/0 |
+| scenario=sparse | 108 | 10007 | 107 | 1 | 0 | 0.999 | 0.000 | 0.016 | 0.002 | 0.748 | 0.881 | 0.016 | 0/0 |
+
+### `data/test-mpc-challenge/test`
+
+| group | episodes | transitions | success | collision | timeout | coll/10k | floor/ceil | <0.5 m | <0.3 m | yaw>0.2 | speed mean | off-route | gates |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| all | 218 | 10071 | 7 | 211 | 0 | 209.512 | 0.000 | 0.604 | 0.402 | 0.710 | 0.668 | 0.146 | 6/264 |
+| pilot=mpc | 218 | 10071 | 7 | 211 | 0 | 209.512 | 0.000 | 0.604 | 0.402 | 0.710 | 0.668 | 0.146 | 6/264 |
+| scenario=challenge | 218 | 10071 | 7 | 211 | 0 | 209.512 | 0.000 | 0.604 | 0.402 | 0.710 | 0.668 | 0.146 | 6/264 |
+
+### `data/mpc-train-sparse/train`
+
+| group | episodes | transitions | success | collision | timeout | coll/10k | floor/ceil | <0.5 m | <0.3 m | yaw>0.2 | speed mean | off-route | gates |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| all | 544 | 50055 | 544 | 0 | 0 | 0.000 | — | 0.022 | 0.002 | 0.756 | 0.880 | 0.013 | 0/0 |
+| pilot=mpc | 544 | 50055 | 544 | 0 | 0 | 0.000 | — | 0.022 | 0.002 | 0.756 | 0.880 | 0.013 | 0/0 |
+| scenario=sparse | 544 | 50055 | 544 | 0 | 0 | 0.000 | — | 0.022 | 0.002 | 0.756 | 0.880 | 0.013 | 0/0 |
+
+### `data/mpc-train-challenge/train`
+
+| group | episodes | transitions | success | collision | timeout | coll/10k | floor/ceil | <0.5 m | <0.3 m | yaw>0.2 | speed mean | off-route | gates |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| all | 1021 | 50014 | 39 | 981 | 1 | 196.145 | 0.000 | 0.578 | 0.396 | 0.709 | 0.680 | 0.138 | 44/1225 |
+| pilot=mpc | 1021 | 50014 | 39 | 981 | 1 | 196.145 | 0.000 | 0.578 | 0.396 | 0.709 | 0.680 | 0.138 | 44/1225 |
+| scenario=challenge | 1021 | 50014 | 39 | 981 | 1 | 196.145 | 0.000 | 0.578 | 0.396 | 0.709 | 0.680 | 0.138 | 44/1225 |
