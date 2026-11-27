@@ -158,3 +158,24 @@ Criteria:
 One miss: `risky` on sparse collides in 56.6% of episodes against the 0.6 threshold. Per the plan the threshold
 is not adjusted and the pilot is not retuned without approval; reported to the user before T3,
 who accepted the miss as-is on 2026-11-26.
+
+## MPC-flown logging (T5 acceptance 4, spec E23)
+
+`evaluate --controllers mpc --world runs/world-matrix/mixed/seed0/world.pt --split train --layout-offset 900200
+--episodes 2 --log-episodes /tmp/p04-t5-$s`, default planner (horizon 10, 128 candidates, 16 elites, 4 iterations),
+CPU, one thread, WSL. First timing of MPC as a data source.
+
+| | sparse | challenge |
+|---|---|---|
+| episodes / transitions logged | 2 / 172 | 2 / 178 |
+| outcome | 2 successes | 2 collisions (0 and 1 waypoints) |
+| planner fallbacks | 0, 0 | 3, 1 |
+| decision latency per step, mean (p95) | 21.3-22.3 ms (23.6-26.3 ms) | 21.1-21.8 ms (23.4-24.7 ms) |
+| manifest `seconds` (includes checkpoint load and environment start) | 4.3 s | 4.4 s |
+| seconds per episode / per step, from the manifest | 2.2 s / 25 ms | 2.2 s / 25 ms |
+| whole command, wall clock | 6.5 s | 6.4 s |
+| `data-stats --split train` | exit 0 | exit 0 |
+| 1-epoch `train-world` with `--train-transitions 5000 0` | exit 0; 5307 = 5135 (capped local) + 172 | exit 0; 5313 = 5135 + 178 |
+
+At about 25 ms per logged step, 100,000 MPC transitions cost roughly 40 minutes on one core. Two episodes per
+scenario is a state-ordering check, not a measure of MPC navigation quality.
