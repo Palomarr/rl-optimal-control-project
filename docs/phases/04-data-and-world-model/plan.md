@@ -8,7 +8,7 @@ close (never re-derive from `git log`).
 
 | Task | What | Executor | Status |
 |---|---|---|---|
-| T0 | Goldens (G1–G3), `compare_nav_episodes.py`, test-count baseline | Claude | open |
+| T0 | Goldens (G1–G3), `compare_nav_episodes.py`, test-count baseline | Claude | done 2026-11-26: goldens in `~/dreamnav-golden/p04` at code `7b323e3` (tree `f6230d4`), acceptance 1–5 shown, baseline **104 passed** |
 | T1 | `dreamnav data-stats` (D1) and review gate 1 | Qwen, Claude-written tests; gate on Claude | open |
 | T2 | Pilot registry, `risky`, `yaw`, `route` alias (D3, D4) | Qwen, Claude-written tests | open |
 | T3 | Schema 3 in `collect`, `save_episode`, reserved-id guard, manifest in `finally` (D2) | Qwen, Claude-written tests | open |
