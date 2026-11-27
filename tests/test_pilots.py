@@ -61,6 +61,8 @@ def test_choice_uses_cumulative_weights_in_the_order_given():
     assert choose_pilot([("guided", 2.0), ("yaw", 6.0)], .24) == "guided"
     assert choose_pilot([("guided", 2.0), ("yaw", 6.0)], .25) == "yaw"
     assert choose_pilot([("guided", 1.0)], 1.5) == "guided"
+    # sequential np.sum, not Python's compensated sum: the second threshold is exactly .5
+    assert choose_pilot([("random", .1), ("guided", .2), ("yaw", .3)], .5) == "yaw"
 
 
 def test_random_and_base_pilots():

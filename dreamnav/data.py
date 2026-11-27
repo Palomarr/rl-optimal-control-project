@@ -80,7 +80,9 @@ class PathPilot:
         return repel_and_command(velocity, obs, env.config)
 
 
-def collect(root, config, split="train", transitions=200_000, seed=0):
+def collect(root, config, split="train", transitions=200_000, seed=0, pilots=None):
+    from .pilots import choose_pilot, default_pilots, make_pilot, parse_pilots
+    spec = parse_pilots(pilots, config.scenario)
     if transitions < 1:
         raise ValueError("transitions must be positive")
     directory = Path(root) / split
@@ -99,13 +101,11 @@ def collect(root, config, split="train", transitions=200_000, seed=0):
             rows = {key: [] for key in ["observations", "actions", "next_observations", "collisions", "terminated",
                                         "truncated", "goal_changed", "goal_progress", "sensor_validity"]}
             noise = np.zeros(4)
-            exploratory = rng.random() < .35
-            pilot = PathPilot(env) if config.scenario == "challenge" else None
+            pilot = make_pilot(choose_pilot(spec, rng.random()), env, config, seed, episode)
             for step in range(config.max_steps):
                 if step % 8 == 0:
                     noise = rng.uniform(-1, 1, 4) * [1, 1, .65, .6]
-                action = noise if exploratory else (pilot.action(obs) if pilot else guided_action(obs, config)) + .2 * noise
-                action = np.clip(action, -1, 1).astype(np.float32)
+                action = np.clip(pilot.action(obs, noise), -1, 1).astype(np.float32)
                 next_obs, _, terminated, truncated, info = env.step(action)
                 values = [obs, action, info["model_next_observation"], info["collision"], terminated, truncated,
                           info["goal_changed"], info["goal_progress"], info["sensor_validity"]]
@@ -117,7 +117,7 @@ def collect(root, config, split="train", transitions=200_000, seed=0):
             arrays = {key: np.asarray(value) for key, value in rows.items()}
             centers = np.array([center for center, _ in env.obstacles], dtype=np.float64).reshape(-1, 3)
             halves = np.array([half for _, half in env.obstacles], dtype=np.float64).reshape(-1, 3)
-            label = "random" if exploratory else ("astar" if pilot else "guided")
+            label = pilot.label
             np.savez_compressed(directory / f"episode-{episode:06d}.npz", **arrays,
                                 layout_id=np.array(current_seed), timestep=np.arange(len(rows["actions"])),
                                 positions=np.asarray(env.trajectory), goals=env.goals,
@@ -134,7 +134,7 @@ def collect(root, config, split="train", transitions=200_000, seed=0):
     finally:
         env.close()
     manifest = {"schema_version": 2, "split": split, "env_config": config_dict(config), "seed": seed,
-                "pilot": "astar-privileged" if config.scenario == "challenge" else "guided-local",
+                "pilot": ("astar-privileged" if config.scenario == "challenge" else "guided-local") if spec == default_pilots(config.scenario) else "mix",
                 "transitions": count, "requested_transitions": transitions, "episodes": episode,
                 "collision_episodes": collisions, "success_episodes": successes, "timeout_episodes": timeouts,
                 "transitions_by_pilot": transitions_by_pilot, "seconds": time.perf_counter() - started,
