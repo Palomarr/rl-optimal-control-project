@@ -197,29 +197,58 @@ asked to warn early.
   for it until remapped.
 - **Disclosed approximation.** The label depends on what the pilot did after the step, so it is the risk
   under the data's behaviour, not under the candidate plan the planner is scoring. It is reported as such.
-- **Criterion V-L (rev 3, user change 2; pre-registered in `predictions.md` before any W5 training).**
+- **Criterion V-L (rev 3, user change 2 and the user's control-set answer, both 2026-11-27).** Every threshold
+  below, the required lead and the baseline numbers are written into `predictions.md` before any W5
+  training. Items marked *proposed* are Claude's and are not final until the user confirms them.
   - *Tool.* `scripts/lead_time.py`, the stage D replay made a tested script (it must reproduce the baseline
-    numbers above). Data: `val-mpc-challenge` only (169 crash episodes); `test-mpc-challenge` is read once,
-    after the shortlist, like every test set.
+    numbers above). Data: `val-mpc-challenge` (180 episodes: 169 crash, 11 without a crash) for the main
+    metric and `val-mpc-sparse` (109 episodes, no crash) for the false-alarm check. `test-mpc-*` is read
+    once, after the shortlist, like every test set.
   - *Window.* For lead L, the model is conditioned on the real history up to L steps before a reference step
-    and rolled out L steps along the logged actions with no real observations, as the planner does. Crash
-    window: the reference step is the collision step. Control window: a reference step at least 20 steps
-    before any collision, or any step of a non-collision episode; controls from the two sources are counted
-    separately in the output.
-  - *Score.* The maximum predicted risk over the L rollout steps, read from the output the planner would
-    use. The same rule for every arm, so a one-step head and a within-k head are compared on ranks, never on
-    raw probabilities (their scales mean different things).
-  - *Metrics, at L = 3, 5, 10.* `AUC_L` of crash against control windows, and `recall_L`: the fraction of
-    crash windows whose score exceeds the value that 5% of control windows exceed (a fixed 5% false-alarm
-    rate per model and lead). Primary lead is L = 5 (0.5 s at 10 Hz, at most 0.4 m of travel at 0.8 m/s).
-  - *Baseline.* `AUC_3/5/10` and `recall_3/5/10` of `runs/world-matrix/mixed/seed0/world.pt` under exactly
-    this protocol are computed and written to `predictions.md` first (the stage D replay scored the crash
-    step only, so its 0.70 / 0.50 / 0.45 are indicative, not the baseline of record).
-  - *Pass.* Over the arm's 3 seeds, mean `AUC_5` ≥ 0.75 and mean `recall_5` ≥ 0.40, and the arm beats its
-    same-data one-step-label comparison on `AUC_5` with a paired episode bootstrap (2000 resamples) whose 95%
-    interval excludes zero. `AUC_3` and `AUC_10` are reported, not gated.
-  - *Guard against buying lead time with one-step accuracy.* `AUC_1` (same protocol, L = 1) may not fall
-    more than 0.03 below the comparison arm's; a larger drop is reported as a failure of the arm.
+    and rolled out L steps along the logged actions with no real observations, as the planner does. A crash
+    window has the collision step as its reference step.
+  - *Score (proposed).* The maximum predicted risk over the L rollout steps, read from the output the
+    planner would use. The same rule for every arm, so a one-step head and a within-k head are compared on
+    ranks, never on raw probabilities (their scales mean different things).
+  - *Main metric: challenge courses only, at L = 3, 5 and 10 steps before impact.* Crash windows are
+    compared with challenge control windows, and the controls are reported in two groups, never merged into
+    one AUC:
+    - *no-crash controls*: every reference step of a challenge episode that did not crash. There are 11 such
+      episodes in `val-mpc-challenge`, so the episode and window counts are printed next to every number
+      computed from them.
+    - *early controls*: reference steps of crash episodes more than 20 steps before impact.
+
+    The stage D replay drew 153 of its 1,570 control windows from episodes without a crash, so its AUCs are
+    in effect against early controls only. Reported per lead: `AUC_L` against each group, and `recall_L`,
+    the fraction of crash windows whose score exceeds the alarm threshold. The alarm threshold is set per
+    model and lead as the value that 5% of the challenge control windows exceed (*proposed:* both groups
+    together, each window counted once, with the false-alarm rate it gives on each group printed).
+  - *Required lead (replaces "primary lead L = 5").* A warning that arrives after the drone can no longer
+    stop does not count. Typical speed `v90` is the 90th percentile of per-step speed (position difference ×
+    10 Hz) over all steps of `mpc-train-challenge` and `val-mpc-challenge`. The stop is measured in the
+    simulator on an `empty` course: fly straight at `v90` until the speed is steady, then command the zero
+    action (the planner's hover fallback) and count navigation steps until the speed is below 0.05 m/s;
+    that count is `B`, and the distance covered is recorded with it. The gated lead `L*` is the smallest of
+    3, 5, 10 that is ≥ `B`; shorter leads are reported and not gated. If `B` > 10 no warning inside the
+    planner's 10-step horizon leaves room to stop: W5-L stops there and goes back to the user.
+  - *Sparse courses: a separate false-alarm check, not part of the metric.* With the alarm threshold fixed
+    on the challenge controls as above, the script reports how often it is exceeded on `val-mpc-sparse`: the
+    fraction of windows, and the fraction of episodes with at least one alarm. An alarm makes the planner
+    hover; the baseline succeeds on 760 of 761 logged sparse episodes, and a model that warns on challenge
+    courses but times out on sparse ones is not an improvement.
+  - *Why sparse windows are not pooled into the AUC.* Crashes are nearly all on challenge courses (1361 of
+    1419 logged challenge episodes) and sparse flights nearly all succeed. A pooled AUC would reward a model
+    for telling the two course types apart from LiDAR alone, with no ability to warn before a crash.
+  - *Baseline.* All of the above for `runs/world-matrix/mixed/seed0/world.pt` under exactly this protocol is
+    computed and written to `predictions.md` first (the stage D replay scored the crash step only, so its
+    0.70 / 0.50 / 0.45 are indicative, not the baseline of record).
+  - *Pass (all values proposed).* Over the arm's 3 seeds, at `L*`: mean `AUC` against early controls ≥ 0.75
+    and mean `recall` ≥ 0.40; the arm beats its same-data one-step-label comparison on that AUC with a
+    paired episode bootstrap (2000 resamples) whose 95% interval excludes zero; and the alarm fires on at
+    most 5% of `val-mpc-sparse` windows. The AUC against no-crash controls is reported with its counts and
+    not gated (11 episodes cannot carry a gate).
+  - *Guard against buying lead time with one-step accuracy (proposed).* `AUC_1` (same protocol, L = 1) may
+    not fall more than 0.03 below the comparison arm's; a larger drop is reported as a failure of the arm.
   - *What it does not show.* Passing V-L means the model warns in time along flown actions; whether the
     planner then avoids the crash is measured only in stage E.
 

@@ -445,3 +445,43 @@ Smokes (spec §10 stage D):
    (allow_reserved=True) to fly it on purpose.`
 
 No smoke needed a code fix.
+
+## Crash-risk replay of the baseline (diagnostic, after stage D)
+
+Run 2026-11-27 in WSL with a one-off script (not in the repo; stage W turns it into `scripts/lead_time.py`,
+spec §4.2 V-L). Question: before the logged MPC crashes on challenge courses, did the baseline model
+(`runs/world-matrix/mixed/seed0/world.pt`) predict a collision?
+
+Method. For each of the 1150 crash episodes in `data/mpc-train-challenge` (981) and `data/val-mpc-challenge`
+(169), the planner state is rebuilt from the real history as the controller does, and the model is rolled out
+L steps along the logged actions with no real observations, so that step L of the rollout is the crash step.
+L = 1 is the one-step prediction of the crash itself. Controls are the same computation at 1,570 steps that
+are not crashes: 1,417 at least 20 steps before impact in crash episodes and only 153 from the episodes
+without a crash. None of the layouts is in the model's training set, every crash episode has exactly one
+collision flag, on its last step, and the script's one-step values match `eval-world` to 3e-7.
+
+Predicted collision probability at the crash step, both sets together:
+
+| Rollout length L | Crash median | Crash 90th pct | Crash above 0.85 | Control median | AUC | AUC, val set only |
+|---|---|---|---|---|---|---|
+| 1 | 0.050 | 0.843 | 9.6% | 0.001 | 0.890 | 0.884 |
+| 2 | 0.009 | 0.343 | 4.3% | 0.001 | 0.859 | 0.843 |
+| 3 | 0.001 | 0.019 | 1.0% | 0.001 | 0.700 | 0.672 |
+| 4 | 0.000 | 0.003 | 0.3% | 0.000 | 0.551 | 0.525 |
+| 5 | 0.000 | 0.002 | 0.0% | 0.000 | 0.504 | 0.469 |
+| 10 | 0.000 | 0.001 | 0.2% | 0.000 | 0.447 | 0.443 |
+
+![Predicted risk before logged crashes](crash_risk.png)
+
+- The model ranks the crash step above controls one and two steps ahead, but the probabilities are far too
+  low to act on: the 0.85 hover threshold is exceeded on 9.6% of crash steps one step ahead. From four steps
+  ahead a crash window cannot be told from a control window.
+- The risk accumulated over the rollout, which is what the planner's score uses, separates a little better
+  (AUC 0.714 at L = 5, 0.671 at L = 10) but its median on crash windows is 0.010 at both.
+- With the real history up to the step (right panel), the one-step prediction has AUC 0.856 one step before
+  the crash step, 0.795 two before and 0.682 four before.
+- 15.8% of crash steps were flown with the zero action, the planner's hover fallback.
+- Nearest surface to the final position (an approximate label): gate wall 620, blocker 529, room wall 1. One
+  step ahead the median risk is 0.103 at gate walls and 0.028 at blockers.
+
+Caveat: this shows the model gives no usable warning, not that a better model will make this planner succeed.
