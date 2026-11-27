@@ -156,4 +156,5 @@ Criteria:
 | `yaw` `yaw_rate_fraction` ≥ 0.3 | pass: 0.796 | pass: 0.798 |
 
 One miss: `risky` on sparse collides in 56.6% of episodes against the 0.6 threshold. Per the plan the threshold
-is not adjusted and the pilot is not retuned without approval; reported to the user before T3.
+is not adjusted and the pilot is not retuned without approval; reported to the user before T3,
+who accepted the miss as-is on 2026-11-26.
