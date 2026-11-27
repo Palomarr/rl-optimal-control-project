@@ -19,6 +19,9 @@ def planner_args(parser):
     parser.add_argument("--candidates", type=int, default=128)
     parser.add_argument("--elites", type=int, default=16)
     parser.add_argument("--iterations", type=int, default=4)
+    parser.add_argument("--uncalibrated", action="store_true")
+    parser.add_argument("--ensemble-config")
+    parser.add_argument("--disagreement-weight", type=float, default=0.0)
 
 
 def main():
@@ -68,7 +71,7 @@ def _main():
     environment_args(evaluation)
     planner_args(evaluation)
     evaluation.add_argument("--controllers", nargs="+", choices=["guided", "hover", "mpc", "ppo"], default=["mpc", "ppo"])
-    evaluation.add_argument("--world")
+    evaluation.add_argument("--world", nargs="+")
     evaluation.add_argument("--ppo")
     evaluation.add_argument("--output", default="runs/evaluation")
     evaluation.add_argument("--episodes", type=int, default=30)
@@ -82,7 +85,7 @@ def _main():
     environment_args(demo)
     planner_args(demo)
     demo.add_argument("--controller", choices=["guided", "hover", "mpc", "ppo"], default="guided")
-    demo.add_argument("--world")
+    demo.add_argument("--world", nargs="+")
     demo.add_argument("--ppo")
     demo.add_argument("--gui", action="store_true")
     demo.add_argument("--video", help="Output .mp4 file; no GUI required")
@@ -132,7 +135,9 @@ def _main():
             from .evaluate import evaluate
             result = evaluate(config, args.output, args.controllers, args.world, args.ppo, mpc, args.episodes, args.seed, args.split,
                               layout_offset=args.layout_offset, log_episodes=args.log_episodes,
-                              log_transitions=args.log_transitions, allow_reserved=args.allow_reserved)
+                              log_transitions=args.log_transitions, allow_reserved=args.allow_reserved,
+                              uncalibrated=args.uncalibrated, ensemble_config=args.ensemble_config,
+                              disagreement_weight=args.disagreement_weight)
         elif args.command == "demo":
             import pybullet as p
             from .env import DreamNavEnv
@@ -141,7 +146,9 @@ def _main():
             output.mkdir(parents=True, exist_ok=True)
             if args.video:
                 Path(args.video).parent.mkdir(parents=True, exist_ok=True)
-            controller = Controller(args.controller, config, args.world if args.controller == "mpc" else args.ppo, mpc, args.seed)
+            controller = Controller(args.controller, config, args.world if args.controller == "mpc" else args.ppo, mpc, args.seed,
+                                    uncalibrated=args.uncalibrated, ensemble_config=args.ensemble_config,
+                                    disagreement_weight=args.disagreement_weight)
             env = DreamNavEnv(config, render_mode="human" if args.gui else "rgb_array")
             try:
                 print("Opening simulator window..." if args.gui else "Running simulation...", file=sys.stderr, flush=True)

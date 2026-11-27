@@ -10,7 +10,7 @@ import torch
 from .config import EnvConfig, check_not_reserved, config_dict, layout_seed, save_json
 from .data import STEP_KEYS, guided_action, read_episodes, save_episode, segments
 from .env import DreamNavEnv
-from .model import load_world_model, prediction_difference
+from .model import checkpoint_calibration, load_world_model, prediction_difference
 from .planner import CEMPlanner
 
 
@@ -30,17 +30,46 @@ def validate_config(saved, config):
 
 
 class Controller:
-    def __init__(self, name, config, checkpoint=None, mpc_config=None, seed=0):
+    def __init__(self, name, config, checkpoint=None, mpc_config=None, seed=0, uncalibrated=False,
+                 ensemble_config=None, disagreement_weight=0.0):
         self.name, self.config = name, config
         self.planner = self.normalizer = None
+        self.mpc_planner = None
         self.training_transitions = None
         if name == "mpc":
             if checkpoint is None:
                 raise ValueError("MPC requires --world checkpoint.pt")
-            model, metadata = load_world_model(checkpoint)
-            validate_config(metadata["env_config"], config)
-            self.planner = CEMPlanner(model, config, mpc_config, seed)
-            self.training_transitions = metadata["train_transitions"]
+            if isinstance(checkpoint, (list, tuple)):
+                paths = [str(path) for path in checkpoint]
+            else:
+                paths = [str(checkpoint)]
+            models, metadata, calibrations = [], [], []
+            for path in paths:
+                model, member_metadata = load_world_model(path)
+                validate_config(member_metadata["env_config"], config)
+                models.append(model)
+                metadata.append(member_metadata)
+                calibrations.append(checkpoint_calibration(member_metadata, uncalibrated)[:2])
+            members = len(models)
+            if members == 1:
+                if ensemble_config is not None:
+                    raise ValueError("--ensemble-config is only for two or more --world checkpoints")
+                threshold = checkpoint_calibration(metadata[0], uncalibrated)[2]
+            elif uncalibrated:
+                threshold = None
+            else:
+                if ensemble_config is None:
+                    raise ValueError("two or more --world checkpoints need --ensemble-config (as written by calibrate --ensemble)")
+                ensemble = json.loads(Path(ensemble_config).read_text())
+                if len(ensemble["members"]) != members:
+                    raise ValueError(f"--ensemble-config lists {len(ensemble['members'])} members but {members} checkpoints were given")
+                threshold = ensemble["risk_threshold"]
+            self.planner = CEMPlanner(models, config, mpc_config, seed, calibration=calibrations,
+                                      risk_threshold=threshold, disagreement_weight=disagreement_weight)
+            self.mpc_planner = {"members": paths, "calibration": [list(pair) for pair in calibrations],
+                                "risk_threshold": self.planner.risk_threshold, "uncalibrated": bool(uncalibrated),
+                                "disagreement_weight": float(disagreement_weight)}
+            self.training_transitions = metadata[0]["train_transitions"]
         elif name == "ppo":
             if checkpoint is None:
                 raise ValueError("PPO requires --ppo path/to/ppo.zip")
@@ -135,6 +164,9 @@ def run_episode(env, controller, seed, video=None, realtime=False, steps=None):
            "latency_mean_ms": float(np.mean(latencies)), "latency_p95_ms": float(np.percentile(latencies, 95)),
            "deadline_miss_fraction": float(np.mean(np.array(latencies) > 1000 / env.config.navigation_hz)),
            "fallbacks": controller.planner.fallbacks if controller.planner else 0,
+           "fallbacks_no_valid": controller.planner.fallback_reasons["no_valid_candidate"] if controller.planner else 0,
+           "fallbacks_risk": controller.planner.fallback_reasons["risk_above_threshold"] if controller.planner else 0,
+           "fallbacks_non_finite": controller.planner.fallback_reasons["non_finite_observation"] if controller.planner else 0,
            "training_transitions": controller.training_transitions}
     return row, np.asarray(env.trajectory)
 
@@ -181,7 +213,8 @@ class EpisodeLog:
 
 
 def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None, episodes=30, seed=0,
-             split="test", layout_offset=0, log_episodes=None, log_transitions=None, allow_reserved=False):
+             split="test", layout_offset=0, log_episodes=None, log_transitions=None, allow_reserved=False,
+             uncalibrated=False, ensemble_config=None, disagreement_weight=0.0):
     if episodes < 1:
         raise ValueError("episodes must be positive")
     if log_episodes is not None and len(controllers) != 1:
@@ -196,13 +229,18 @@ def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None,
     log = None
     if log_episodes is not None:
         log = EpisodeLog(log_episodes, split, config, controllers[0], seed, layout_offset, log_transitions)
-    rows, paths, scene = [], {}, None
+    rows, paths, scene, mpc_planner = [], {}, None, None
     complete = False
     try:
         env = DreamNavEnv(config)
         try:
             for name in controllers:
-                controller = Controller(name, config, world if name == "mpc" else ppo, mpc_config, seed)
+                if name == "mpc":
+                    controller = Controller(name, config, world, mpc_config, seed, uncalibrated=uncalibrated,
+                                            ensemble_config=ensemble_config, disagreement_weight=disagreement_weight)
+                    mpc_planner = controller.mpc_planner
+                else:
+                    controller = Controller(name, config, ppo, mpc_config, seed)
                 try:
                     for episode in range(episodes):
                         layout_id = layout_seed(split, layout_offset + seed + episode)
@@ -250,6 +288,7 @@ def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None,
                            "mean_duration_success_s": float(np.mean([r["duration_s"] for r in successes])) if successes else None,
                            "training_transitions": subset[0]["training_transitions"]}
     result = {"env_config": config_dict(config), "mpc_config": config_dict(mpc_config) if mpc_config else None,
+              "mpc_planner": mpc_planner,
               "split": split, "layout_seed_start": layout_seed(split, layout_offset + seed), "controllers": summaries,
               "note": "One checkpoint/training seed per controller; repeat for training-seed dispersion. Timing excludes rendering."}
     save_json(output / "summary.json", result)
