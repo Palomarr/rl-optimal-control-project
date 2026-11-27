@@ -15,6 +15,9 @@ runs/*
 !runs/world-matrix/
 runs/world-matrix/**/*.log
 runs/world-matrix/**/forecast*.png
+!runs/world-v2-matrix/
+runs/world-v2-matrix/**/*.log
+runs/world-v2-matrix/**/*.png
 !runs/ppo/
 !runs/evaluation/
 !runs/forecasts/

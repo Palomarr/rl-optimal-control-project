@@ -1,0 +1,34 @@
+{
+  "v90": 1.0172847877241027,
+  "data": [
+    "data/mpc-train-challenge/train",
+    "data/val-mpc-challenge/val"
+  ],
+  "forward": {
+    "direction": "forward",
+    "commanded_speed": 0.8,
+    "steady_speed": 0.7939703597909726,
+    "steps_to_steady": 18,
+    "braking_count": 2,
+    "stopping_distance_m": 0.14985028322816893
+  },
+  "sideways": {
+    "direction": "sideways",
+    "commanded_speed": 0.8,
+    "steady_speed": 0.7939812220457071,
+    "steps_to_steady": 18,
+    "braking_count": 2,
+    "stopping_distance_m": 0.14885279953639435
+  },
+  "diagonal": {
+    "direction": "diagonal",
+    "commanded_speed": 1.0172847877241027,
+    "steady_speed": 1.0105301364109276,
+    "steps_to_steady": 18,
+    "braking_count": 2,
+    "stopping_distance_m": 0.15670825897951154
+  },
+  "B": 2,
+  "required_lead": 3,
+  "gated_lead": 3
+}

@@ -576,3 +576,16 @@ Caveat: this shows the model gives no usable warning, not that a better model wi
 - Delegated to Qwen (run `20261127T185058-c06b`, 58 s), diff (one new file, 157 lines) accepted unchanged
   after review against rules 1–6 and the known-bads of acceptance 2.
 - Acceptance 1: `test_world_v2_table.py` 10 passed, full suite 347 passed.
+
+### T8 — Predictions, braking, baseline calibration and V-L baseline
+
+- Step 2, braking (`runs/world-v2-matrix/braking.json`; `data/mpc-train-challenge/train` and
+  `data/val-mpc-challenge/val`): `v90` = 1.017 m/s, above the 0.8 m/s axis limit, so the axes fly at the limit.
+
+  | Direction | Commanded (m/s) | Steady (m/s) | Steps to steady | Braking count | Stopping distance (m) |
+  |---|---|---|---|---|---|
+  | forward | 0.800 | 0.794 | 18 | 2 | 0.150 |
+  | sideways | 0.800 | 0.794 | 18 | 2 | 0.149 |
+  | diagonal | 1.017 | 1.011 | 18 | 2 | 0.157 |
+
+  `B` = 2, required lead 3, gated lead `L*` = 3: the same as review B's dry run.
