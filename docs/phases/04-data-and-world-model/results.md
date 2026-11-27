@@ -515,3 +515,28 @@ Caveat: this shows the model gives no usable warning, not that a better model wi
   | challenge | 3 | 61.4 | 55.7 | 0 |
 
   Three members are under the 100 ms limit; the member loop stays unvectorised.
+- Mutation battery: 97 run, 79 killed, 18 survived. Eight tests were added (`4fb6409`); the 18 rerun against
+  them: 16 killed, 2 equivalent (the disagreement term applied at weight 0, where it adds nothing; the
+  `m > 1` condition dropped, where one member has zero disagreement). `test_ensemble.py` 24 passed.
+
+### T3 — Early stopping and the lead-time head (`2ca0aea`, tests `4e8332b` and `a4ab361`)
+
+- Delegated to Qwen (run `20261127T170142-64ad`), diff accepted unchanged after review.
+- Acceptance 1: `test_lead_training.py` 16 passed, full suite 275 passed.
+- Acceptance 2 (G3): `compare_training.py` against `train-mixed-2ep-a` and `compare_forecast.py` against
+  `forecast-local` both report identical; the baseline checkpoint loads strictly and a run without the new
+  flags writes none of the new keys.
+- Mutation battery: 103 run, 96 killed, 7 survived (training loader built with the wrong lead; the optimiser
+  stepping on the base part only; the two training parts swapped in the log; labels always taken from the
+  first episode; a headless run passing `return_parts`; the two CLI defaults not `None`). Four tests were
+  added (`a4ab361`); the 7 rerun against them: 7 killed. `test_lead_training.py` 20 passed.
+- Not covered by a mutant: a lead term computed on detached features (the head would still move).
+
+### T4 — `eval-world` calibration metrics (`c7d3369`, tests `5dd632c`)
+
+- Delegated to Qwen (run `20261127T175902-c3f5`), diff accepted unchanged after review.
+- Acceptance 1: `test_eval_world.py` 11 passed, `test_learning.py` 8 and `test_world_matrix.py` 21 passed
+  unedited, full suite 286 passed.
+- Acceptance 2 (G3 forecast): `eval-world` on `data/flights-local` with the baseline checkpoint,
+  `compare_forecast.py` against `forecast-local` reports identical. The baseline has no calibration keys
+  (`calibrated.present` false, identity map, no `risk_threshold`); its uncalibrated ECE is 0.0057.
