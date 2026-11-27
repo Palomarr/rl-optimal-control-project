@@ -97,6 +97,12 @@ def _main():
     stats.add_argument("--data", default="data/flights")
     stats.add_argument("--split", choices=["train", "val", "test"], default="train")
     stats.add_argument("--output")
+    calibrate = sub.add_parser("calibrate", help="Platt-calibrate the world model's one-step collision logits")
+    source = calibrate.add_mutually_exclusive_group(required=True)
+    source.add_argument("--world", help="Uncalibrated world checkpoint to calibrate")
+    source.add_argument("--ensemble", nargs="+", help="Two or more calibrated world checkpoints")
+    calibrate.add_argument("--data", nargs="+", required=True)
+    calibrate.add_argument("--output", required=True)
     args = parser.parse_args()
     started = time.perf_counter()
     print("Loading PyTorch... Please wait; first startup can take longer.", file=sys.stderr, flush=True)
@@ -164,6 +170,12 @@ def _main():
         elif args.command == "data-stats":
             from .datastats import data_stats
             result = data_stats(args.data, args.split, args.output)
+        elif args.command == "calibrate":
+            from .calibrate import calibrate as calibrate_world, ensemble_threshold
+            if args.world is not None:
+                result = calibrate_world(args.world, args.data, args.output)
+            else:
+                result = ensemble_threshold(args.ensemble, args.data, args.output)
         else:
             result = smoke_run(args.output)
         print(json.dumps(result, indent=2), flush=True)

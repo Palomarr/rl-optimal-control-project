@@ -42,3 +42,13 @@ def load_world_model(path, device="cpu"):
     model.load_state_dict(checkpoint["model"])
     model.eval()
     return model, checkpoint
+
+
+def collision_probability(logits, a=1.0, b=0.0):
+    return torch.sigmoid(a * logits + b)
+
+
+def checkpoint_calibration(checkpoint, uncalibrated=False):
+    if uncalibrated:
+        return 1.0, 0.0, None
+    return float(checkpoint.get("collision_a", 1.0)), float(checkpoint.get("collision_b", 0.0)), checkpoint.get("risk_threshold")
