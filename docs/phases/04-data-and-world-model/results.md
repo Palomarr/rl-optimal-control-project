@@ -485,3 +485,33 @@ Predicted collision probability at the crash step, both sets together:
   step ahead the median risk is 0.103 at gate walls and 0.028 at blockers.
 
 Caveat: this shows the model gives no usable warning, not that a better model will make this planner succeed.
+
+## Stage W execution log
+
+### T1 — Platt calibration (`e88feb9`, tests `509737d` and `9716d0b`)
+
+- Delegated to Qwen (run `20261127T163959-229e`; the proctor outcome was not recorded, WSL reported no such
+  run id). Claude fixed two typos in the returned diff before committing: `logit.flatten()` and `Path(data)`.
+- `tests/test_calibrate.py` 15 passed, full suite 241 passed at `e88feb9`.
+- Mutation battery: 37 run, 34 killed, 3 survived (the risky and overlap refusal messages naming `DIR/val`
+  instead of the directory as passed; the CLI passing only the first `--data` directory with `--ensemble`).
+  Two tests were added (`9716d0b`); the three mutants rerun against them: 3 killed. 17 passed, full suite 259.
+
+### T2 — Ensemble planner (`e0fa10a`, tests `f9cc000`)
+
+- Delegated to Qwen (run `20261127T164929-1bbc`), diff accepted unchanged after review.
+- Acceptance 1: `test_ensemble.py` 16 passed, `test_learning.py` 8 and `test_evaluate_logging.py` 11 passed
+  unedited, full suite 257 passed.
+- Acceptance 2 (G2): `compare_nav_episodes.py` against `nav-sparse-a` and `nav-challenge-a` reports identical
+  for both. The reason columns sum to `fallbacks` in every challenge row; the golden's one fallback (layout
+  2000002) is `fallbacks_no_valid`.
+- Acceptance 3 (latency, one `mpc` episode, `--uncalibrated --split train --layout-offset 900500`):
+
+  | Scenario | Members | p95 ms | mean ms | deadline misses |
+  |---|---|---|---|---|
+  | sparse | 1 | 20.4 | 17.9 | 0 |
+  | sparse | 3 | 60.7 | 55.0 | 0 |
+  | challenge | 1 | 19.2 | 17.7 | 0 |
+  | challenge | 3 | 61.4 | 55.7 | 0 |
+
+  Three members are under the 100 ms limit; the member loop stays unvectorised.
