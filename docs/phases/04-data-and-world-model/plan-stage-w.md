@@ -1,4 +1,4 @@
-# Phase 04, stage W — World model (plan, rev 2)
+# Phase 04, stage W — World model (plan, rev 3)
 
 Implements `spec.md` rev 3 §4.2 (W1–W5, W5-L, criterion V-L) on branch `wm/phase-04` (off `main` @ `935a6d2`).
 Stage D is merged (`plan.md`, closed); stage E gets its own plan after gate 2. The Status column is the
@@ -23,7 +23,9 @@ phase state; update it as tasks close (never re-derive from `git log`).
 Order. T1 before T2 because the planner consumes the calibration helper. T2 is the riskiest task (it
 rewrites the planner every logged flight came from) and carries its own live check. T3's lead head is
 needed by T5. T8 writes the predictions before any calibration run and the V-L baseline before any training.
-Nothing here is droppable except W2 (T9, optional in the spec; kept because six runs are cheap on 24 cores).
+Nothing here is droppable except W2 (T9, optional in the spec; kept because six runs are cheap on 24 cores;
+approved as **the first thing to cut if time runs short**, before any W5 or W5-L run).
+The plan was approved by the user on 2026-11-27 with the changes listed under "Approval fold-in".
 
 ## Review fold-in (rev 1 → rev 2)
 
@@ -32,6 +34,9 @@ Two reviewers built reference implementations from the Interfaces alone in `/tmp
 passed), ran G2/G3 against the goldens (identical), and ran 267 mutants, of which 50 survived rev 1;
 rev 2 adds the tests that kill them. With the rev-2 literal tests re-extracted from this file, the
 review A scratch tree gives 267 passed and the review B tree (with the rev-2 T6 reference) 279 passed.
+Rev 3 (the approval fold-in below) changes the references of T3, T4, T5 and T7 and adds tests: with the
+rev-3 literal tests the review A tree gives 268 passed and the review B tree 285 passed, and 36 mutants
+of the new and changed rules were run, 0 survived.
 
 | Finding | Fix |
 |---|---|
@@ -47,7 +52,7 @@ review A scratch tree gives 267 passed and the review B tree (with the rev-2 T6 
 | T4: "must be positive" is wrong once 0 is allowed | Rule 3 words the message "must be zero or positive" |
 | T4: `ece` weighting and the `p = 1` clamp were not pinned on a miscalibrated case | Two assertions added to `test_ece_and_reliability_literal` |
 | T4: five mutants survived (0.5 as positive, per-horizon `a`, precision under a map, merged directories, validation overlap) | Five tests appended to `tests/test_eval_world.py` |
-| W3: on the real sets a 20-step window holds a positive only at horizon 20 | New mapping row; W3 judged on the all-transition block and horizon 20; confirmation (6) |
+| W3: on the real sets a 20-step window holds a positive only at horizon 20 | New mapping row; W3 judged on the all-transition block and horizon 20; confirmation (6). **Superseded in rev 3:** the all-transition block only, horizon 20 reported and not judged |
 | "One helper replaces the three sigmoid sites" spans three tasks | New mapping row |
 | T3: the patience fake returned float32 and assumed one validation directory | The fake returns float64; a comment states the assumption |
 | T3: per-source validation, the lead-weight clamp and the training-loss lead term were untested | Tests appended to `tests/test_lead_training.py`; rule 5 states the clamp, rule 6 `stopped_epoch = len(history)`; two known-bads added |
@@ -65,14 +70,43 @@ review A scratch tree gives 267 passed and the review B tree (with the rev-2 T6 
 | Mutation batteries of different tasks can collide in one scratch tree | Conventions: batteries never share a tree at the same time |
 | The gated lead and the binding V-L condition were unknown at planning time | T8 step 2 records review B's dry run (B = 2, gated lead 3) |
 
-## Mapping decisions made in this plan (need approval with it)
+## Approval fold-in (rev 2 → rev 3)
+
+The user approved the plan on 2026-11-27 with these decisions. Numbers (1)–(9) are the points raised at
+approval. Nothing below is open any more; a change needs the user.
+
+| Decision | What changed, and where |
+|---|---|
+| (1) The lead head sits **alongside** the one-step head | Confirmed as planned (mapping row 1, T3) |
+| (2) The arm's validation loss includes the lead term — **on condition** that the lead term and the original terms are logged separately and no cross-arm choice uses the total | T3: `batch_loss(..., return_parts=True)`, four `*_base_loss` / `*_lead_loss` fields per history row, `best_val_base_loss` / `best_val_lead_loss`, two tests changed and one added. T7: `val_base_loss` column that never reads an arm's total; rule 5 states that no loss ranks; one test added. T10 step 3 and T11 step 2 quote the base loss. Mapping row 2 |
+| (3) How stage E flies the lead head stays for gate 2, **but fixed now**: the lead-head arm **replaces** the disagreement-weight run in E1 (the budget does not grow), and the lead head gets **its own calibration and its own hover threshold** before it flies | Mapping row 3; T11 step 7 lists exactly what gate 2 and the stage E plan must produce. `calibrate` fits the one-step head only, so the lead head's fit is a stage E task, not a stage W step |
+| (4) Range rule: keep the form, compute it **per ray** — the smallest predicted clearance over all rays, using the velocity component along each ray — and **freeze it before training, no tuned constant** | T5 rule 3 and `predicted_clearance`; the rev-2 scalar rule and its `c` are gone; the frame convention is written out and was checked against the simulator (direction error 2e-8 over a flown episode); one test rewritten, four frame cases added; known-bads extended. T8 steps 1, 2 and 4 (formula pre-registered, numbers before any training). Mapping row 4 |
+| (5) Cost confirmed; the 6 W2 runs are the first to cut | Order paragraph; T9 |
+| (6) W3: **no relabel**. W3 is judged on the all-transition one-step block **only**; horizon 20 is reported, not judged (21 positives cannot carry a verdict); horizons 1, 5, 10 are reported as having no positive | W3 mapping row; T8 step 3; T11 steps 2 and 6. No code changes: `eval-world` computes no verdict |
+| (7) Required lead 3 stands; axes at the limit plus a diagonal | Confirmed as planned (T6, T8 step 2) |
+| Addition from (7): **the range rule becomes a stage E arm at gate 2**, applied to the model's predicted LiDAR as a clearance cost and to the real observation as a hover trigger; **if no arm beats the rule, the rule arm goes forward and the lead head is dropped** | T8 step 1 writes both sentences into `predictions.md` before any run; T11 step 7; new mapping row |
+| (8) Calibration on all four validation directories confirmed; after calibration, **recall is reported at the remapped threshold** — the drop at 0.5 is expected when the map lowers every probability | T4 rule 4: `calibrated.risk_threshold`, `recall_at_risk_threshold`, `precision_at_risk_threshold`; one test added, one changed; T8 step 3 and T11 step 2 |
+| (9) Latency (61 ms p95 with 3 members) is **re-measured once the lead head is in the planner** | The planner does not read the lead head in stage W (T2), so the re-measurement is a stage E entry condition: T11 step 7 |
+| T4: follow the plan's message wording, update the reference | Review A's `evaluate.py` now says "max_windows must be zero or positive" |
+| T5: the bare NumPy `ValueError` for a step with no valid ray is accepted | T5 rule 3 says so |
+| Mutation batteries accepted as they stand, **provided each task's battery is run when its diff is accepted** | Conventions, last bullet (T1–T7) |
+
+Dry run of the frozen rule on the baseline (`runs/world-matrix/mixed/seed0`, `val-mpc-challenge`, 169
+crash windows; **to be re-measured in T8 step 4, not assumed**): `AUC_early` of the rule at leads 1, 3,
+5, 10 = 0.998, 0.943, 0.812, 0.694 (the rev-2 scalar rule had 0.90 at lead 3); the baseline's one-step
+head = 0.877, 0.783, 0.646, 0.553. At the gated lead 3 the rule's recall is 0.63 against the baseline's
+0.27, its sparse window alarm rate 0.001, and the paired bootstrap of baseline minus rule is −0.16
+(−0.21 to −0.12). Pass 3 (beating the rule) is the binding V-L condition, more so than under rev 2.
+
+## Mapping decisions made in this plan (approved 2026-11-27, as changed by the approval fold-in)
 
 | Spec says | Plan does | Why |
 |---|---|---|
-| W5-L: second head or replacement is "open for the stage W plan" | **Second head.** `GRUWorldModel(lead_steps=k)` adds `self.lead = nn.Linear(128, 1)` next to the unchanged one-step head; one k per model (`train-world --lead-steps K`); arms = 4 configs × k ∈ {5, 10} × 3 seeds = 24 runs beside the 12 one-step runs | The one-step head keeps its label, so W1 calibration, the W3 metrics and the planner's score, survival and hover rule stay per-step. A within-k probability compounded over 10 steps counts one event repeatedly and 0.85 has no meaning for it. A default model has the same `state_dict` keys as today, so old checkpoints load strictly and G3 holds bit for bit. |
-| "the label is the only difference" between an arm and its comparison | The arm's training and validation loss add `0.2 ×` the lead-head BCE, so its best epoch and its early stop are chosen on a different loss than the comparison's | Unavoidable with a second head on a shared trunk; disclosed, not fixed. The arm also draws one more layer from the seed's random stream, so its batch order differs from the comparison's. |
-| V-L score is read "from the output the planner would use" | Lead head for a model that has one, one-step head otherwise; raw sigmoid, no Platt map | How stage E flies the lead head (alarm → hover) is **not in the spec** and E1's 600-episode budget has no row for it; that is decided with the user at gate 2. The maximum over a rollout is rank-equivalent under a Platt map with `a > 0`. |
-| Range rule "open to correction" | `−(r − c · k / 10)` as in the spec, with `r` the minimum valid range at the conditioning step and `c` its decrease over the last step × 10 (0 at the first step of an episode) | The user's reading of 2026-11-27 stands unless changed at approval. |
+| W5-L: second head or replacement is "open for the stage W plan" | **Second head** (approved). `GRUWorldModel(lead_steps=k)` adds `self.lead = nn.Linear(128, 1)` next to the unchanged one-step head; one k per model (`train-world --lead-steps K`); arms = 4 configs × k ∈ {5, 10} × 3 seeds = 24 runs beside the 12 one-step runs | The one-step head keeps its label, so W1 calibration, the W3 metrics and the planner's score, survival and hover rule stay per-step. A within-k probability compounded over 10 steps counts one event repeatedly and 0.85 has no meaning for it. A default model has the same `state_dict` keys as today, so old checkpoints load strictly and G3 holds bit for bit. |
+| "the label is the only difference" between an arm and its comparison | The arm's training and validation loss add `0.2 ×` the lead-head BCE, so its best epoch and its early stop are chosen on a different loss than the comparison's. **Approved on condition:** the lead term and the original terms are logged separately (`*_base_loss`, `*_lead_loss`, T3 rule 5) and the total is used inside one run only; no choice between arms or configs reads it (T7 rule 5) | Unavoidable with a second head on a shared trunk; disclosed, not fixed. The arm also draws one more layer from the seed's random stream, so its batch order differs from the comparison's. |
+| V-L score is read "from the output the planner would use" | Lead head for a model that has one, one-step head otherwise; raw sigmoid, no Platt map | How stage E flies the lead head (alarm → hover) is **not in the spec**; the design is decided with the user at gate 2. **Fixed at approval:** in E1 the lead-head arm **replaces the disagreement-weight run** (the 600-episode budget does not grow), and the lead head gets **its own calibration and its own hover threshold** before it flies (T11 step 7). The maximum over a rollout is rank-equivalent under a Platt map with `a > 0`. |
+| Range rule "open to correction" | **Per ray** (approved; replaces the scalar `−(r − c · k / 10)` of rev 2): score = `−min over valid rays i of (r_i − v_i · k / 10)`, with `r_i` the range of ray `i` at the conditioning step, `v_i` the component of the world velocity along that ray's world direction (positive toward the ray, signed) and `k` the lead in 10 Hz steps: the smallest predicted clearance. T5 rule 3 has the frame convention | The user's decision of 2026-11-27: keep the form, compute it per ray, **freeze it before training, no tuned constant**. It is computed in T8 step 4, before T10. |
+| (nothing: the rule was a yardstick only) | **The range rule is a stage E arm at gate 2**: applied to the model's predicted LiDAR as a clearance cost and to the real observation as a hover trigger. **If no arm beats the rule, the rule arm goes forward and the lead head is dropped.** Both sentences are pre-registered in `predictions.md` (T8 step 1) | Added by the user at approval: on the dry run the rule ranks crashes better than the learned head at the gated lead. |
 | "If the required lead is more than 10" | "More than 10" applies to the required lead `B + 1` | Told to the user 2026-11-27. |
 | Pass 4: sparse alarm rate "no higher than the baseline's plus 1 percentage point, and never above 5%" | Mean over the arm's seeds ≤ baseline + 0.01, **and** every seed ≤ 0.05 | "Never" read as per seed. |
 | Pass 2 and 3 use "paired episode bootstrap" | One resample of the `val-mpc-challenge` episodes per draw, applied to every model and to the rule; statistic = mean over the arm's seeds of `AUC_early` minus the comparison's seed mean (or the rule's AUC); "beats" = the 2.5th percentile of the difference is above zero | Same bootstrap for the comparison and the rule (told to the user 2026-11-27). |
@@ -82,15 +116,18 @@ review A scratch tree gives 267 passed and the review B tree (with the rev-2 T6 
 | Shortlist "best 10-step LiDAR skill" | Best among the candidate configs (not `mixed-200k`, not a lead arm) | TL says `mixed-200k` is never a candidate; a reference trained and selected differently should not set the bar either. |
 | `episodes.csv` "gains fallback counts by reason" | Columns `fallbacks_no_valid`, `fallbacks_risk`, `fallbacks_non_finite` after `fallbacks` | `compare_nav_episodes.py` reads listed columns only, so G2 is unaffected. |
 | (nothing) | `summary.json` gains `mpc_planner` (members, calibration, threshold, weight) | E1 has to show which settings a run flew with. |
-| W3: "per-horizon collision metrics at 1/5/10" | Reported at every horizon `eval-world` already has (1, 5, 10, 20), **but on the real sets every collision flag is on an episode's last step, so a 20-step window can hold a positive only at horizon 20 (review A: 0 positives at h1/h5/h10, 21 at h20 over 2434 validation windows; recall is `None` there)**. W3 is therefore judged on the all-transition one-step block (282 positives in 60322 transitions) and horizon 20; relabelling as "collision within h steps" is the alternative offered at approval | The windows end where the episode ends; the fixture in `tests/test_eval_world.py` plants non-terminal flags only to exercise the code. |
+| W3: "per-horizon collision metrics at 1/5/10" | Reported at every horizon `eval-world` already has (1, 5, 10, 20), **but on the real sets every collision flag is on an episode's last step, so a 20-step window can hold a positive only at horizon 20 (review A: 0 positives at h1/h5/h10, 21 at h20 over 2434 validation windows; recall is `None` there)**. **Approved: no relabelling.** W3 is judged on the all-transition one-step block **only** (282 positives in 60322 transitions). Horizon 20 is reported and explicitly **not judged** (21 positives cannot carry a verdict); horizons 1, 5 and 10 are reported with the note "0 positives" | The windows end where the episode ends; the fixture in `tests/test_eval_world.py` plants non-terminal flags only to exercise the code. |
 | "One helper replaces the three sigmoid sites" | The helper lands in T1, the planner site moves in T2 and the two `evaluate.py` sites in T4 | `evaluate.py` keeps its own all-transition loop because `calibrate` imports from it. |
 | "Fly straight at v90 forward and sideways" | Axes at `min(v90, max_speed_xy)`, plus a diagonal flight at `min(v90, √2 · max_speed_xy)`; B is the largest count | The logged `v90` (1.017 m/s, a 3-D speed that includes diagonal motion) is above the 0.8 m/s axis limit, and an axis command above it is silently clipped. |
 
-**To confirm at approval** (from the hand-off note): (1) second head, not replacement; (2) the arm's validation
-loss includes the lead term; (3) stage E's use of the lead head is undecided and unbudgeted until gate 2;
-(4) the range rule formula; (5) cost: 24 arm runs + 12 one-step runs + 6 W2 runs, about two 25-minute
-waves plus W2; (6) the W3 reading above. If T10's timing estimate exceeds 2 hours of wall time for the batch, Claude stops and
-asks, proposing TL's drop order (the arm on `mixed+collision+mpc` first, then that row).
+| W1: recall after calibration | Reported at the checkpoint's remapped threshold (`calibrated.risk_threshold`, strictly above, as the planner hovers) next to the value at 0.5 (T4 rule 4) | Approved: a lower recall at 0.5 after calibration is expected when the map lowers every probability, and is not read as a loss of skill. |
+
+**Confirmed at approval (2026-11-27):** every row above; cost of 24 arm runs + 12 one-step runs + 6 W2
+runs, about two 25-minute waves plus W2, with W2 the first to cut; required lead 3. Time rule: if T9
+cannot start within the session's time, or T10's timing estimate exceeds 2 hours of wall time for the
+batch, W2 is dropped first (recorded in `results.md` as "W2 not run, `--rollout-steps 5` kept") and,
+if the estimate still exceeds 2 hours, Claude stops and asks, proposing TL's drop order (the arm on
+`mixed+collision+mpc` first, then that row).
 
 ## Conventions (every task)
 
@@ -114,6 +151,10 @@ Differences for this stage:
 - Scripts take `main(argv=None)` and end with `if __name__ == "__main__": sys.exit(main())`.
 - In a scratch copy, run with `PYTHONPATH=<scratch tree>` (the venv's editable install points at the real repo).
 - Mutation batteries for different tasks never share a tree at the same time.
+- When a task's diff is accepted, Claude runs that task's mutation battery (T1–T5, T7; T6 too) against
+  the merged tests before closing the task (approval condition: the reviewers' batteries were accepted
+  as they stand only on this basis). The battery is the task's "Known-bads" list; a survivor gets a
+  test before the task closes, and the count (run / killed) goes to `results.md`.
 
 ## T0 — Reference planner, replay files, baseline (Claude)
 
@@ -1002,7 +1043,7 @@ class GRUWorldModel(nn.Module):
     def __init__(self, mean=None, std=None, lead_steps=None)     # attribute lead_steps
     def forward(self, observations, actions, hidden=None, return_lead=False)
     def step(self, observation, action, hidden=None, return_lead=False)
-def batch_loss(model, batch, positive_weight, rollout_steps=0, lead_weight=None)
+def batch_loss(model, batch, positive_weight, rollout_steps=0, lead_weight=None, return_parts=False)
 def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, device="cpu",
                 rollout_steps=5, train_transitions=None, val_data=None, patience=None, lead_steps=None)
 ```
@@ -1021,7 +1062,10 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
 4. `batch_loss(..., lead_weight=None)` is today's function, call for call. With a tensor `lead_weight`
    the first forward pass uses `return_lead=True` and the loss gains `0.2 ×` the masked mean of
    `binary_cross_entropy_with_logits(lead_logits, batch["lead"], pos_weight=lead_weight)`, normalised as
-   the collision term is.
+   the collision term is. `return_parts=True` returns the 3-tuple `(total, base, lead)` of scalar
+   tensors: `total` is the value returned otherwise, `lead` is the term just described (the `0.2 ×`
+   included; a zero scalar when `lead_weight is None`) and `base = total − lead`, the loss a model
+   without the head would be given. `return_parts=False` returns `total` alone, as today.
 5. `train_world(..., lead_steps=k)`: `ValueError` unless `k >= 1`. Both loaders and the per-source
    validation loaders use `EpisodeWindows(..., lead_steps=k)`; the model is `GRUWorldModel(mean, std, k)`;
    lead positives = sum over training episodes of `lead_labels(...).sum()`; lead weight by the same
@@ -1029,6 +1073,19 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
    positives)))`; every `batch_loss` call (training, validation, per-source validation) gets it. The checkpoint gains `"lead_steps": k`
    (int); the result and `training.json` gain `lead_steps`, `lead_positive_transitions` (int) and
    `lead_positive_weight` (float). With `lead_steps=None` none of these keys exist.
+
+   **The two parts are logged separately** (approval condition). With `lead_steps` given, every
+   `batch_loss` call passes `return_parts=True` by keyword; the optimiser, the non-finite check,
+   `train_loss`, `val_loss`, `val_loss_by_source`, the best epoch and `--patience` all use `total`, as
+   above. Every `history` row gains `train_base_loss`, `train_lead_loss`, `val_base_loss` and
+   `val_lead_loss`: the means over the epoch's batches of `base` and of `lead`, taken exactly as
+   `train_loss` and `val_loss` are taken of `total`. The result and `training.json` gain
+   `best_val_base_loss` and `best_val_lead_loss`: the two values of the row whose checkpoint was saved
+   (the best epoch, not the last one). With `lead_steps=None` no call passes `return_parts`, rows have
+   today's keys and neither `best_val_*_loss` key exists.
+   The total is a within-run quantity only: it picks that run's best epoch and stops it. **Nothing
+   compares the total of one run with the loss of a run from another arm or config**; T7's table shows
+   `best_val_base_loss` for an arm and never ranks on a loss, and T10 step 3 and T11 quote the base loss.
 6. `train_world(..., patience=n)`: `ValueError` unless `n >= 1`. An epoch whose `val_loss` is not
    strictly below the best so far is stale; `n` consecutive stale epochs end training after that epoch.
    The result and `training.json` gain `patience`, `best_epoch` (the saved checkpoint's epoch) and
@@ -1167,6 +1224,15 @@ def test_lead_term_of_the_loss():
     changed["lead"][:, 6:] = 1                                       # padding does not count
     torch.testing.assert_close(with_lead, batch_loss(model, changed, torch.tensor(1.), 5, lead_weight=torch.tensor(4.)))
     torch.testing.assert_close(plain, batch_loss(GRUWorldModel_like(model), sample, torch.tensor(1.), 5))
+    total, base, lead = batch_loss(model, sample, torch.tensor(1.), 5, lead_weight=torch.tensor(4.), return_parts=True)
+    torch.testing.assert_close(total, with_lead, rtol=0, atol=1e-7)
+    torch.testing.assert_close(lead, expected, rtol=0, atol=1e-6)    # the term as it enters the total, 0.2 included
+    torch.testing.assert_close(base, plain, rtol=0, atol=1e-5)
+    assert total.shape == base.shape == lead.shape == ()
+    total, base, lead = batch_loss(model, sample, torch.tensor(1.), 5, return_parts=True)
+    assert lead.item() == 0.0
+    torch.testing.assert_close(total, plain, rtol=0, atol=1e-7)
+    torch.testing.assert_close(base, plain, rtol=0, atol=1e-7)
 
 
 def GRUWorldModel_like(model):
@@ -1194,9 +1260,22 @@ def test_training_with_a_lead_head(tmp_path):
         without = np.mean([batch_loss(model, batch, torch.tensor(20.), 5).item() for batch in loader])
     assert result["history"][0]["val_loss"] == pytest.approx(expected, abs=1e-6)
     assert expected - without > 0.01                                 # the lead term is in the validation loss
+    row = result["history"][0]
+    assert set(row) == {"epoch", "train_loss", "val_loss", "train_base_loss", "train_lead_loss", "val_base_loss",
+                        "val_lead_loss"}
+    assert row["val_base_loss"] == pytest.approx(without, abs=1e-5)  # the two parts are logged separately
+    assert row["val_lead_loss"] == pytest.approx(expected - without, abs=1e-5)
+    assert row["val_base_loss"] + row["val_lead_loss"] == pytest.approx(row["val_loss"], abs=1e-5)
+    assert row["train_lead_loss"] > 0.01 and row["train_base_loss"] > 0.01
+    assert row["train_base_loss"] + row["train_lead_loss"] == pytest.approx(row["train_loss"], abs=1e-5)
+    assert result["best_val_loss"] == row["val_loss"]
+    assert result["best_val_base_loss"] == row["val_base_loss"] and result["best_val_lead_loss"] == row["val_lead_loss"]
+    assert [saved[k] for k in ("best_val_base_loss", "best_val_lead_loss")] == [row["val_base_loss"], row["val_lead_loss"]]
+    assert saved["history"][0] == row
     plain = train_world(data, tmp_path / "plain", **SMALL)
     assert not {"lead_steps", "lead_positive_transitions", "lead_positive_weight", "patience", "best_epoch",
-                "stopped_epoch"} & set(plain)
+                "stopped_epoch", "best_val_base_loss", "best_val_lead_loss"} & set(plain)
+    assert set(plain["history"][0]) == {"epoch", "train_loss", "val_loss"}
     plain_model, plain_checkpoint = load_world_model(tmp_path / "plain/world.pt")
     assert "lead_steps" not in plain_checkpoint and plain_model.lead_steps is None
     for bad in (0, -1):
@@ -1261,15 +1340,15 @@ def test_every_loss_call_has_the_lead_term_and_per_source_validation_too(tmp_pat
 
     def spy(model, batch, *args, **kwargs):
         bound = inspect.signature(real).bind(model, batch, *args, **kwargs).arguments
-        seen.append((model.training, "lead" in batch, bound.get("lead_weight")))
+        seen.append((model.training, "lead" in batch, bound.get("lead_weight"), kwargs.get("return_parts")))
         return real(model, batch, *args, **kwargs)
 
     monkeypatch.setattr(train_module, "batch_loss", spy)
     result = train_world([a, b], tmp_path / "out", lead_steps=3, **SMALL)
     monkeypatch.undo()
     assert result["lead_positive_weight"] == 9.0
-    assert {training for training, _, _ in seen} == {True, False}    # the training loss carries the term too
-    assert all(has and weight is not None and float(weight) == 9.0 for _, has, weight in seen)
+    assert {training for training, _, _, _ in seen} == {True, False}    # the training loss carries the term too
+    assert all(has and weight is not None and float(weight) == 9.0 and parts is True for _, has, weight, parts in seen)
     model, _ = load_world_model(tmp_path / "out/world.pt")
     by_source = result["history"][0]["val_loss_by_source"]
     for directory in (a, b):
@@ -1287,6 +1366,31 @@ def test_lead_positive_weight_is_clamped(tmp_path):
     assert train_world(data, tmp_path / "all", lead_steps=30, **SMALL)["lead_positive_weight"] == 1.0    # 0 / 120
     none = train_world(dataset(tmp_path / "b", collide=False), tmp_path / "none", lead_steps=3, **SMALL)
     assert none["lead_positive_transitions"] == 0 and none["lead_positive_weight"] == 20.0
+
+
+PARTS = [(5.0, 4.0, 1.0), (3.0, 2.75, 0.25), (4.0, 1.0, 3.0)]        # (total, base, lead) per epoch; the base is lowest in epoch 3
+
+
+def test_the_best_epoch_is_chosen_on_the_total_and_its_two_parts_are_recorded(tmp_path, monkeypatch):
+    data = dataset(tmp_path / "a")
+    batches = len(DataLoader(EpisodeWindows(read_episodes(data / "val"), 8, lead_steps=3), batch_size=4))
+    real, calls = train_module.batch_loss, []
+
+    def fake(model, batch, *args, **kwargs):
+        if model.training:
+            return real(model, batch, *args, **kwargs)
+        assert kwargs.get("return_parts") is True
+        calls.append(1)
+        return tuple(torch.tensor(value, dtype=torch.float64) for value in PARTS[(len(calls) - 1) // batches])
+
+    monkeypatch.setattr(train_module, "batch_loss", fake)
+    result = train_world(data, tmp_path / "out", epochs=3, batch_size=4, length=8, lead_steps=3, patience=5)
+    assert [(row["val_loss"], row["val_base_loss"], row["val_lead_loss"]) for row in result["history"]] == PARTS
+    assert result["best_epoch"] == 2 and result["best_val_loss"] == 3.0      # within the run, the total decides
+    assert result["best_val_base_loss"] == 2.75 and result["best_val_lead_loss"] == 0.25
+    saved = json.loads((tmp_path / "out/training.json").read_text())
+    assert [saved[k] for k in ("best_val_loss", "best_val_base_loss", "best_val_lead_loss")] == [3.0, 2.75, 0.25]
+    assert torch.load(tmp_path / "out/world.pt", weights_only=True)["epoch"] == 2
 ```
 
 ### Acceptance
@@ -1303,7 +1407,9 @@ def test_lead_positive_weight_is_clamped(tmp_path):
    ignoring it; patience counting non-consecutive stale epochs; `<=` as improvement; stopping one epoch
    early or late; `best_epoch` = `stopped_epoch`; patience keys written without `--patience`;
    `lead_positive_weight` from collision positives; training loss without the lead term; lead weight
-   without the clamp.
+   without the clamp; only the total logged (no `*_base_loss` / `*_lead_loss`); `val_base_loss` holding
+   the total; `lead` part without the 0.2; `best_val_base_loss` taken from the last epoch; the best
+   epoch chosen on the base loss; the part keys written for a model without the head.
 
 Commits: `Add failing early stopping and lead head tests`, `Add early stopping and the lead-time head`.
 
@@ -1330,7 +1436,7 @@ def evaluate_world(checkpoint, data_dir, output, split="test", max_windows=256)
 3. `max_windows == 0` uses every candidate window (in the permutation's order); a negative value raises
    the existing `ValueError`, whose message is reworded from "max_windows must be positive" to
    "max_windows must be zero or positive" (it still contains `max_windows`, which the test matches).
-4. `(a, b, _) = checkpoint_calibration(metadata)`. Every key that exists today keeps its uncalibrated
+4. `(a, b, risk_threshold) = checkpoint_calibration(metadata)`. Every key that exists today keeps its uncalibrated
    value, computed through `collision_probability(logits)` (both sigmoid sites). Added:
    - per horizon: `collision_precision_at_0.5`, `calibrated_collision_brier_score`,
      `calibrated_collision_recall_at_0.5`, `calibrated_collision_precision_at_0.5` (recall `None`
@@ -1338,7 +1444,16 @@ def evaluate_world(checkpoint, data_dir, output, split="test", max_windows=256)
    - in `one_step_collision_all_transitions`: `ece`;
    - top-level `calibrated`: `{"present": "collision_a" in metadata, "collision_a": a, "collision_b": b,
      "one_step_collision_all_transitions": {"brier_score", "recall_at_0.5", "precision_at_0.5", "ece",
-     "base_rate_brier_score"}}` from `collision_probability(logits, a, b)`; always written;
+     "base_rate_brier_score", "recall_at_risk_threshold", "precision_at_risk_threshold"},
+     "risk_threshold": risk_threshold as a float, or None}` from `collision_probability(logits, a, b)`;
+     always written. The two `*_at_risk_threshold` values are recall and precision of the calibrated
+     probabilities at the checkpoint's own remapped threshold (`risk_threshold`, the image of 0.85 that
+     `calibrate` stored: the value the planner hovers on), with "predicted positive" = **strictly
+     above** the threshold, as `planner.py` compares; recall is `None` without positives, precision
+     `None` without predicted positives, and both are `None` when the checkpoint has no
+     `risk_threshold`. They are added to this calibrated block only (approval: after calibration the
+     recall is read at the remapped threshold; a lower recall at 0.5 is expected when the map lowers
+     every probability, and is not a finding);
    - top-level `reliability`: `{"uncalibrated": reliability(...), "calibrated": reliability(...)}` over
      all transitions.
 5. `reliability.png` is written next to `forecast.png`: two panels (uncalibrated, calibrated), mean
@@ -1452,11 +1567,12 @@ def test_old_keys_keep_their_values_and_the_calibrated_block_is_always_there(tmp
     assert block["ece"] == pytest.approx(ece(probs, labels), abs=1e-6)
     assert block["brier_score"] == pytest.approx(float(np.mean((probs - labels) ** 2)), abs=1e-6)
     identity = plain["calibrated"]
-    assert set(identity) == {"present", "collision_a", "collision_b", "one_step_collision_all_transitions"}
+    assert set(identity) == {"present", "collision_a", "collision_b", "risk_threshold", "one_step_collision_all_transitions"}
     assert [identity[k] for k in ("present", "collision_a", "collision_b")] == [False, 1.0, 0.0]
     inner = identity["one_step_collision_all_transitions"]
-    assert set(inner) == {"brier_score", "recall_at_0.5", "precision_at_0.5", "ece", "base_rate_brier_score"}
-    assert inner == {key: block[key] for key in inner}
+    shared = {"brier_score", "recall_at_0.5", "precision_at_0.5", "ece", "base_rate_brier_score"}
+    assert set(inner) == shared | {"recall_at_risk_threshold", "precision_at_risk_threshold"}
+    assert {key: inner[key] for key in shared} == {key: block[key] for key in shared}
     up = shifted["calibrated"]
     assert [up[k] for k in ("present", "collision_a", "collision_b")] == [True, 1.0, 20.0]
     inner = up["one_step_collision_all_transitions"]
@@ -1586,6 +1702,33 @@ def test_test_data_may_not_overlap_validation_layouts(tmp_path):
     second = write_data(tmp_path / "v", first_id=1_000_000)
     with pytest.raises(ValueError, match="validation layouts"):
         evaluate_world(save_world(tmp_path / "world.pt"), [first, second], tmp_path / "out")
+
+
+def test_recall_and_precision_at_the_remapped_threshold(tmp_path):
+    data = write_data(tmp_path / "data")
+    plain = forecast(save_world(tmp_path / "plain.pt"), data, tmp_path / "plain", max_windows=0)
+    inner = plain["calibrated"]["one_step_collision_all_transitions"]
+    assert plain["calibrated"]["risk_threshold"] is None             # no threshold in the checkpoint: nothing to report
+    assert inner["recall_at_risk_threshold"] is None and inner["precision_at_risk_threshold"] is None
+    model, _ = load_world_model(tmp_path / "plain.pt")
+    logits, labels = one_step_logits(model, read_episodes(data / "test"))
+    probs = torch.sigmoid(0.5 * logits.double() - 1.0).numpy()
+    ordered = np.sort(probs[labels])
+    threshold = float((ordered[1] + ordered[2]) / 2)                 # about 0.082: two of the four positives are above it
+    assert int((probs > threshold).sum()) == 32 and np.abs(probs - threshold).min() > 1e-5
+    mapped = forecast(save_world(tmp_path / "map.pt", collision_a=0.5, collision_b=-1.0, risk_threshold=threshold),
+                      data, tmp_path / "map", max_windows=0)
+    assert mapped["calibrated"]["risk_threshold"] == threshold
+    inner = mapped["calibrated"]["one_step_collision_all_transitions"]
+    assert inner["recall_at_risk_threshold"] == 0.5 and inner["precision_at_risk_threshold"] == pytest.approx(2 / 32)
+    assert inner["recall_at_0.5"] == 0.0 and inner["precision_at_0.5"] is None    # the map lowers every probability
+    assert "recall_at_risk_threshold" not in mapped["one_step_collision_all_transitions"]
+    flat = forecast(save_world(tmp_path / "flat.pt", collision_a=0.0, collision_b=0.0, risk_threshold=0.5), data,
+                    tmp_path / "flat", max_windows=0)["calibrated"]["one_step_collision_all_transitions"]
+    assert flat["recall_at_risk_threshold"] == 0.0 and flat["precision_at_risk_threshold"] is None   # strictly above
+    low = forecast(save_world(tmp_path / "low.pt", collision_a=0.0, collision_b=0.0, risk_threshold=0.25), data,
+                   tmp_path / "low", max_windows=0)["calibrated"]["one_step_collision_all_transitions"]
+    assert low["recall_at_risk_threshold"] == 1.0 and low["precision_at_risk_threshold"] == pytest.approx(4 / 52)
 ```
 
 ### Acceptance
@@ -1599,7 +1742,9 @@ def test_test_data_may_not_overlap_validation_layouts(tmp_path):
    when the keys are present; `ece` bin `int(p * 10)` without the clamp (index error at `p = 1`); `ece`
    unweighted mean over bins; bins by `round`; `max_windows=0` giving zero windows; windows sampled per
    directory; second directory's overlap or manifest not checked; `calibrated.present` always true;
-   per-horizon precision with `> 0.5`; reliability computed on the sampled windows only.
+   per-horizon precision with `> 0.5`; reliability computed on the sampled windows only; the
+   `*_at_risk_threshold` keys missing; computed at 0.5; computed on the uncalibrated probabilities;
+   `>=` at the risk threshold; written when the checkpoint has no `risk_threshold`.
 
 Commits: `Add failing eval-world calibration tests`, `Add ECE, reliability and calibrated metrics to eval-world`.
 
@@ -1612,6 +1757,7 @@ Files (Qwen): `scripts/lead_time.py` (new). Tests (Claude): `tests/test_lead_tim
 ```python
 def reference_windows(episode, lead, far=20)           # -> {"crash", "early", "no_crash": int arrays} or None
 def model_scores(model, episode, references, lead)     # -> (max, last): float64 arrays, one entry per reference
+def predicted_clearance(observation, validity, lead)   # -> float (metres); the range rule on one observation
 def rule_scores(episode, references, lead)             # -> float64 array
 def build_record(model, episodes, lead)                # model None = the range rule
 def auc(positives, negatives, positive_weights=None, negative_weights=None)     # -> float or None
@@ -1640,11 +1786,30 @@ def main(argv=None)
    probabilities are `sigmoid` of the lead head when `model.lead_steps` is not `None`
    (`return_lead=True`), else of the one-step head; no Platt map. `max` is the largest of the `L`
    values, `last` the one at step `r`. Batching is free; the results must match a step-by-step loop to 1e-5.
-3. **Range rule.** At `s`: `range` = minimum of `observations[s, :32]` over rays with
-   `sensor_validity[s]`; `closing` = (the same minimum at `s − 1`) − `range`, × 10; 0 when `s == 0`.
-   Score = `−(range − closing · L / 10)`. A step with no valid ray is not given a substitute range:
-   the minimum over an empty selection raises NumPy's `ValueError` (review B's reference does this; the
-   real sets hold no such step).
+3. **Range rule** (per ray; approved 2026-11-27 and frozen: no tuned constant, no clamp, changed only by
+   the user; it is computed in T8 step 4, before any training run). `predicted_clearance(observation,
+   validity, lead)` reads one 44-D observation, in float64:
+   - `ranges = observation[:32]` (metres). Channel `i = 8 · e + a` is the body-frame ray of elevation
+     `(−45°, −15°, 15°, 45°)[e]` and azimuth `a · 45°`: row `i` of `dreamnav.env.lidar_directions()`.
+   - `velocity = observation[32:35]` is the **world-frame** velocity (m/s); `observation[35:38]` is Euler
+     roll, pitch, yaw. The rays turn with the whole body, so the world directions are, exactly as
+     `dreamnav/data.py` lines 20–21 build them (the rotation is `Rz(yaw) · Ry(pitch) · Rx(roll)`):
+
+     ```python
+     rotation = np.asarray(p.getMatrixFromQuaternion(p.getQuaternionFromEuler(observation[35:38].tolist()))).reshape(3, 3)
+     rays = lidar_directions() @ rotation.T                 # [32, 3] world-frame unit vectors
+     closing = rays @ velocity                              # m/s along each ray; positive = flying toward where the ray points
+     clearance = ranges - closing * lead / 10               # 10 Hz steps; signed: a ray being flown away from grows
+     ```
+
+     with `import pybullet as p` and `from dreamnav.env import lidar_directions` at the top of the script.
+   - It returns `float(clearance[validity].min())`: the smallest predicted clearance over the valid rays.
+
+   `rule_scores`: the score of window (`r`, `L`) is `−predicted_clearance(observations[s],
+   sensor_validity[s], L)` with `s = r − L + 1`. Nothing is read from step `s − 1`, so `s == 0` is not a
+   special case. A step with no valid ray is not given a substitute: the minimum over an empty selection
+   raises NumPy's `ValueError` (accepted at approval as it is, no designed message; the real sets hold
+   no such step). Stage E reuses `predicted_clearance` on predicted and on real observations (gate 2).
 4. `build_record(model, episodes, lead)` returns `{"crash": (episode_index, max_score), "early": (..),
    "no_crash": (..), "crash_last": array, "label_violations": int, "episodes": len(episodes)}`; each
    pair is two aligned arrays over all episodes in order (`int64`, `float64`); `crash_last` is aligned
@@ -1835,19 +2000,50 @@ def test_model_scores_match_a_step_by_step_loop(lead_steps):
         assert not np.allclose(other, mine, atol=1e-4)
 
 
-def test_rule_scores_literal():
+C15 = float(np.cos(np.deg2rad(15)))                                 # rays 8..23 are 15 degrees off the horizontal
+S45 = float(np.sin(np.deg2rad(45)))
+
+
+def rule_episode():
     episode = make_episode(10)
     episode["observations"][:, :32] = 4.0
-    episode["observations"][3, 5] = 2.0
-    episode["observations"][4, 7] = 1.5                              # closing 0.5 m per step = 5 m/s
-    episode["observations"][6, 0] = 0.2
+    episode["observations"][:, 32:38] = 0.0                          # at rest, level, yaw 0
+    return episode
+
+
+def test_rule_scores_literal():
+    episode = rule_episode()
+    obs = episode["observations"]
+    obs[4, 32:35] = [1.0, 0.0, 0.0]                                  # 1 m/s along world +x
+    obs[4, 16] = 1.2                                                 # ray 16 (elevation 15, azimuth 0) points ahead: closing cos 15
+    obs[4, 20] = 1.0                                                 # ray 20 (azimuth 180) points behind: the shortest range, opening
+    obs[0, 32:35] = [0.0, 0.0, -1.0]                                 # s = 0: descending; rays 0..7 point 45 degrees down
+    obs[3, :32] = 0.3                                                # the step before s = 4 is not read
+    obs[6, 0] = 0.2
     episode["sensor_validity"][6, 0] = False                         # an invalid ray is ignored
-    scores = lead_time.rule_scores(episode, np.array([8, 4, 9]), 5)
+    scores = lead_time.rule_scores(episode, np.array([8, 4, 9]), 5)  # s = 4, 0, 5
     assert scores.dtype == np.float64
-    assert scores.tolist() == pytest.approx([-(1.5 - 5 * 0.5), -4.0, -(4.0 - (-25.0) * 0.5)])
-    # r = 8: s = 4, range 1.5, closing (2.0 - 1.5) * 10;  r = 4: s = 0, closing 0;  r = 9: s = 5, range 4, closing (1.5 - 4) * 10
+    # s = 4: ray 16 gives 1.2 - 0.5 cos 15 = 0.717, ray 20 gives 1.0 + 0.5 cos 15; the rev-2 scalar rule gave -1.0 or lower
+    assert scores.tolist() == pytest.approx([-(1.2 - C15 * 0.5), -(4.0 - S45 * 0.5), -4.0])
+    assert lead_time.rule_scores(episode, np.array([4]), 1).tolist() == pytest.approx([-(1.0 + C15 * 0.1)])   # 0.1 s: ray 20 is the minimum
     assert lead_time.rule_scores(episode, np.array([6]), 1).tolist() == pytest.approx([-4.0])   # s = 6: the 0.2 ray is invalid
-    assert lead_time.rule_scores(episode, np.array([4]), 1).tolist() == pytest.approx([-(1.5 - 5 * 0.1)])
+    clearance = lead_time.predicted_clearance(obs[4], episode["sensor_validity"][4], 5)
+    assert type(clearance) is float and clearance == pytest.approx(1.2 - C15 * 0.5)
+    obs[4, 32:35] = [-1.0, 0.0, 0.0]                                 # the other way: ray 20 closes
+    assert lead_time.rule_scores(episode, np.array([8]), 5).tolist() == pytest.approx([-(1.0 - C15 * 0.5)])
+
+
+@pytest.mark.parametrize("euler, velocity, ray, closing", [
+    ((0.0, 0.0, np.pi / 2), (0.0, 1.0, 0.0), 16, C15),              # yaw 90: ray 16 points along world +y, 15 degrees up
+    ((0.0, np.pi / 12, 0.0), (1.0, 0.0, 0.0), 16, 1.0),             # pitch +15: ray 16 is exactly world +x
+    ((-np.pi / 12, 0.0, 0.0), (0.0, 1.0, 0.0), 18, 1.0),            # roll -15: ray 18 (azimuth 90) is exactly world +y
+    ((0.0, np.pi / 12, np.pi / 2), (0.0, 1.0, 0.0), 16, 1.0)])      # pitch, then yaw: ray 16 is exactly world +y
+def test_rule_rays_turn_with_the_body_and_the_velocity_is_in_the_world_frame(euler, velocity, ray, closing):
+    episode = rule_episode()
+    episode["observations"][4, 32:35] = velocity
+    episode["observations"][4, 35:38] = euler
+    episode["observations"][4, ray] = 1.2
+    assert lead_time.rule_scores(episode, np.array([8]), 5).tolist() == pytest.approx([-(1.2 - closing * 0.5)], abs=1e-6)
 
 
 def test_auc_threshold_metrics_and_sparse_alarms_literal():
@@ -2149,7 +2345,10 @@ def test_main_refuses_a_set_recorded_with_another_env_config(tmp_path):
    switch; hidden carried from before the switch; `max` over `L + 1` or `L − 1` steps; one-step head read
    on a lead model; early controls `T − r >= 20`; early controls taken from non-crash episodes; crash
    window accepted with a switch inside; rule's closing speed with the wrong sign; rule minimum over
-   invalid rays; threshold from `np.percentile` (interpolated); threshold from early controls only;
+   invalid rays; the rev-2 scalar rule (shortest range minus the change of the shortest range); closing
+   speed clamped at 0; rays not rotated (body-frame rays against the world velocity); yaw-only rotation;
+   rotation transposed; rotation order reversed; rule read at `r` instead of `s`; the closing term not
+   scaled by `lead / 10`; threshold from `np.percentile` (interpolated); threshold from early controls only;
    alarms with `>=`; AUC ties as 0 or 1; bootstrap resampling windows, not episodes; bootstrap drawing a
    separate resample per model; `pass_2` on `excludes_zero` (a significantly worse arm passes);
    `pass_4` on the mean only; sparse rate with the sparse set's own threshold; a `None` AUC counted as
@@ -2431,13 +2630,19 @@ def main(argv=None)
 3. `read_matrix` returns, sorted by (name, seed), `{"name", "config", "lead", "seed",
    "skill": {set: value for set in SETS}, "brier":
    forecast_val_mpc["calibrated"]["one_step_collision_all_transitions"]["brier_score"], "positive_weight",
-   "best_epoch" (training.json, `None` if absent), "train_transitions"}`. A run directory missing one of
+   "best_epoch" (training.json, `None` if absent), "train_transitions", "val_base_loss"}`.
+   `val_base_loss` is `training["best_val_base_loss"]` when that key exists (a lead arm: the loss
+   without the lead term) and `training["best_val_loss"]` otherwise; an arm's total is never read, so
+   the column means the same thing in every row. A run directory missing one of
    the four files raises `FileNotFoundError` naming it. Directories not named `seed<digits>` are ignored.
    Files directly under `ROOT` and files inside a name directory (`braking.json`, `lead-baseline.json`,
    `ensemble.json`, `lead-time.json`) are ignored; seeds are sorted as integers.
 4. `aggregate`: one row per name, in first-seen order: `{"name", "config", "lead", "seeds": [..],
-   "skill": {set: {"mean", "min", "max"}}, "brier": {"mean", "min", "max"}, "positive_weights": [..]}`.
-5. `shortlist(table)`: candidates = rows with `lead is None` and `name != "mixed-200k"`. `best[set]` =
+   "skill": {set: {"mean", "min", "max"}}, "brier": {"mean", "min", "max"}, "positive_weights": [..],
+   "val_base_loss": {"mean", "min", "max"}}`.
+5. `shortlist(table)` reads skill, Brier and the positive weights only; **no loss enters any ranking or
+   exclusion** (approval: no cross-arm choice uses a validation loss that includes the lead term, and
+   the shortlist uses none at all). Candidates = rows with `lead is None` and `name != "mixed-200k"`. `best[set]` =
    highest candidate mean skill. A candidate is excluded when `best[set] − mean skill > 0.03` on either
    set. The rest are ranked by mean Brier ascending (ties by name). Returns `{"best_skill": {set:
    value}, "excluded": [{"name", "set", "skill", "below_best"}, ...]` (table order, one entry per failing
@@ -2445,7 +2650,9 @@ def main(argv=None)
    over every run of every row), `"positive_weights": sorted distinct values}`.
 6. `main`: `--root` (default `runs/world-v2-matrix`), `--output FILE.json` (required), `--markdown
    FILE.md`. Writes `{"table": aggregate rows, "shortlist": shortlist}`; the markdown table has one line
-   per name with seed mean and range of both skills and of Brier, and marks the shortlisted names.
+   per name with seed mean and range of both skills, of Brier and of `val_base_loss` (column header
+   `val loss without lead term` in the first line; its numbers are printed with three decimals, e.g.
+   `0.500`), and marks the shortlisted names.
 
 ### Tests (literal; Claude commits these red)
 
@@ -2470,7 +2677,8 @@ table_script = load("world_v2_table")
 SETS = ("val-sparse-v2", "val-challenge-v2")
 
 
-def write_run(root, name, seed, sparse, challenge, brier, weight=20.0, best_epoch=7):
+def write_run(root, name, seed, sparse, challenge, brier, weight=20.0, best_epoch=7, losses=(0.5,)):
+    """losses is (best_val_loss,) for a plain run and (total, base, lead) for a lead arm."""
     run = root / name / f"seed{seed}"
     for label, value in (("val-sparse-v2", sparse), ("val-challenge-v2", challenge)):
         (run / f"forecast-{label}").mkdir(parents=True)
@@ -2482,14 +2690,18 @@ def write_run(root, name, seed, sparse, challenge, brier, weight=20.0, best_epoc
         {"one_step_collision_all_transitions": {"brier_score": 0.9},
          "calibrated": {"one_step_collision_all_transitions": {"brier_score": brier}}}))
     training = {"positive_weight": weight, "train_transitions": 400_000} | ({"best_epoch": best_epoch} if best_epoch else {})
+    training["best_val_loss"] = losses[0]
+    if len(losses) == 3:
+        training |= {"best_val_base_loss": losses[1], "best_val_lead_loss": losses[2], "lead_steps": 5}
     (run / "training.json").write_text(json.dumps(training))
 
 
-def row(name, sparse, challenge, brier, lead=None, weights=(20.0,)):
+def row(name, sparse, challenge, brier, lead=None, weights=(20.0,), loss=0.5):
     return {"name": name, "config": name.split("-lead")[0], "lead": lead, "seeds": [0],
             "skill": {"val-sparse-v2": {"mean": sparse, "min": sparse, "max": sparse},
                       "val-challenge-v2": {"mean": challenge, "min": challenge, "max": challenge}},
-            "brier": {"mean": brier, "min": brier, "max": brier}, "positive_weights": list(weights)}
+            "brier": {"mean": brier, "min": brier, "max": brier}, "positive_weights": list(weights),
+            "val_base_loss": {"mean": loss, "min": loss, "max": loss}}
 
 
 def test_skill_literal():
@@ -2515,7 +2727,7 @@ def test_read_matrix_and_aggregate(tmp_path):
     assert [(r["name"], r["seed"]) for r in rows] == [("mixed-200k", 0), ("mixed-400k", 0), ("mixed-400k", 1),
                                                       ("mixed-400k", 2), ("mixed-400k-lead10", 0)]
     assert set(rows[0]) == {"name", "config", "lead", "seed", "skill", "brier", "positive_weight", "best_epoch",
-                            "train_transitions"}
+                            "train_transitions", "val_base_loss"}
     assert rows[1]["skill"] == {"val-sparse-v2": pytest.approx(0.40), "val-challenge-v2": pytest.approx(0.30)}
     assert rows[1]["brier"] == 0.020 and rows[1]["best_epoch"] == 7 and rows[0]["best_epoch"] is None
     assert [(r["config"], r["lead"]) for r in rows[3:]] == [("mixed-400k", None), ("mixed-400k", 10)]
@@ -2599,7 +2811,8 @@ def spread_row(name, sparse, challenge, brier):
     keys = ("mean", "min", "max")
     return {"name": name, "config": name, "lead": None, "seeds": [0, 1, 2],
             "skill": {"val-sparse-v2": dict(zip(keys, sparse)), "val-challenge-v2": dict(zip(keys, challenge))},
-            "brier": dict(zip(keys, brier)), "positive_weights": [20.0] * 3}
+            "brier": dict(zip(keys, brier)), "positive_weights": [20.0] * 3,
+            "val_base_loss": {"mean": 0.5, "min": 0.5, "max": 0.5}}
 
 
 def test_the_seed_mean_decides_not_the_best_or_worst_seed():
@@ -2618,6 +2831,25 @@ def test_markdown_marks_exactly_the_shortlisted_lines():
     assert len(marked) == len(plain)
     changed = [m for m, p in zip(marked, plain) if m != p]
     assert len(changed) == 2 and "| b " in changed[0] and "| c " in changed[1]
+
+
+def test_an_arm_reports_the_loss_without_the_lead_term_and_no_loss_ranks(tmp_path):
+    write_run(tmp_path, "mixed-400k", 0, 0.40, 0.30, 0.020, losses=(0.50,))
+    write_run(tmp_path, "mixed-400k", 1, 0.40, 0.30, 0.020, losses=(0.56,))
+    write_run(tmp_path, "mixed-400k-lead5", 0, 0.40, 0.30, 0.020, losses=(0.90, 0.48, 0.42))   # total, base, lead
+    write_run(tmp_path, "mixed-400k-lead5", 1, 0.40, 0.30, 0.020, losses=(0.70, 0.52, 0.18))
+    rows = table_script.read_matrix(tmp_path)
+    assert [r["val_base_loss"] for r in rows] == [0.50, 0.56, 0.48, 0.52]      # never an arm's total (0.90, 0.70)
+    table = table_script.aggregate(rows)
+    assert table[0]["val_base_loss"] == {"mean": pytest.approx(0.53), "min": 0.50, "max": 0.56}
+    assert table[1]["val_base_loss"] == {"mean": pytest.approx(0.50), "min": 0.48, "max": 0.52}
+    text = table_script.markdown(table, table_script.shortlist(table))
+    assert "val loss without lead term" in text.splitlines()[0]
+    assert "0.500" in [line for line in text.splitlines() if "mixed-400k-lead5" in line][0]
+    assert "0.800" not in text and "0.900" not in text and "0.700" not in text
+    low, high = row("a", 0.4, 0.4, 0.02, loss=0.1), row("b", 0.4, 0.4, 0.01, loss=0.9)
+    assert table_script.shortlist([low, high])["ranked"] == ["b", "a"]         # Brier ranks; the loss does not
+    assert table_script.shortlist([row("a", 0.4, 0.4, 0.01, loss=0.9), row("b", 0.4, 0.4, 0.01, loss=0.1)])["ranked"] == ["a", "b"]
 ```
 
 ### Acceptance
@@ -2628,7 +2860,9 @@ def test_markdown_marks_exactly_the_shortlisted_lines():
    only; ranking descending; lead arms ranked; shortlist of three; arm parsed as its own config name;
    `positive_weight_same` over candidates only; seeds sorted as strings; median instead of mean;
    exclusion on the worst seed; ranking on the best seed's Brier; markdown not marking the shortlist; a
-   file under the root crashing `read_matrix`.
+   file under the root crashing `read_matrix`; `val_base_loss` read from `best_val_loss` for an arm (the
+   total); `val_base_loss` as base + lead; ranking or tie-breaking on `val_base_loss`; the loss column
+   missing from the markdown.
 
 Commits: `Add failing world v2 table tests`, `Add the world v2 table and shortlist script`.
 
@@ -2641,29 +2875,58 @@ Commits: `Add failing world v2 table tests`, `Add the world v2 table and shortli
 1. **`predictions.md` part 1**, committed before any `calibrate` run: P1–P5 verbatim from spec §6 with the
    mapping above (P1 per scenario on the pooled two directories); the shortlist rule as `shortlist()`
    implements it; every V-L threshold from spec §4.2 (0.75, 0.40, the two bootstraps, +1 point and 5%,
-   the 0.03 `AUC_1` guard), the range rule formula as approved, and the three readings in the mapping
-   table. Commit: `Pre-register stage W predictions`.
+   the 0.03 `AUC_1` guard), and the readings in the mapping table. It also holds, word for word:
+   - "Range rule (frozen before any training, no tuned constant): score = −min over valid rays i of
+     (r_i − v_i · k / 10), where r_i is the range of ray i at the conditioning step, v_i the component
+     of the world velocity along ray i's world direction (positive toward the ray, not clamped) and k
+     the lead in 10 Hz steps. It is `predicted_clearance` in `scripts/lead_time.py` and is not changed
+     after this commit."
+   - "The range rule is a stage E arm at gate 2: applied to the model's predicted LiDAR as a clearance
+     cost and to the real observation as a hover trigger."
+   - "If no arm beats the rule, the rule arm goes forward and the lead head is dropped." ("Beats the
+     rule" is V-L pass 3 at the gated lead, as `lead_time.py` computes it.)
+   - "In E1 the lead-head arm replaces the disagreement-weight run; the budget does not grow. The lead
+     head gets its own calibration and its own hover threshold before it flies."
+   - "W3 is judged on the all-transition one-step block only. Horizon 20 is reported and not judged (21
+     positives); horizons 1, 5 and 10 hold no positive. After calibration, recall is read at the
+     remapped threshold (`recall_at_risk_threshold`); a lower recall at 0.5 is expected."
+   - "The total validation loss of a lead arm (with the lead term) is never compared across arms or
+     configs; the loss without the lead term is reported, and it ranks nothing."
+   Commit: `Pre-register stage W predictions`.
 2. **Braking**: `braking.py --data data/mpc-train-challenge/train data/val-mpc-challenge/val --output
    $M/braking.json`. `v90`, the three directions' commanded and steady speeds, counts and stopping
    distances (forward, sideways, diagonal), `B`, the required lead and `L*` go to
    `results.md`. `gated_lead` of `None` stops W5-L and goes to the user. Review B's dry run measured
    B = 2 and a gated lead of 3 on the axes; at lead 3 the baseline's max-score AUC against early
-   controls is already 0.78 (recall 0.27) and the range rule's is 0.90, so pass 3 (beating the rule) is
-   the binding condition — to be confirmed by the real run, not assumed.
+   controls is already 0.78 (recall 0.27) and the per-ray range rule's is 0.94 (recall 0.63; rev 3 dry
+   run; the rev-2 scalar rule had 0.90), so pass 3 (beating the rule) is the binding condition — a dry
+   run, to be re-measured in step 4, not assumed.
 3. **Baseline calibration** (smoke 5): `calibrate --world runs/world-matrix/mixed/seed<s>/world.pt --data
    $VAL4 --output $M/mixed-200k/seed<s>/world.pt` for s = 0, 1, 2, with `training.json` copied beside it.
    `eval-world` before and after on the two pooled scenario pairs (`--split val --max-windows 0`), on
    each v2 set and on both `val-mpc` (the three `forecast-*` directories T7 reads). P1 and P2 are marked
-   in `predictions.md` with the numbers.
+   in `predictions.md` with the numbers. W3 reading (every later `eval-world` table follows it): the
+   verdict is read on `one_step_collision_all_transitions` only; after calibration the recall and
+   precision quoted are `recall_at_risk_threshold` / `precision_at_risk_threshold` with
+   `calibrated.risk_threshold` beside them, and `recall_at_0.5` is shown next to them with the note
+   "expected to fall: the map lowers every probability"; horizon 20 is tabulated under "reported, not
+   judged (21 positives)" and horizons 1, 5, 10 under "0 positives".
 4. **V-L baseline**: T5 acceptance 2, then `lead_time.py --worlds $W --challenge data/val-mpc-challenge
    --sparse data/val-mpc-sparse --transfer data/val-challenge-v2 --leads 1 3 5 10 --gated-lead <L*>
-   --output $M/lead-baseline.json`.
+   --output $M/lead-baseline.json`. This is where the rule's numbers are fixed: it runs before T9 and
+   T10, and `predicted_clearance` / `rule_scores` are not edited afterwards (a later change to either
+   needs the user). Expected from the rev 3 dry run on seed 0, to be replaced by this run's numbers:
+   rule `AUC_early` 0.998 / 0.943 / 0.812 / 0.694 at leads 1 / 3 / 5 / 10 against the baseline head's
+   0.877 / 0.783 / 0.646 / 0.553.
 5. **`predictions.md` part 2**, committed before any training: the baseline's numbers under the protocol
    (per lead: both AUCs with counts, recall, threshold, false-alarm rates; sparse window and episode
    alarm rates; the transfer AUCs; the rule's numbers), `B`, the required lead and `L*`. Commit:
    `Record the lead-time baseline and the required lead`.
 
 ## T9 — W2: rollout 5 vs 10 (Claude; optional in the spec, kept)
+
+**First to cut** (approved): if time runs short, these six runs are dropped before anything in T10;
+W5 then uses `--rollout-steps 5` and `results.md` says "W2 not run".
 
 The phase 02 mixed command (data directories and caps read from
 `runs/world-matrix/mixed/seed0/training.json`, not from memory) with `--val-data $VAL4 --patience 8
@@ -2694,7 +2957,9 @@ does not rank them.
    the sizes recorded).
 3. After the batch: every `training.json` exists, no log holds `Nonfinite`, `positive_weight` and
    `lead_positive_weight` per run are tabulated (spec: configs are comparable on validation loss only if
-   the weight is the same), `best_epoch == 100` anywhere is reported as "cap reached".
+   the weight is the same), `best_epoch == 100` anywhere is reported as "cap reached". For a lead arm
+   the loss tabulated is `best_val_base_loss` with `best_val_lead_loss` in its own column;
+   `best_val_loss` of a lead arm (the total) is never put beside another run's loss.
 
 Commits: `Add W5 training runs` (checkpoints and `training.json`; logs ignored).
 
@@ -2702,10 +2967,15 @@ Commits: `Add W5 training runs` (checkpoints and `training.json`; logs ignored).
 
 1. `calibrate` every W5 and W5-L checkpoint on `$VAL4` in place of its uncalibrated file name
    (`world.pt` → `world-cal.pt`; the table and every later step read `world-cal.pt`). A refusal
-   (`a <= 0`) is a result: reported, and that config is not a candidate.
+   (`a <= 0`) is a result: reported, and that config is not a candidate. For a lead arm this fits the
+   **one-step head only**; the lead head stays uncalibrated in stage W (V-L uses ranks and a
+   percentile threshold, so it needs no fit) and gets its own fit in stage E (step 7).
 2. `eval-world --split val --max-windows 0` per run into `forecast-val-sparse-v2`,
    `forecast-val-challenge-v2`, `forecast-val-mpc`; `world_v2_table.py` → table and shortlist. P3–P5
-   marked in `predictions.md`.
+   marked in `predictions.md`. W3 is read as in T8 step 3: all-transition one-step block only, recall
+   and precision at `calibrated.risk_threshold` beside the values at 0.5 (a lower recall at 0.5 after
+   calibration is expected and is not a finding), horizon 20 reported and not judged. The table's
+   `val loss without lead term` column is quoted as it is and decides nothing.
 3. `calibrate --ensemble` (the three seeds) on the two `val-mpc` directories for each shortlisted config
    → `$M/<name>/ensemble.json`.
 4. V-L per arm (8 arms): `lead_time.py --worlds <arm seeds> --compare <same config, one-step, seeds>
@@ -2718,9 +2988,26 @@ Commits: `Add W5 training runs` (checkpoints and `training.json`; logs ignored).
 6. **Test sets, read once**, after the shortlist is committed: every config on `test-sparse-v2`,
    `test-challenge-v2`, `test-mpc-*` (and `test-collision-*` separately, as a stress test) with
    `eval-world --split test`; `lead_time.py --split test` on `test-mpc-*` for the arms and the baseline.
-7. **Review gate 2** in `results.md`: the shortlist; whether any arm passed V-L; the open decision of how
-   stage E flies a lead head and what it costs in E1's budget; the closed-loop predictions to
-   pre-register. **STOP for the user.** Stage E's plan is written after their answer.
+   The W3 reading of step 2 applies unchanged (horizon 20 reported, not judged).
+7. **Review gate 2** in `results.md`: the shortlist; whether any arm passed V-L; the closed-loop
+   predictions to pre-register; and the stage E arms, which are fixed as follows (approval):
+   - **Rule arm**: the range rule (`predicted_clearance`, unchanged) is an E1 arm, applied to the
+     model's predicted LiDAR as a clearance cost and to the real observation as a hover trigger.
+   - **Lead-head arm**, only if an arm passed V-L pass 3 (beat the rule): it takes the place of the
+     disagreement-weight run in E1; E1's 600 episodes do not grow. **If no arm beat the rule, the rule
+     arm goes forward and the lead head is dropped** (no lead-head arm; the freed run is not refilled
+     without the user).
+   - Open for the user at this gate: how the lead-head arm flies (alarm → hover on the maximum over
+     the rollout, or another form), the clearance cost's weight, and the rule's hover trigger level.
+   What the stage E plan must then contain before a lead head flies, as TDD'd tasks (`calibrate`
+   reads only the one-step head, so none of this exists after stage W): (a) a Platt fit of the lead
+   head: lead logits against `lead_labels(collisions, k)` on `$VAL4`, stored under its own keys
+   (`lead_a`, `lead_b`), refused when `lead_a <= 0`; (b) its own hover threshold
+   (`lead_risk_threshold`), chosen on the two `val-mpc` directories by a rule written into
+   `predictions.md` before it is computed, never the one-step `risk_threshold`; (c) planner latency
+   re-measured with the lead head read in the planner (3 members, same protocol as T2 acceptance 3;
+   61 ms p95 was without it), p95 limit 100 ms, before any E1 flight.
+   **STOP for the user.** Stage E's plan is written after their answer.
 
 Commits: `Add calibrated checkpoints and the W5 table`, `Record the shortlist`, `Record test-set results and gate 2`.
 
