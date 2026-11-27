@@ -532,7 +532,7 @@ Caveat: this shows the model gives no usable warning, not that a better model wi
   added (`a4ab361`); the 7 rerun against them: 7 killed. `test_lead_training.py` 20 passed.
 - Not covered by a mutant: a lead term computed on detached features (the head would still move).
 
-### T4 — `eval-world` calibration metrics (`c7d3369`, tests `5dd632c`)
+### T4 — `eval-world` calibration metrics (`c7d3369`, tests `5dd632c` and `a13b6be`)
 
 - Delegated to Qwen (run `20261127T175902-c3f5`), diff accepted unchanged after review.
 - Acceptance 1: `test_eval_world.py` 11 passed, `test_learning.py` 8 and `test_world_matrix.py` 21 passed
@@ -540,3 +540,25 @@ Caveat: this shows the model gives no usable warning, not that a better model wi
 - Acceptance 2 (G3 forecast): `eval-world` on `data/flights-local` with the baseline checkpoint,
   `compare_forecast.py` against `forecast-local` reports identical. The baseline has no calibration keys
   (`calibrated.present` false, identity map, no `risk_threshold`); its uncalibrated ECE is 0.0057.
+- Mutation battery: 190 run (the 16 known-bads of the plan among them, all killed), 156 killed, 34 survived.
+  Six tests were added (`a13b6be`); the 34 rerun against them: 25 killed, 9 left, none a defect: `np.asarray`
+  dropped in `ece` / `reliability` (4; only plain lists differ, the plan passes arrays), `--max-windows 0` in
+  natural instead of permuted order (same windows, same `forecast.json`), a tuple of directories refused (the
+  plan says a path or a list), empty bins kept in the plot (drawn as gaps), `nargs="*"` (differs only for a
+  bare `--data`), the default as a bare string (wrapped into the same list). No defect found in the diff.
+  `test_eval_world.py` 17 passed.
+
+### T5 — `scripts/lead_time.py` (`74f1fd4`, tests `8356eb2`)
+
+- Delegated to Qwen (run `20261127T182841-0a87`). The agent hit its time cap on a last re-check with the file
+  complete; the tree was reviewed as it stood. One edit by Claude at review: `--compare` took `nargs="*"`,
+  the plan says `CKPT [CKPT ...]`, so `nargs="+"`. Otherwise accepted unchanged.
+- Acceptance 1: `test_lead_time.py` 19 passed, full suite 323 passed.
+- Acceptance 2 (baseline reproduction, `runs/world-matrix/mixed/seed0/world.pt`, `--leads 1 3 5 10
+  --gated-lead 5`, 112 s): `val-mpc-challenge` has 180 episodes, 169 crash, 11 no-crash, 0 label violations;
+  `crash_last` `n` / `p50` / `p90` equal `replay/crash_risk.json` `tables.val[L].at_anchor.crash` exactly
+  (difference 0.0) at L = 1, 3, 5, 10 (n = 169, 169, 169, 167).
+- Read off the same check file (`/tmp/p04w-lead-check.json`; the recorded baseline is T8 step 4's run): the
+  one-step head's `auc_early` falls from 0.877 at lead 1 to 0.783, 0.646 and 0.553 at leads 3, 5 and 10; the
+  range rule gives 0.998, 0.943, 0.812 and 0.694. At the gated lead 5 the head is 0.166 below the rule
+  (bootstrap 95 % interval −0.224 to −0.109).

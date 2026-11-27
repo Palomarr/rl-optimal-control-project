@@ -10,8 +10,8 @@ phase state; update it as tasks close (never re-derive from `git log`).
 | T1 | Platt calibration: helpers, `dreamnav calibrate`, ensemble threshold (W1, W4 threshold) | Qwen, Claude-written tests | done 2026-11-27 |
 | T2 | Ensemble planner, threshold precedence, fallback reasons (W4) | Qwen, Claude-written tests | done 2026-11-27 |
 | T3 | `--patience`, lead-time head and `--lead-steps` (early stopping, W5-L) | Qwen, Claude-written tests | done 2026-11-27 |
-| T4 | `eval-world`: ECE, reliability, calibrated metrics, several `--data`, `--max-windows 0` (W1, W3) | Qwen, Claude-written tests | open |
-| T5 | `scripts/lead_time.py` (V-L tool) | Qwen, Claude-written tests | open |
+| T4 | `eval-world`: ECE, reliability, calibrated metrics, several `--data`, `--max-windows 0` (W1, W3) | Qwen, Claude-written tests | done 2026-11-27 |
+| T5 | `scripts/lead_time.py` (V-L tool) | Qwen, Claude-written tests | accepted 2026-11-27, battery pending |
 | T6 | `scripts/braking.py` (required lead) | Qwen, Claude-written tests | open |
 | T7 | `scripts/world_v2_table.py` (W5 table and shortlist) | Qwen, Claude-written tests | open |
 | T8 | `predictions.md`, braking, baseline calibration and V-L baseline | Claude | open |
