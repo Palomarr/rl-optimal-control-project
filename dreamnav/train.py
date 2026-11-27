@@ -9,7 +9,7 @@ from torch.nn import functional as F
 from torch.utils.data import DataLoader
 
 from .config import config_dict, layout_seed, save_json
-from .data import EpisodeWindows, cap_episodes, read_episodes, training_statistics
+from .data import EpisodeWindows, cap_episodes, lead_labels, read_episodes, training_statistics
 from .model import GRUWorldModel, prediction_difference
 
 
@@ -19,9 +19,12 @@ def seed_everything(seed):
     torch.set_num_threads(1)
 
 
-def batch_loss(model, batch, positive_weight, rollout_steps=0):
+def batch_loss(model, batch, positive_weight, rollout_steps=0, lead_weight=None, return_parts=False):
     obs, actions, target, mask = (batch[k] for k in ["observations", "actions", "next_observations", "mask"])
-    prediction, collision, _ = model(obs, actions)
+    if lead_weight is not None:
+        prediction, collision, _, lead_logits = model(obs, actions, return_lead=True)
+    else:
+        prediction, collision, _ = model(obs, actions)
     error = prediction_difference(prediction, target) / model.std
     valid_rays = batch["sensor_validity"] * mask[..., None]
     lidar = (error[..., :32].square() * valid_rays).sum() / valid_rays.sum().clamp_min(1)
@@ -29,6 +32,11 @@ def batch_loss(model, batch, positive_weight, rollout_steps=0):
     collision_loss = F.binary_cross_entropy_with_logits(collision, batch["collisions"], reduction="none", pos_weight=positive_weight)
     collision_loss = (collision_loss * mask).sum() / mask.sum().clamp_min(1)
     loss = lidar + state + .2 * collision_loss
+    lead_loss = torch.zeros((), device=obs.device)
+    if lead_weight is not None:
+        lead_bce = F.binary_cross_entropy_with_logits(lead_logits, batch["lead"], reduction="none", pos_weight=lead_weight)
+        lead_loss = .2 * (lead_bce * mask).sum() / mask.sum().clamp_min(1)
+        loss = loss + lead_loss
     if rollout_steps:
         # Warm up recurrent state before the open-loop rollout.
         burn = min(5, obs.shape[1] - 1)
@@ -44,6 +52,8 @@ def batch_loss(model, batch, positive_weight, rollout_steps=0):
             valid = channel_mask * mask[:, t, None]
             rollout_loss += (err.square() * valid).sum() / valid.sum().clamp_min(1)
         loss += .2 * rollout_loss / max(count, 1)
+    if return_parts:
+        return loss, loss - lead_loss, lead_loss
     return loss
 
 
@@ -59,9 +69,13 @@ def check_training_input(directory, manifest, episodes):
 
 
 def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, device="cpu",
-                rollout_steps=5, train_transitions=None, val_data=None):
+                rollout_steps=5, train_transitions=None, val_data=None, patience=None, lead_steps=None):
     if epochs < 1 or batch_size < 1 or length < 2 or rollout_steps < 0:
         raise ValueError("Use positive epochs/batch size, sequence length >= 2 and rollout_steps >= 0.")
+    if patience is not None and patience < 1:
+        raise ValueError("patience must be a positive integer when given.")
+    if lead_steps is not None and lead_steps < 1:
+        raise ValueError("lead_steps must be a positive integer when given.")
     seed_everything(seed)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -139,52 +153,88 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
     if train_ids & val_ids:
         raise ValueError("Training and validation layouts overlap.")
     mean, std = training_statistics(training)
-    model = GRUWorldModel(mean, std).to(device)
+    model = GRUWorldModel(mean, std, lead_steps=lead_steps).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=3e-4)
-    train_loader = DataLoader(EpisodeWindows(training, length), batch_size=batch_size, shuffle=True)
-    val_loader = DataLoader(EpisodeWindows(validation, length), batch_size=batch_size)
-    val_source_loaders = ([DataLoader(EpisodeWindows(episodes, length), batch_size=batch_size)
+    train_loader = DataLoader(EpisodeWindows(training, length, lead_steps=lead_steps), batch_size=batch_size, shuffle=True)
+    val_loader = DataLoader(EpisodeWindows(validation, length, lead_steps=lead_steps), batch_size=batch_size)
+    val_source_loaders = ([DataLoader(EpisodeWindows(episodes, length, lead_steps=lead_steps), batch_size=batch_size)
                            for episodes in directory_val] if len(directory_val) > 1 else None)
     positives = sum(ep["collisions"].sum() for ep in training)
     total = sum(len(ep["actions"]) for ep in training)
     pos_weight = torch.tensor(min(20., max(1., (total - positives) / max(1, positives))), device=device)
-    history, best = [], float("inf")
+    lead_positives = lead_weight = None
+    if lead_steps is not None:
+        lead_positives = int(sum(lead_labels(ep["collisions"], lead_steps).sum() for ep in training))
+        lead_weight = torch.tensor(min(20., max(1., (total - lead_positives) / max(1, lead_positives))), device=device)
+    history, best, best_row, stale = [], float("inf"), None, 0
     started = time.perf_counter()
     for epoch in range(epochs):
-        losses = []
+        losses, base_losses, lead_losses = [], [], []
         model.train()
         for batch in train_loader:
             batch = {k: v.to(device) for k, v in batch.items()}
             optimizer.zero_grad()
-            loss = batch_loss(model, batch, pos_weight, rollout_steps)
+            if lead_steps is not None:
+                loss, base, lead = batch_loss(model, batch, pos_weight, rollout_steps,
+                                              lead_weight=lead_weight, return_parts=True)
+            else:
+                loss = batch_loss(model, batch, pos_weight, rollout_steps)
             if not torch.isfinite(loss):
                 raise RuntimeError("Nonfinite world-model loss; inspect data/normalization.")
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
             losses.append(loss.item())
+            if lead_steps is not None:
+                base_losses.append(base.item())
+                lead_losses.append(lead.item())
         model.eval()
         with torch.inference_mode():
-            val_losses = [batch_loss(model, {k: v.to(device) for k, v in batch.items()}, pos_weight, rollout_steps).item()
-                          for batch in val_loader]
-            val_source_losses = ([float(np.mean([batch_loss(model, {k: v.to(device) for k, v in batch.items()},
-                                            pos_weight, rollout_steps).item() for batch in loader]))
-                                  for loader in val_source_loaders] if val_source_loaders else None)
-        row = {"epoch": epoch + 1, "train_loss": float(np.mean(losses)), "val_loss": float(np.mean(val_losses))}
+            if lead_steps is not None:
+                val_parts = [batch_loss(model, {k: v.to(device) for k, v in batch.items()}, pos_weight, rollout_steps,
+                                         lead_weight=lead_weight, return_parts=True) for batch in val_loader]
+                val_losses = [total_loss.item() for total_loss, _, _ in val_parts]
+                val_base_losses = [base_loss.item() for _, base_loss, _ in val_parts]
+                val_lead_losses = [lead_loss.item() for _, _, lead_loss in val_parts]
+                val_source_losses = ([float(np.mean([batch_loss(model, {k: v.to(device) for k, v in batch.items()},
+                                                  pos_weight, rollout_steps,
+                                                  lead_weight=lead_weight, return_parts=True)[0].item()
+                                                  for batch in loader]))
+                                      for loader in val_source_loaders] if val_source_loaders else None)
+            else:
+                val_losses = [batch_loss(model, {k: v.to(device) for k, v in batch.items()}, pos_weight, rollout_steps).item()
+                              for batch in val_loader]
+                val_source_losses = ([float(np.mean([batch_loss(model, {k: v.to(device) for k, v in batch.items()},
+                                              pos_weight, rollout_steps).item() for batch in loader]))
+                                      for loader in val_source_loaders] if val_source_loaders else None)
+        if lead_steps is not None:
+            row = {"epoch": epoch + 1, "train_loss": float(np.mean(losses)), "val_loss": float(np.mean(val_losses)),
+                   "train_base_loss": float(np.mean(base_losses)), "train_lead_loss": float(np.mean(lead_losses)),
+                   "val_base_loss": float(np.mean(val_base_losses)), "val_lead_loss": float(np.mean(val_lead_losses))}
+        else:
+            row = {"epoch": epoch + 1, "train_loss": float(np.mean(losses)), "val_loss": float(np.mean(val_losses))}
         if val_source_losses is not None:
             row["val_loss_by_source"] = {source["directory"]: loss for source, loss in zip(val_records, val_source_losses)}
         history.append(row)
         print(json.dumps(row), flush=True)
         if row["val_loss"] < best:
             best = row["val_loss"]
+            best_row = row
+            stale = 0
             checkpoint = {"model": model.state_dict(), "epoch": epoch + 1, "val_loss": best,
                           "env_config": env_configs[0], "train_transitions": total,
                           "train_layout_ids": sorted({layout for source in sources for layout in source["train_layout_ids"]}),
                           "val_layout_ids": sorted({layout for source in val_records for layout in source["val_layout_ids"]}),
                           "seed": seed, "architecture": "gru", "schema_version": 2, "data_sources": sources}
+            if lead_steps is not None:
+                checkpoint["lead_steps"] = int(lead_steps)
             if val_sources is not None:
                 checkpoint["val_sources"] = val_sources
             torch.save(checkpoint, output / "world.pt")
+        else:
+            stale += 1
+            if patience is not None and stale >= patience:
+                break
     result = {"history": history, "seconds": time.perf_counter() - started, "train_transitions": total,
               "validation_transitions": sum(len(ep["actions"]) for ep in validation),
               "collision_positive_transitions": int(positives), "positive_weight": float(pos_weight),
@@ -192,6 +242,16 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
               "best_val_loss": best,
               "data_sources": [{key: value for key, value in source.items()
                                 if key not in ("train_layout_ids", "val_layout_ids")} for source in sources]}
+    if lead_steps is not None:
+        result["lead_steps"] = int(lead_steps)
+        result["lead_positive_transitions"] = int(lead_positives)
+        result["lead_positive_weight"] = float(lead_weight)
+        result["best_val_base_loss"] = best_row["val_base_loss"]
+        result["best_val_lead_loss"] = best_row["val_lead_loss"]
+    if patience is not None:
+        result["patience"] = int(patience)
+        result["best_epoch"] = int(best_row["epoch"])
+        result["stopped_epoch"] = len(history)
     if val_sources is not None:
         result["val_sources"] = [{key: value for key, value in source.items() if key != "val_layout_ids"}
                                  for source in val_sources]
