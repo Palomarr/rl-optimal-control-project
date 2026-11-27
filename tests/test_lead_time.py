@@ -448,3 +448,206 @@ def test_main_refuses_a_set_recorded_with_another_env_config(tmp_path):
         lead_time.main(["--worlds", save(tmp_path / "w.pt", 1), "--challenge", str(challenge), "--sparse", str(sparse),
                         "--leads", "1", "--gated-lead", "1", "--output", str(tmp_path / "o.json")])
     assert not (tmp_path / "o.json").exists()
+
+
+def test_score_arrays_are_float64_and_index_arrays_int64():
+    torch.set_num_threads(1)
+    model = make_model(1)
+    episodes = [make_episode(40, crash=True, seed=1), make_episode(30, seed=2)]
+    highest, last = lead_time.model_scores(model, episodes[0], np.array([10, 39]), 3)
+    assert highest.dtype == np.float64 and last.dtype == np.float64
+    for record in (lead_time.build_record(model, episodes, 5), lead_time.build_record(None, episodes, 5)):
+        for key in ("crash", "early", "no_crash"):
+            assert record[key][0].dtype == np.int64 and record[key][1].dtype == np.float64
+        assert record["crash_last"].dtype == np.float64
+    assert type(lead_time.auc([3, 2], [1, 2])) is float
+    assert type(lead_time.alarm_threshold([1, 2, 3])) is float
+
+
+def test_predicted_clearance_is_float64_unclipped_and_signed():
+    observation = np.zeros(44)
+    observation[:32] = 6.0                                           # beyond the sensor range: not clipped
+    valid = np.ones(32, dtype=bool)
+    assert lead_time.predicted_clearance(observation, valid, 5) == 6.0
+    observation[3] = 1.0 + 1e-10                                     # float32 would round this to 1.0
+    assert lead_time.predicted_clearance(observation, valid, 5) == 1.0 + 1e-10
+    observation[:32] = 4.0
+    observation[16] = 0.2
+    observation[32:35] = [1.0, 0.0, 0.0]                             # closing cos 15 on ray 16 for 0.5 s: past the obstacle
+    assert 0.2 - C15 * 0.5 < -0.25
+    assert lead_time.predicted_clearance(observation, valid, 5) == pytest.approx(0.2 - C15 * 0.5)   # negative, no clamp
+
+
+def test_alarm_threshold_rounds_the_rank_up():
+    assert lead_time.alarm_threshold(np.arange(1, 12)) == 11         # rank ceil(10.45) = 11, not round(10.45) = 10
+    assert lead_time.alarm_threshold(np.arange(1, 41)) == 38
+
+
+def test_metrics_with_one_control_group_or_none():
+    index = lambda *values: np.array(values, dtype=np.int64)
+    none = (index(), np.array([]))
+    record = {"crash": (index(0, 0, 1), np.array([.95, .5, .7])), "early": (index(0, 0), np.array([.6, .8])),
+              "no_crash": none, "crash_last": np.array([.5, .1, .3])}
+    only_early = lead_time.metrics(record)
+    assert only_early["threshold"] == pytest.approx(0.8) and only_early["recall"] == pytest.approx(1 / 3)
+    assert only_early["false_alarm_early"] == 0.0 and only_early["false_alarm_no_crash"] is None
+    assert only_early["auc_no_crash"] is None and only_early["n_crash"] == 3
+    assert only_early["episodes_crash"] == 2                         # distinct episodes, not windows
+    only_plain = lead_time.metrics(record | {"early": none, "no_crash": (index(2, 2), np.array([.6, .8]))})
+    assert only_plain["threshold"] == pytest.approx(0.8) and only_plain["recall"] == pytest.approx(1 / 3)
+    assert only_plain["false_alarm_early"] is None and only_plain["false_alarm_no_crash"] == 0.0
+    bare = lead_time.metrics(record | {"early": none})               # no control at all
+    assert bare["threshold"] is None and bare["recall"] is None
+    assert bare["false_alarm_early"] is None and bare["false_alarm_no_crash"] is None
+    assert bare["auc_early"] is None and bare["auc_no_crash"] is None and bare["n_crash"] == 3
+    empty = lead_time.metrics(record | {"crash": none, "crash_last": np.array([])})
+    assert empty["crash_last"] == {"n": 0, "p50": None, "p90": None}
+
+
+def test_sparse_alarms_empty_and_repeated_alarm_episodes():
+    index = lambda *values: np.array(values, dtype=np.int64)
+    assert lead_time.sparse_alarms({"no_crash": (index(), np.array([]))}, 0.5) == {
+        "windows": 0, "window_alarm_rate": None, "episodes": 0, "episode_alarm_rate": None}
+    record = {"no_crash": (index(0, 0, 0, 1, 2, 2), np.array([.9, .8, .1, .2, .3, .7]))}
+    assert lead_time.sparse_alarms(record, 0.5) == {"windows": 6, "window_alarm_rate": pytest.approx(0.5),
+                                                    "episodes": 3, "episode_alarm_rate": pytest.approx(2 / 3)}
+
+
+def test_bootstrap_edges():
+    index = lambda *values: np.array(values, dtype=np.int64)
+
+    def record(crash, early):
+        return {"crash": (index(0, 1), np.array(crash, dtype=float)),
+                "early": (index(0, 0, 1, 1), np.array(early, dtype=float)), "no_crash": (index(), np.array([]))}
+
+    high, low = record([3, 4], [1, 2, 1, 2]), record([0, 0], [1, 2, 1, 2])   # AUC 1 and AUC 0 under every resample
+    better = lead_time.bootstrap_difference([high], [low], 2, resamples=50)
+    assert better == {"difference": 1.0, "low": 1.0, "high": 1.0, "resamples": 50, "used": 50, "excludes_zero": True}
+    worse = lead_time.bootstrap_difference([low], [high], 2, resamples=50)
+    assert worse["low"] == -1.0 and worse["high"] == -1.0 and worse["excludes_zero"] is True
+    nothing = lead_time.bootstrap_difference([high], [low], 2, resamples=0)
+    assert nothing == {"difference": 1.0, "low": None, "high": None, "resamples": 0, "used": 0, "excludes_zero": False}
+    no_early = high | {"early": (index(), np.array([]))}
+    unusable = lead_time.bootstrap_difference([high, no_early], [low], 2, resamples=20)
+    assert unusable == {"difference": None, "low": None, "high": None, "resamples": 20, "used": 0, "excludes_zero": False}
+    one = {"crash": (index(0), np.array([1.0])), "early": (index(0, 1), np.array([0.0, 0.5])),
+           "no_crash": (index(), np.array([]))}
+    partial = lead_time.bootstrap_difference([one], [one], 3, resamples=100, seed=2)
+    assert partial["resamples"] == 100 and 0 < partial["used"] < 100
+    arm, other = [random_record(1)], [random_record(4)]
+    default = lead_time.bootstrap_difference(arm, other, 12, resamples=50)
+    assert default == lead_time.bootstrap_difference(arm, other, 12, resamples=50, seed=0)   # the default seed is 0
+    assert default["low"] != lead_time.bootstrap_difference(arm, other, 12, resamples=50, seed=1)["low"]
+
+
+def test_verdict_edges():
+    arguments = dict(arm_metrics=[{"auc_early": 0.80, "recall": 0.45}], comparison={"low": 0.01, "high": 0.2},
+                     rule={"low": 0.01, "high": 0.2}, arm_sparse_rates=[0.01], baseline_sparse_rate=0.0,
+                     arm_auc1=0.0, comparison_auc1=0.03)
+    result = lead_time.verdict(**arguments)                          # pass_4 and the guard are exactly on their limits
+    assert result["pass_4"] is True and result["guard_auc1"] is True and result["passed"] is True
+    assert lead_time.verdict(**(arguments | dict(arm_auc1=0.855, comparison_auc1=0.88)))["guard_auc1"] is True
+    missing = {"low": None, "high": None}
+    changes = [("pass_1", dict(arm_metrics=[{"auc_early": 0.745, "recall": 0.45}])),
+               ("pass_1", dict(arm_metrics=[{"auc_early": 0.80, "recall": 0.395}])),
+               ("pass_2", dict(comparison=missing)),
+               ("pass_3", dict(rule={"low": 0.0, "high": 0.2})),
+               ("pass_3", dict(rule=missing)),
+               ("pass_4", dict(baseline_sparse_rate=None)),
+               ("guard_auc1", dict(arm_auc1=None)),
+               ("guard_auc1", dict(comparison_auc1=None))]
+    for key, change in changes:
+        result = lead_time.verdict(**(arguments | change))
+        failed = [k for k in ("pass_1", "pass_2", "pass_3", "pass_4", "guard_auc1") if not result[k]]
+        assert failed == [key] and result["passed"] is False
+
+
+def test_main_default_leads_another_split_counts_and_transfer(tmp_path):
+    violation = make_episode(30, seed=9)
+    violation["collisions"][3] = True
+    challenge_episodes = [make_episode(45, crash=True, seed=0), make_episode(45, crash=True, seed=1),
+                          make_episode(30, seed=10), violation]
+    sparse_episodes = [make_episode(30, seed=20), make_episode(30, seed=21), make_episode(45, crash=True, seed=22)]
+    sparse_episodes[0]["observations"][:, :32] *= 0.8                # closer walls: some rule alarms on the sparse set
+    transfer_episodes = [make_episode(45, crash=True, seed=30), make_episode(30, seed=31)]
+    challenge = write_set(tmp_path / "challenge", challenge_episodes, "test")
+    sparse = write_set(tmp_path / "sparse", sparse_episodes, "test")
+    transfer = write_set(tmp_path / "transfer", transfer_episodes, "test")
+    for name, seed in (("challenge", 50), ("sparse", 51), ("transfer", 52)):   # a val split that must not be read
+        write_set(tmp_path / name, [make_episode(30, seed=seed)], "val")
+    world = save(tmp_path / "w.pt", 1)
+    torch.set_num_threads(2)
+    assert lead_time.main(["--worlds", world, "--challenge", str(challenge), "--sparse", str(sparse),
+                           "--transfer", str(transfer), "--split", "test", "--gated-lead", "5",
+                           "--output", str(tmp_path / "o.json")]) == 0
+    assert torch.get_num_threads() == 1
+    report = json.loads((tmp_path / "o.json").read_text())
+    assert report["split"] == "test" and report["leads"] == [1, 3, 5, 10] and report["gated_lead"] == 5
+    assert report["counts"] == {
+        "challenge": {"episodes": 4, "crash_episodes": 2, "no_crash_episodes": 1, "label_violations": 1},
+        "sparse": {"episodes": 3, "crash_episodes": 1, "no_crash_episodes": 2, "label_violations": 0},
+        "transfer": {"episodes": 2, "crash_episodes": 1, "no_crash_episodes": 1, "label_violations": 0}}
+    assert set(report["models"][world]["challenge"]) == set(report["rule"]["sparse"]) == {"1", "3", "5", "10"}
+    assert set(report["models"][world]["transfer"]) == set(report["rule"]["transfer"]) == {"5"}
+    model = make_model(1)
+    keys = ("n_crash", "n_early", "n_no_crash", "auc_early", "auc_no_crash", "threshold", "recall")
+    for got, scorer in ((report["models"][world]["transfer"]["5"], model), (report["rule"]["transfer"]["5"], None)):
+        expected = lead_time.metrics(lead_time.build_record(scorer, transfer_episodes, 5))
+        assert [got[k] for k in ("n_crash", "n_early", "n_no_crash")] == [1, 20, 26]
+        assert {k: got[k] for k in keys} == pytest.approx({k: expected[k] for k in keys}, abs=1e-6)
+    thresholds = {lead: lead_time.metrics(lead_time.build_record(None, challenge_episodes, lead))["threshold"] for lead in (1, 5)}
+    at_one = lead_time.build_record(None, sparse_episodes, 1)
+    assert report["rule"]["sparse"]["1"] == pytest.approx(lead_time.sparse_alarms(at_one, thresholds[1]), abs=1e-9)
+    # the rule's sparse rate at lead 1 uses the lead-1 threshold; the gated one gives another rate
+    assert lead_time.sparse_alarms(at_one, thresholds[5]) != pytest.approx(lead_time.sparse_alarms(at_one, thresholds[1]), abs=1e-9)
+
+
+def test_main_checks_every_set_and_every_checkpoint(tmp_path):
+    other_config = {"env_config": asdict(EnvConfig(max_speed_xy=0.5))}
+    good = save(tmp_path / "good.pt", 1)
+    bad = str(tmp_path / "bad.pt")
+    torch.save({"model": make_model(2).state_dict(), "train_layout_ids": [0], "val_layout_ids": [1_000_000],
+                "train_transitions": 100} | other_config, bad)
+
+    def sets(root):
+        challenge = write_set(root / "challenge", [make_episode(45, crash=True, seed=0), make_episode(30, seed=1)])
+        sparse = write_set(root / "sparse", [make_episode(30, seed=2)])
+        transfer = write_set(root / "transfer", [make_episode(45, crash=True, seed=3), make_episode(30, seed=4)])
+        return ["--challenge", str(challenge), "--sparse", str(sparse), "--transfer", str(transfer),
+                "--leads", "1", "--gated-lead", "1", "--output", str(root / "o.json")]
+
+    for name in ("challenge", "transfer"):                           # the sparse set is covered above
+        common = sets(tmp_path / name)
+        (tmp_path / name / name / "val/manifest.json").write_text(json.dumps(other_config))
+        with pytest.raises(ValueError):
+            lead_time.main(["--worlds", good] + common)
+        assert not (tmp_path / name / "o.json").exists()
+    for flags in (["--worlds", good, bad], ["--worlds", good, "--compare", bad]):   # not only the first checkpoint
+        common = sets(tmp_path / f"checkpoint{len(flags)}")
+        with pytest.raises(ValueError):
+            lead_time.main(flags + common)
+        assert not (tmp_path / f"checkpoint{len(flags)}" / "o.json").exists()
+
+
+def test_main_argument_rules(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    challenge = write_set(tmp_path / "challenge", [make_episode(45, crash=True, seed=0), make_episode(45, crash=True, seed=1),
+                                                   make_episode(30, seed=2)])
+    sparse = write_set(tmp_path / "sparse", [make_episode(30, seed=3)])
+    world, other = save(tmp_path / "w.pt", 1), save(tmp_path / "other.pt", 2)
+    sets = ["--challenge", str(challenge), "--sparse", str(sparse)]
+    (tmp_path / "base.json").write_text(json.dumps({"models": {"only": {}}}))
+    with pytest.raises(ValueError, match="lead 1"):                  # the guard needs lead 1, said before any scoring
+        lead_time.main(["--worlds", world, "--compare", other, "--baseline-json", str(tmp_path / "base.json"),
+                        "--leads", "3", "--gated-lead", "3", "--output", str(tmp_path / "guard.json")] + sets)
+    assert not (tmp_path / "guard.json").exists()
+    # without a baseline file there is no verdict, and lead 1 is not needed
+    assert lead_time.main(["--worlds", world, "--compare", other, "--leads", "3", "--gated-lead", "3",
+                           "--output", str(tmp_path / "plain.json")] + sets) == 0
+    report = json.loads((tmp_path / "plain.json").read_text())
+    assert report["leads"] == [3] and "verdict" not in report and set(report["bootstrap"]) == {"rule", "comparison"}
+    with pytest.raises(SystemExit):
+        lead_time.main(["--worlds", world, "--leads", "1", "--output", str(tmp_path / "a.json")] + sets)
+    with pytest.raises(SystemExit):
+        lead_time.main(["--worlds", world, "--leads", "1", "--gated-lead", "1"] + sets)
+    assert not (tmp_path / "a.json").exists() and not (tmp_path / "lead_time.json").exists()
