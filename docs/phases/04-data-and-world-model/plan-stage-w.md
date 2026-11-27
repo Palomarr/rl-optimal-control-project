@@ -6,7 +6,7 @@ phase state; update it as tasks close (never re-derive from `git log`).
 
 | Task | What | Executor | Status |
 |---|---|---|---|
-| T0 | Reference planner copy, replay files to the golden directory, baseline count | Claude | open |
+| T0 | Reference planner copy, replay files to the golden directory, baseline count | Claude | done 2026-11-27 |
 | T1 | Platt calibration: helpers, `dreamnav calibrate`, ensemble threshold (W1, W4 threshold) | Qwen, Claude-written tests | open |
 | T2 | Ensemble planner, threshold precedence, fallback reasons (W4) | Qwen, Claude-written tests | open |
 | T3 | `--patience`, lead-time head and `--lead-steps` (early stopping, W5-L) | Qwen, Claude-written tests | open |
