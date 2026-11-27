@@ -12,8 +12,8 @@ phase state; update it as tasks close (never re-derive from `git log`).
 | T3 | `--patience`, lead-time head and `--lead-steps` (early stopping, W5-L) | Qwen, Claude-written tests | done 2026-11-27 |
 | T4 | `eval-world`: ECE, reliability, calibrated metrics, several `--data`, `--max-windows 0` (W1, W3) | Qwen, Claude-written tests | done 2026-11-27 |
 | T5 | `scripts/lead_time.py` (V-L tool) | Qwen, Claude-written tests | accepted 2026-11-27, battery pending |
-| T6 | `scripts/braking.py` (required lead) | Qwen, Claude-written tests | open |
-| T7 | `scripts/world_v2_table.py` (W5 table and shortlist) | Qwen, Claude-written tests | open |
+| T6 | `scripts/braking.py` (required lead) | Qwen, Claude-written tests | done 2026-11-27 |
+| T7 | `scripts/world_v2_table.py` (W5 table and shortlist) | Qwen, Claude-written tests | accepted 2026-11-27, battery pending |
 | T8 | `predictions.md`, braking, baseline calibration and V-L baseline | Claude | open |
 | T9 | W2: rollout 5 vs 10 | Claude | open |
 | T10 | Timing run, then the W5 and W5-L training runs | Claude | open |

@@ -562,3 +562,17 @@ Caveat: this shows the model gives no usable warning, not that a better model wi
   one-step head's `auc_early` falls from 0.877 at lead 1 to 0.783, 0.646 and 0.553 at leads 3, 5 and 10; the
   range rule gives 0.998, 0.943, 0.812 and 0.694. At the gated lead 5 the head is 0.166 below the rule
   (bootstrap 95 % interval −0.224 to −0.109).
+
+### T6 — `scripts/braking.py` (`65e0217`, tests `dd1b142`)
+
+- Delegated to Qwen (run `20261127T184541-343e`), diff (one new file, 129 lines) accepted unchanged after
+  review against rules 1–6 and the known-bads of acceptance 2.
+- Acceptance 1: `test_braking.py` 14 passed, full suite 337 passed.
+- No mutation battery (not required for T6 by the approval; the plan's 38-mutant list was run against the
+  reference at review). The real-set numbers are measured in T8 step 2.
+
+### T7 — `scripts/world_v2_table.py` (`5f98dd9`, tests `b2aefb9`)
+
+- Delegated to Qwen (run `20261127T185058-c06b`, 58 s), diff (one new file, 157 lines) accepted unchanged
+  after review against rules 1–6 and the known-bads of acceptance 2.
+- Acceptance 1: `test_world_v2_table.py` 10 passed, full suite 347 passed.
