@@ -1,4 +1,4 @@
-# Phase 04 — Data and world model (spec, rev 2)
+# Phase 04 — Data and world model (spec, rev 3)
 
 Source task list: `../../../../DREAMNAV_DATA_WM_TASKS.md` (outside the repo, user-maintained; "TL" below).
 Branch `data/phase-04` off `main` @ `7b323e3`. Phase 03 (navigation evaluation) is halted on
@@ -177,6 +177,51 @@ helper replaces the three sigmoid sites (E14) and keeps the planner's existing N
 written to `predictions.md` before training. Each run's `pos_weight` is recorded; the configs are comparable
 on validation loss only if it is the same for all (it is clamped at 20 today, E12). A timing estimate from one
 run precedes the batch. **Review gate 2.** Test sets are read once, after the shortlist.
+
+**W5-L lead-time arm (rev 3, user change 1, 2026-11-27).** Evidence: the stage D replay of the baseline along
+the flown actions of all 1150 challenge crash episodes in `mpc-train-challenge` and `val-mpc-challenge`
+(numbers to be recorded in `results.md`): open-loop risk at the crash step has median 0.050 one step ahead
+and is indistinguishable from non-crash windows from four steps ahead (AUC 0.89, 0.86, 0.70, 0.55, 0.50 at
+1–5 steps, 0.45 at 10). Every crash episode has one positive label, on its final step, so the head was never
+asked to warn early.
+- **Target.** `collision within the next k steps`, k ∈ {5, 10}: for an episode whose collision flag is at step
+  T, steps T−k+1 … T are positive; every step of a non-collision episode is negative. Computed at training
+  time from the existing flags; no new data, no schema change. About k times more positives; `pos_weight` is
+  recomputed for the new label and recorded.
+- **Arm.** Added to the W5 configs on the same data, seeds, patience and cap as the config it is compared
+  with, so the label is the only difference.
+- **Open for the stage W plan (decided there, before training):** whether the lead-time output is a second
+  head next to the one-step head or replaces it. The planner's hover rule, its risk accumulation over the
+  horizon, W1 calibration and the W3 metrics all assume a per-step probability; a within-k probability
+  summed or compounded over 10 steps counts the same event repeatedly, and the 0.85 threshold has no meaning
+  for it until remapped.
+- **Disclosed approximation.** The label depends on what the pilot did after the step, so it is the risk
+  under the data's behaviour, not under the candidate plan the planner is scoring. It is reported as such.
+- **Criterion V-L (rev 3, user change 2; pre-registered in `predictions.md` before any W5 training).**
+  - *Tool.* `scripts/lead_time.py`, the stage D replay made a tested script (it must reproduce the baseline
+    numbers above). Data: `val-mpc-challenge` only (169 crash episodes); `test-mpc-challenge` is read once,
+    after the shortlist, like every test set.
+  - *Window.* For lead L, the model is conditioned on the real history up to L steps before a reference step
+    and rolled out L steps along the logged actions with no real observations, as the planner does. Crash
+    window: the reference step is the collision step. Control window: a reference step at least 20 steps
+    before any collision, or any step of a non-collision episode; controls from the two sources are counted
+    separately in the output.
+  - *Score.* The maximum predicted risk over the L rollout steps, read from the output the planner would
+    use. The same rule for every arm, so a one-step head and a within-k head are compared on ranks, never on
+    raw probabilities (their scales mean different things).
+  - *Metrics, at L = 3, 5, 10.* `AUC_L` of crash against control windows, and `recall_L`: the fraction of
+    crash windows whose score exceeds the value that 5% of control windows exceed (a fixed 5% false-alarm
+    rate per model and lead). Primary lead is L = 5 (0.5 s at 10 Hz, at most 0.4 m of travel at 0.8 m/s).
+  - *Baseline.* `AUC_3/5/10` and `recall_3/5/10` of `runs/world-matrix/mixed/seed0/world.pt` under exactly
+    this protocol are computed and written to `predictions.md` first (the stage D replay scored the crash
+    step only, so its 0.70 / 0.50 / 0.45 are indicative, not the baseline of record).
+  - *Pass.* Over the arm's 3 seeds, mean `AUC_5` ≥ 0.75 and mean `recall_5` ≥ 0.40, and the arm beats its
+    same-data one-step-label comparison on `AUC_5` with a paired episode bootstrap (2000 resamples) whose 95%
+    interval excludes zero. `AUC_3` and `AUC_10` are reported, not gated.
+  - *Guard against buying lead time with one-step accuracy.* `AUC_1` (same protocol, L = 1) may not fall
+    more than 0.03 below the comparison arm's; a larger drop is reported as a failure of the arm.
+  - *What it does not show.* Passing V-L means the model warns in time along flown actions; whether the
+    planner then avoids the crash is measured only in stage E.
 
 ### 4.3 Stage E — closed loop
 
