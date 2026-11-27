@@ -85,6 +85,10 @@ def _main():
     smoke.add_argument("--output", default="runs/smoke")
     check = sub.add_parser("check-data", help="Validate a collected dataset")
     check.add_argument("--data", default="data/flights")
+    stats = sub.add_parser("data-stats", help="Summarise a collected dataset split")
+    stats.add_argument("--data", default="data/flights")
+    stats.add_argument("--split", choices=["train", "val", "test"], default="train")
+    stats.add_argument("--output")
     args = parser.parse_args()
     started = time.perf_counter()
     print("Loading PyTorch... Please wait; first startup can take longer.", file=sys.stderr, flush=True)
@@ -141,6 +145,9 @@ def _main():
         elif args.command == "check-data":
             from .check import check_data
             result = check_data(args.data)
+        elif args.command == "data-stats":
+            from .datastats import data_stats
+            result = data_stats(args.data, args.split, args.output)
         else:
             result = smoke_run(args.output)
         print(json.dumps(result, indent=2), flush=True)

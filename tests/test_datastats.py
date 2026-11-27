@@ -161,3 +161,23 @@ def test_boundaries_room_height_and_vertical_speed(tmp_path):
     assert group["yaw_rate_fraction"] == 0.0                             # exactly 0.2 is not above 0.2
     assert group["floor_ceiling_collision_fraction"] == pytest.approx(1.0)   # ceiling from room[2], not room[1]
     assert group["speed_max"] == pytest.approx(2.0) and group["speed_mean"] == pytest.approx(1.0)
+
+
+def test_ceiling_margin_gate_at_path_start_and_separator(tmp_path):
+    directory = tmp_path / "set/train"
+    directory.mkdir(parents=True)
+    write_episode(directory, 0, 10, collide=True, final_z=2.75, gates=[[0.0, 0, .8]], xs=(0, 2))
+    result = data_stats(tmp_path / "set", "train")
+    assert result["all"]["floor_ceiling_collision_fraction"] == 0.0      # 2.75 is not above 3.0 - 0.2
+    assert result["all"]["gates_total"] == 1 and result["all"]["gate_passages"] == 0   # a gate at the start is not passed
+    assert stats_markdown(result).splitlines()[1] == "|" + "---|" * 14
+
+
+@pytest.mark.parametrize("text", ["{not json", "[1, 2]", '{"schema_version": 1}', '{"env_config": {}}'])
+def test_unusable_manifest_is_not_an_error(tmp_path, text):
+    directory = tmp_path / "set/train"
+    directory.mkdir(parents=True)
+    write_episode(directory, 0, 10)
+    write_episode(directory, 1, 10, scenario="sparse")
+    (directory / "manifest.json").write_text(text)
+    assert list(data_stats(tmp_path / "set", "train")["by_scenario"]) == ["legacy", "sparse"]
