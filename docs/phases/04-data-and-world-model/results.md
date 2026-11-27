@@ -562,6 +562,15 @@ Caveat: this shows the model gives no usable warning, not that a better model wi
   one-step head's `auc_early` falls from 0.877 at lead 1 to 0.783, 0.646 and 0.553 at leads 3, 5 and 10; the
   range rule gives 0.998, 0.943, 0.812 and 0.694. At the gated lead 5 the head is 0.166 below the rule
   (bootstrap 95 % interval −0.224 to −0.109).
+- Mutation battery: 314 run, 241 killed, 73 survived. Ten tests were added (`b2bcaac`); with them 309 are
+  killed and 5 are left, all equivalent: the window range started at 0 and the `s >= 0` check dropped (each
+  makes the other redundant), `or` → `and` in the AUC's empty check (an empty side gives a zero total and the
+  same `None`), a uniform scale on the default negative weights (cancels in the ratio), `crash_last.n` read
+  from the crash scores (the two arrays are aligned by construction). No defect found in the diff.
+  `test_lead_time.py` 29 passed, full suite 357 passed.
+- Pinned by the added tests though the plan does not state it: a `None` bootstrap bound, baseline sparse rate
+  or `AUC_1` makes that pass condition false. Not pinned: `verdict` and `main` raise a `TypeError` when an
+  arm's `auc_early` or recall is `None` (a challenge set with no crash or no early window).
 
 ### T6 — `scripts/braking.py` (`65e0217`, tests `dd1b142`)
 
