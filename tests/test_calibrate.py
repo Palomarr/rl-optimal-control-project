@@ -314,3 +314,25 @@ def test_cli_passes_every_data_directory(tmp_path):
                            str(second), "--output", str(tmp_path / "cal.pt")], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
     assert load_world_model(tmp_path / "cal.pt")[1]["calibration"]["data"] == [str(first), str(second)]
+
+
+def test_refusal_messages_name_the_directory_as_passed(tmp_path):
+    world = save_world(tmp_path / "world.pt")
+    risky = write_val(tmp_path / "risky", world, manifest={"mix": {"pilots": [["risky", 1.0]]}})
+    overlap = write_val(tmp_path / "overlap", world, first_id=0)
+    for directory, message in [(risky, "risky"), (overlap, "overlap")]:
+        with pytest.raises(ValueError, match=message) as error:
+            calibrate(world, directory, tmp_path / "out.pt")
+        assert str(directory) in str(error.value) and str(directory / "val") not in str(error.value)
+
+
+def test_cli_ensemble_passes_every_data_directory(tmp_path):
+    members = [str(save_world(tmp_path / f"c{i}.pt", seed=i, collision_a=1.5, collision_b=-0.5, risk_threshold=0.3))
+               for i in range(2)]
+    first = write_val(tmp_path / "v1", members[0])
+    second = write_val(tmp_path / "v2", members[0], lengths=(40, 40), first_id=1_000_200)
+    done = subprocess.run([sys.executable, "-m", "dreamnav", "calibrate", "--ensemble", *members, "--data", str(first),
+                           str(second), "--output", str(tmp_path / "e.json")], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    result = json.loads((tmp_path / "e.json").read_text())
+    assert result["data"] == [str(first), str(second)] and result["transitions"] == 560
