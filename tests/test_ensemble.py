@@ -1,18 +1,23 @@
 import copy
 import csv
 import importlib.util
+import inspect
 import json
 import subprocess
 import sys
 from dataclasses import asdict
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import torch
 
+import dreamnav.cli
+import dreamnav.evaluate
 from dreamnav.config import EnvConfig, MPCConfig
-from dreamnav.evaluate import Controller, evaluate
+from dreamnav.env import DreamNavEnv
+from dreamnav.evaluate import Controller, evaluate, run_episode
 from dreamnav.model import GRUWorldModel
 from dreamnav.planner import CEMPlanner
 
@@ -323,3 +328,123 @@ def test_demo_passes_the_ensemble_config(tmp_path):
                            "--ensemble-config", str(config), "--output", str(tmp_path / "demo")],
                           capture_output=True, text=True)
     assert done.returncode == 2 and "ensemble-config" in done.stderr       # refused before any flight
+
+
+def test_reset_clears_every_counter_and_every_member():              # kills 15a, 15d, 15e
+    planner = prepared(list(pair()))
+    obs = observation(2)
+    obs[3] = np.nan
+    planner.act(obs)
+    assert planner.fallbacks == 1 and planner.fallback_reasons == ZERO | {"non_finite_observation": 1}
+    assert all(hidden is not None for hidden in planner.hiddens)
+    planner.reset()
+    assert planner.fallbacks == 0 and planner.fallback_reasons == ZERO and planner.hiddens == [None, None]
+
+
+def test_constructor_edge_cases():                                   # kills A8b, A9b, A24
+    first, second = pair()
+    assert CEMPlanner(first, EnvConfig(), MPCConfig(**SMALL), risk_threshold=0.0).risk_threshold == 0.0
+    both = CEMPlanner([first, second], EnvConfig(), MPCConfig(**SMALL))
+    assert both.model is first and both.models == [first, second]
+    for models, pairs in [([first, second], 3), (first, 2)]:         # too many pairs is refused as well
+        with pytest.raises(ValueError, match="calibration"):
+            CEMPlanner(models, EnvConfig(), calibration=[(1.0, 0.0)] * pairs)
+
+
+def test_negative_disagreement_weight_is_applied():                  # kills A2b
+    torch.set_num_threads(1)
+    first, second = pair()
+    obs, actions = torch.as_tensor(observation(2)), candidates()
+    _, p1, _ = prepared(first)._rollout(obs, actions)
+    _, p2, _ = prepared(second)._rollout(obs, actions)
+    plain, _, _ = prepared([first, second])._rollout(obs, actions)
+    term = (p1[..., :32] - p2[..., :32]).abs().div(2).mean((1, 2))
+    assert (term > 1e-3).all()
+    weighted, _, _ = prepared([first, second], disagreement_weight=-0.5)._rollout(obs, actions)
+    torch.testing.assert_close(weighted, plain + 0.5 * term, rtol=0, atol=1e-5)
+
+
+def test_hover_rule_is_strictly_above_the_threshold():               # kills A10
+    for threshold, fallbacks in [(0.5, 0), (0.5 - 1e-6, 1)]:
+        planner = prepared(make_model(7), risk_threshold=threshold)
+        rollout = planner._rollout
+
+        def fixed(obs, actions):
+            score, predictions, risks = rollout(obs, actions)
+            return score, predictions, torch.full_like(risks, 0.5)   # 0.5 is exact in float32
+
+        planner._rollout = fixed
+        planner.act(observation(2))
+        assert planner.fallbacks == fallbacks and planner.fallback_reasons == ZERO | {"risk_above_threshold": fallbacks}
+        assert (planner.last_predictions is None) == bool(fallbacks)
+
+
+def test_nan_risk_counts_as_certain_collision():                     # kills A18 (only visible in _rollout's risks)
+    def nan_collision(model):
+        model.collision.bias.fill_(float("nan"))
+    for models in (make_model(7, edit=nan_collision), [make_model(7), make_model(8, edit=nan_collision)]):
+        score, _, risks = prepared(models)._rollout(torch.as_tensor(observation(2)), candidates())
+        expected = 1.0 if not isinstance(models, list) else None
+        assert torch.isinf(score).all() and torch.isfinite(risks).all()
+        if expected is not None:
+            assert (risks == 1).all()
+        else:
+            assert (risks > 0.5).all()                               # mean of a finite risk and 1
+
+
+def test_controller_checks_every_member_and_ignores_the_config_when_uncalibrated(tmp_path):   # kills A15, A5b
+    good = save(tmp_path / "good.pt", 1)
+    bad = save(tmp_path / "bad.pt", 2, env_config=asdict(EnvConfig()) | {"goal_radius": 9.0})
+    for checkpoint in ([good, bad], [bad, good]):
+        with pytest.raises(ValueError, match="mismatch for goal_radius"):
+            Controller("mpc", EnvConfig(), checkpoint, MPCConfig(**SMALL), uncalibrated=True)
+    other = save(tmp_path / "other.pt", 3)
+    controller = Controller("mpc", EnvConfig(), [good, other], MPCConfig(**SMALL), uncalibrated=True,
+                            ensemble_config=tmp_path / "missing.json")            # not read: it need not exist
+    assert controller.planner.risk_threshold == 0.85
+
+
+def test_run_episode_reports_each_reason_in_its_own_column():        # kills 19f (and 19a-19e directly)
+    class Stub:
+        name, training_transitions = "mpc", 7
+        planner = SimpleNamespace(fallbacks=6, last_predictions=None,
+                                  fallback_reasons={"no_valid_candidate": 1, "risk_above_threshold": 2,
+                                                    "non_finite_observation": 3})
+
+        def reset(self):
+            pass
+
+        def act(self, obs):
+            return np.zeros(4, dtype=np.float32)
+
+        def update(self, obs, action, info):
+            pass
+
+    env = DreamNavEnv(EnvConfig(max_steps=3))
+    try:
+        row, _ = run_episode(env, Stub(), 1_950_000)
+    finally:
+        env.close()
+    assert [row[key] for key in ("fallbacks", "fallbacks_no_valid", "fallbacks_risk", "fallbacks_non_finite")] == [6, 1, 2, 3]
+
+
+def test_demo_hands_every_planner_argument_to_the_controller(tmp_path, monkeypatch):   # kills 21e, 21f, 21h, 21j
+    calls = []
+
+    def recorder(*args, **kwargs):
+        calls.append(inspect.signature(Controller).bind(*args, **kwargs).arguments)
+        raise ValueError("recorded")                                 # stop before any flight (no window, no video)
+
+    monkeypatch.setattr(dreamnav.evaluate, "Controller", recorder)
+    base = ["dreamnav", "demo", "--controller", "mpc", "--output", str(tmp_path / "demo")]
+    for extra in (["--world", "a.pt", "b.pt", "--uncalibrated", "--ensemble-config", "e.json", "--disagreement-weight", "0.25"],
+                  ["--world", "a.pt"]):
+        monkeypatch.setattr(sys, "argv", base + extra)
+        with pytest.raises(SystemExit) as stop:
+            dreamnav.cli.main()
+        assert stop.value.code == 2
+    assert len(calls) == 2
+    given, default = calls
+    assert given["checkpoint"] == ["a.pt", "b.pt"] and default["checkpoint"] == ["a.pt"]
+    assert [given[key] for key in ("uncalibrated", "ensemble_config", "disagreement_weight")] == [True, "e.json", 0.25]
+    assert [default.get(key, "absent") for key in ("uncalibrated", "ensemble_config", "disagreement_weight")] == [False, None, 0.0]
