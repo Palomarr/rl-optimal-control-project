@@ -9,7 +9,7 @@ close (never re-derive from `git log`).
 | Task | What | Executor | Status |
 |---|---|---|---|
 | T0 | Goldens (G1–G3), `compare_nav_episodes.py`, test-count baseline | Claude | done 2026-11-26: goldens in `~/dreamnav-golden/p04` at code `7b323e3` (tree `f6230d4`), acceptance 1–5 shown, baseline **104 passed** |
-| T1 | `dreamnav data-stats` (D1) and review gate 1 | Qwen, Claude-written tests; gate on Claude | open |
+| T1 | `dreamnav data-stats` (D1) and review gate 1 | Qwen, Claude-written tests; gate on Claude | done 2026-11-26: one delegation, accepted with three Claude fixes recorded here (markdown separator had doubled bars, a missing blank line, a manifest of the wrong shape raised `KeyError`); 5 tests added beyond the literal 7 (ceiling margin, gate at path start, separator, unusable manifest ×4 as one parametrised test); **116 passed**, 14 mutants killed, six splits match their manifests; gate 1 in `results.md`: no V3 threshold flagged |
 | T2 | Pilot registry, `risky`, `yaw`, `route` alias (D3, D4) | Qwen, Claude-written tests | open |
 | T3 | Schema 3 in `collect`, `save_episode`, reserved-id guard, manifest in `finally` (D2) | Qwen, Claude-written tests | open |
 | T4 | `--val-data`, per-directory caps, training guards (D2) | Qwen, Claude-written tests | open |
@@ -17,7 +17,7 @@ close (never re-derive from `git log`).
 | T6 | `merge_episodes.py`, `check_ranges.py` (G5), `prescan_layouts.py`, privileged-access test (D4) | Qwen, Claude-written tests | open |
 | T7 | Pre-scan, `seed-ranges.md`, timing runs, the D6 and D7 collections, statistics | Claude | open |
 | T8 | Gates, smokes 1–4b, README, merge to `main`, handoff | Claude | open |
-| T9 | `route-perturbed` and `train-recovery` (conditional on gate 1) | — | open |
+| T9 | `route-perturbed` and `train-recovery` (conditional on gate 1) | — | skipped at gate 1 (2026-11-26), numbers in `results.md` |
 
 Order. T1 comes first although T2 is the riskiest, because T2's acceptance (V3) is measured with
 `data-stats` and gate 1 has to be written before any collection. T2 is next: it rewrites the action rule
