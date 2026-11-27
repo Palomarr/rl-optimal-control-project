@@ -179,3 +179,26 @@ CPU, one thread, WSL. First timing of MPC as a data source.
 
 At about 25 ms per logged step, 100,000 MPC transitions cost roughly 40 minutes on one core. Two episodes per
 scenario is a state-ordering check, not a measure of MPC navigation quality.
+
+## Dataset scripts (T6 acceptance 2 and 4, G5)
+
+`scripts/check_ranges.py data --retired data/flights` at commit `Add merge, range-check and pre-scan scripts`,
+2026-11-26, WSL: exit 0, nine entries (three splits each of `data/flights`, `data/flights-challenge`,
+`data/flights-local`), no problem line. Without `--retired`: exit 1 with exactly three lines, one per split,
+`data/flights/<split> and data/flights-local/<split>: sparse ranges intersect` (both sets were collected from
+index 0 before this phase). All 3,408 episode files carry `layout_id`, and in each of the six sets with files
+the ids equal the manifest's `seed + episodes` range.
+
+D4 `route`: `tests/test_pilot.py::test_pilot_completes_real_layouts` passes in the full suite (226 passed). The
+T2 V3 run with `route:1` on challenge (table above, base `astar`) succeeded in 98 of 104 episodes (0.942) with
+pilot noise on; phase 01 reported 97 of 100 (0.970).
+
+Acceptance 5 (the planned-range scratch check) needs T7's `data/planned-ranges.json` and is recorded there.
+
+Open, not fixed (review findings outside the plan's interfaces): a `planned-ranges.json` or `manifest.json`
+that is not valid JSON exits 1 with `error:` but the message does not name the file; a manifest with episode
+files and an absurdly long range makes `check_ranges.py` enumerate it; a manifest missing a required key
+gives a traceback instead of `error:`; `--retired a --retired b` keeps only `b` (pass them after one flag),
+and `--retired DIR ROOT` reads `ROOT` as a retired directory (put `ROOT` first); `prescan_layouts.py` raises
+at index 1,000,000 and does not avoid the reserved test ids; `merge_episodes.py` overwrites a `manifest.json`
+in an episode-free `DST`.
