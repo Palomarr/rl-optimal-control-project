@@ -216,4 +216,5 @@ def test_cli_evaluate_and_demo_flags(tmp_path):
     assert demo.returncode == 0, demo.stderr
     manifest = json.loads((tmp_path / "demolog/test/manifest.json").read_text())
     assert manifest["eval_only"] is True and manifest["mix"]["layout_ranges"] == [[2_000_001, 2_000_001]]
+    assert [manifest["seed"], manifest["pilot"], manifest["complete"]] == [1, "guided", True]
     assert len(read_episodes(tmp_path / "demolog/test")) == 1

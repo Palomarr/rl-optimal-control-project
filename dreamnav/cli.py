@@ -73,7 +73,11 @@ def _main():
     evaluation.add_argument("--output", default="runs/evaluation")
     evaluation.add_argument("--episodes", type=int, default=30)
     evaluation.add_argument("--seed", type=int, default=0)
-    evaluation.add_argument("--split", choices=["val", "test"], default="test")
+    evaluation.add_argument("--split", choices=["train", "val", "test"], default="test")
+    evaluation.add_argument("--layout-offset", type=int, default=0)
+    evaluation.add_argument("--log-episodes")
+    evaluation.add_argument("--log-transitions", type=int, default=None)
+    evaluation.add_argument("--allow-reserved", action="store_true")
     demo = sub.add_parser("demo", help="Run a visible flight or export an annotated video")
     environment_args(demo)
     planner_args(demo)
@@ -84,6 +88,7 @@ def _main():
     demo.add_argument("--video", help="Output .mp4 file; no GUI required")
     demo.add_argument("--output", default="runs/demo")
     demo.add_argument("--seed", type=int, default=0)
+    demo.add_argument("--log-episodes")
     smoke = sub.add_parser("smoke", help="Small end-to-end integration run, not a performance benchmark")
     smoke.add_argument("--output", default="runs/smoke")
     check = sub.add_parser("check-data", help="Validate a collected dataset")
@@ -119,11 +124,13 @@ def _main():
             result = evaluate_world(args.world, args.data, args.output, args.split, args.max_windows)
         elif args.command == "evaluate":
             from .evaluate import evaluate
-            result = evaluate(config, args.output, args.controllers, args.world, args.ppo, mpc, args.episodes, args.seed, args.split)
+            result = evaluate(config, args.output, args.controllers, args.world, args.ppo, mpc, args.episodes, args.seed, args.split,
+                              layout_offset=args.layout_offset, log_episodes=args.log_episodes,
+                              log_transitions=args.log_transitions, allow_reserved=args.allow_reserved)
         elif args.command == "demo":
             import pybullet as p
             from .env import DreamNavEnv
-            from .evaluate import Controller, run_episode
+            from .evaluate import Controller, EpisodeLog, run_episode
             output = Path(args.output)
             output.mkdir(parents=True, exist_ok=True)
             if args.video:
@@ -132,12 +139,17 @@ def _main():
             env = DreamNavEnv(config, render_mode="human" if args.gui else "rgb_array")
             try:
                 print("Opening simulator window..." if args.gui else "Running simulation...", file=sys.stderr, flush=True)
-                result, path = run_episode(env, controller, layout_seed("test", args.seed), args.video, args.gui)
+                steps = {} if args.log_episodes else None
+                result, path = run_episode(env, controller, layout_seed("test", args.seed), args.video, args.gui, steps=steps)
                 from PIL import Image
                 Image.fromarray(env.render()).save(output / "final_frame.png")
                 import numpy as np
                 np.save(output / "trajectory.npy", path)
                 save_json(output / "result.json", result)
+                if args.log_episodes:
+                    log = EpisodeLog(args.log_episodes, "test", config, args.controller, args.seed)
+                    log.add(env, steps, result)
+                    log.close(True)
             except p.error:
                 if args.gui and env.aviary is not None and not p.isConnected(env.client):
                     print("Simulator disconnected; demo stopped.", file=sys.stderr, flush=True)
