@@ -37,3 +37,10 @@ def test_reserved_check_comes_before_reset(tmp_path, monkeypatch):
     monkeypatch.setattr(DreamNavEnv, "reset", no_reset)
     with pytest.raises(ValueError, match="reserved"):
         collect(tmp_path, EnvConfig(max_steps=5), "test", transitions=5, seed=500_000)
+
+
+@pytest.mark.parametrize("seed", [-1, 1_000_000])
+def test_an_out_of_range_seed_creates_nothing(tmp_path, seed):
+    with pytest.raises(ValueError, match="layout index"):
+        collect(tmp_path / "x", EnvConfig(max_steps=5), "train", transitions=5, seed=seed)
+    assert not (tmp_path / "x").exists()

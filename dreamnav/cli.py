@@ -40,6 +40,7 @@ def _main():
     collect.add_argument("--transitions", type=int, default=200_000)
     collect.add_argument("--seed", type=int, default=0)
     collect.add_argument("--pilots", default=None)
+    collect.add_argument("--eval-only", action="store_true")
     train = sub.add_parser("train-world", help="Train a GRU dynamics model")
     train.add_argument("--data", nargs="+", default=["data/flights"])
     train.add_argument("--train-transitions", type=int, default=None)
@@ -103,7 +104,7 @@ def _main():
             mpc = MPCConfig(horizon=args.horizon, candidates=args.candidates, elites=args.elites, iterations=args.iterations)
         if args.command == "collect":
             from .data import collect
-            result = collect(args.data, config, args.split, args.transitions, args.seed, pilots=args.pilots)
+            result = collect(args.data, config, args.split, args.transitions, args.seed, pilots=args.pilots, eval_only=args.eval_only)
         elif args.command == "train-world":
             from .train import train_world
             result = train_world(args.data, args.output, args.epochs, args.batch_size, args.sequence_length,
