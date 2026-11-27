@@ -10,7 +10,7 @@ import torch
 from .config import EnvConfig, check_not_reserved, config_dict, layout_seed, save_json
 from .data import STEP_KEYS, guided_action, read_episodes, save_episode, segments
 from .env import DreamNavEnv
-from .model import checkpoint_calibration, load_world_model, prediction_difference
+from .model import checkpoint_calibration, collision_probability, load_world_model, prediction_difference
 from .planner import CEMPlanner
 
 
@@ -322,17 +322,50 @@ def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None,
     return result
 
 
+def ece(probs, labels, bins=10):
+    probs = np.asarray(probs, dtype=float)
+    labels = np.asarray(labels, dtype=float)
+    indices = np.minimum((probs * bins).astype(int), bins - 1)
+    total = 0.
+    for index in range(bins):
+        mask = indices == index
+        count = int(mask.sum())
+        if count:
+            total += (count / len(probs)) * abs(float(probs[mask].mean()) - float(labels[mask].mean()))
+    return float(total)
+
+
+def reliability(probs, labels, bins=10):
+    probs = np.asarray(probs, dtype=float)
+    labels = np.asarray(labels, dtype=float)
+    indices = np.minimum((probs * bins).astype(int), bins - 1)
+    rows = []
+    for index in range(bins):
+        mask = indices == index
+        count = int(mask.sum())
+        if count:
+            rows.append({"bin": index, "count": count, "mean_probability": float(probs[mask].mean()),
+                         "positive_fraction": float(labels[mask].mean())})
+        else:
+            rows.append({"bin": index, "count": 0, "mean_probability": None, "positive_fraction": None})
+    return rows
+
+
 @torch.inference_mode()
 def evaluate_world(checkpoint, data_dir, output, split="test", max_windows=256):
     if split == "train":
         raise ValueError("Forecast evaluation requires val or test data.")
-    if max_windows < 1:
-        raise ValueError("max_windows must be positive")
+    if max_windows < 0:
+        raise ValueError("max_windows must be zero or positive")
     torch.set_num_threads(1)
     model, metadata = load_world_model(checkpoint)
-    manifest = json.loads((Path(data_dir) / split / "manifest.json").read_text())
-    validate_config(metadata["env_config"], EnvConfig(**manifest["env_config"]))
-    episodes = read_episodes(Path(data_dir) / split)
+    a, b, risk_threshold = checkpoint_calibration(metadata)
+    directories = list(data_dir) if isinstance(data_dir, (list, tuple)) else [data_dir]
+    episodes = []
+    for directory in directories:
+        manifest = json.loads((Path(directory) / split / "manifest.json").read_text())
+        validate_config(metadata["env_config"], EnvConfig(**manifest["env_config"]))
+        episodes.extend(read_episodes(Path(directory) / split))
     ids = {int(ep["layout_id"]) for ep in episodes}
     if ids & set(metadata["train_layout_ids"]):
         raise ValueError("Forecast evaluation data overlap the training layouts.")
@@ -346,7 +379,8 @@ def evaluate_world(checkpoint, data_dir, output, split="test", max_windows=256):
                   for begin, end in segments(ep) for start in range(begin, end - 19, 20)]
     if not candidates:
         raise ValueError("Forecast evaluation needs at least one 20-step segment without a goal switch.")
-    chosen = np.random.default_rng(0).permutation(len(candidates))[:max_windows]
+    permutation = np.random.default_rng(0).permutation(len(candidates))
+    chosen = permutation if max_windows == 0 else permutation[:max_windows]
     windows = len(chosen)
     # Use matched windows to avoid survivor bias across horizons.
     for index in chosen:
@@ -379,7 +413,8 @@ def evaluate_world(checkpoint, data_dir, output, split="test", max_windows=256):
                                        "persistence_attitude_mse": float(persistence[35:38].square().mean()),
                                        "goal_offset_mse": float(error[41:44].square().mean()),
                                        "persistence_goal_offset_mse": float(persistence[41:44].square().mean()),
-                                       "collision_probability": float(torch.sigmoid(logits[0])),
+                                       "collision_probability": float(collision_probability(logits)),
+                                       "calibrated_collision_probability": float(collision_probability(logits, a, b)),
                                        "collision_label": float(ep["collisions"][start + k])})
         if example is None:
             example = (np.asarray(predicted), target[start:start + 20].numpy())
@@ -389,16 +424,25 @@ def evaluate_world(checkpoint, data_dir, output, split="test", max_windows=256):
             continue
         probs = np.array([v["collision_probability"] for v in values])
         labels = np.array([v["collision_label"] for v in values])
+        calibrated = np.array([v["calibrated_collision_probability"] for v in values])
+        predicted_positive = probs >= .5
+        tp = int((predicted_positive & (labels == 1)).sum())
+        calibrated_positive = calibrated >= .5
+        calibrated_tp = int((calibrated_positive & (labels == 1)).sum())
         summary[str(horizon)] = {"samples": len(values), "collision_positives": int(labels.sum()),
                                  "collision_brier_score": float(np.square(probs - labels).mean()),
-                                 "collision_recall_at_0.5": float(((probs >= .5) & (labels == 1)).sum() / labels.sum()) if labels.sum() else None}
+                                 "collision_recall_at_0.5": float(((probs >= .5) & (labels == 1)).sum() / labels.sum()) if labels.sum() else None,
+                                 "collision_precision_at_0.5": float(tp / int(predicted_positive.sum())) if predicted_positive.any() else None,
+                                 "calibrated_collision_brier_score": float(np.square(calibrated - labels).mean()),
+                                 "calibrated_collision_recall_at_0.5": float(calibrated_tp / int(labels.sum())) if labels.any() else None,
+                                 "calibrated_collision_precision_at_0.5": float(calibrated_tp / int(calibrated_positive.sum())) if calibrated_positive.any() else None}
         for key in ["state_normalized_mse", "lidar_mse", "persistence_state_normalized_mse", "persistence_lidar_mse",
                     "velocity_mse", "persistence_velocity_mse", "attitude_mse", "persistence_attitude_mse",
                     "goal_offset_mse", "persistence_goal_offset_mse"]:
             numbers = [v[key] for v in values if v[key] is not None]
             summary[str(horizon)][key.replace("mse", "rmse")] = float(np.sqrt(np.mean(numbers))) if numbers else None
     # Count all collisions, including those outside sampled windows.
-    all_probs, all_labels = [], []
+    all_probs, calibrated_probs, all_labels = [], [], []
     for ep in episodes:
         for begin, end in segments(ep):
             hidden = None
@@ -406,19 +450,45 @@ def evaluate_world(checkpoint, data_dir, output, split="test", max_windows=256):
                 stop = min(start + 128, end)
                 _, logits, hidden = model(torch.tensor(ep["observations"][None, start:stop], dtype=torch.float32),
                                           torch.tensor(ep["actions"][None, start:stop], dtype=torch.float32), hidden)
-                all_probs.extend(torch.sigmoid(logits).flatten().tolist())
+                all_probs.extend(collision_probability(logits).flatten().tolist())
+                calibrated_probs.extend(collision_probability(logits, a, b).flatten().tolist())
                 all_labels.extend(ep["collisions"][start:stop].tolist())
     probs, labels = np.asarray(all_probs), np.asarray(all_labels, dtype=bool)
+    calibrated = np.asarray(calibrated_probs)
     predicted_positive = probs >= .5
     tp = int((predicted_positive & labels).sum())
     diagnostics = {"transitions": len(labels), "positive_transitions": int(labels.sum()),
                    "brier_score": float(np.square(probs - labels).mean()),
                    "recall_at_0.5": tp / int(labels.sum()) if labels.any() else None,
                    "precision_at_0.5": tp / int(predicted_positive.sum()) if predicted_positive.any() else None,
-                   "base_rate_brier_score": float(labels.mean() * (1 - labels.mean()))}
-    save_json(output / "forecast.json", {"split": split, "windows": windows, "horizons": summary,
+                   "base_rate_brier_score": float(labels.mean() * (1 - labels.mean())),
+                   "ece": float(ece(probs, labels))}
+    calibrated_predicted = calibrated >= .5
+    calibrated_tp = int((calibrated_predicted & labels).sum())
+    if risk_threshold is None:
+        threshold_recall = threshold_precision = None
+    else:
+        above = calibrated > risk_threshold
+        above_tp = int((above & labels).sum())
+        threshold_recall = above_tp / int(labels.sum()) if labels.any() else None
+        threshold_precision = above_tp / int(above.sum()) if above.any() else None
+    calibrated_block = {"present": "collision_a" in metadata,
+                        "collision_a": float(a), "collision_b": float(b),
+                        "risk_threshold": float(risk_threshold) if risk_threshold is not None else None,
+                        "one_step_collision_all_transitions": {
+                            "brier_score": float(np.square(calibrated - labels).mean()),
+                            "recall_at_0.5": calibrated_tp / int(labels.sum()) if labels.any() else None,
+                            "precision_at_0.5": calibrated_tp / int(calibrated_predicted.sum()) if calibrated_predicted.any() else None,
+                            "ece": float(ece(calibrated, labels)),
+                            "base_rate_brier_score": float(labels.mean() * (1 - labels.mean())),
+                            "recall_at_risk_threshold": threshold_recall,
+                            "precision_at_risk_threshold": threshold_precision}}
+    reliability_table = {"uncalibrated": reliability(probs, labels), "calibrated": reliability(calibrated, labels)}
+    save_json(output / "forecast.json", {"split": split, "data": [str(d) for d in directories], "windows": windows,
+                                          "horizons": summary,
                                           "sampling": "Fixed seed 0; same uniformly sampled 20-step windows at every horizon",
-                                          "one_step_collision_all_transitions": diagnostics})
+                                          "one_step_collision_all_transitions": diagnostics,
+                                          "calibrated": calibrated_block, "reliability": reliability_table})
     plt = plotting()
     fig, axes = plt.subplots(1, 2, figsize=(10, 4))
     hs = [int(h) for h in summary]
@@ -429,6 +499,19 @@ def evaluate_world(checkpoint, data_dir, output, split="test", max_windows=256):
         ax.legend()
     fig.tight_layout()
     fig.savefig(output / "forecast.png", dpi=150)
+    plt.close(fig)
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+    for ax, name in zip(axes, ["uncalibrated", "calibrated"]):
+        rows = [row for row in reliability_table[name] if row["count"]]
+        ax.plot([row["mean_probability"] for row in rows], [row["positive_fraction"] for row in rows],
+                "o-", label="Binned")
+        ax.plot([0, 1], [0, 1], "--", color="#868e96", label="Perfectly calibrated")
+        ax.set(xlabel="Mean probability", ylabel="Positive fraction", title=f"{name.capitalize()} collision reliability")
+        ax.set_xlim(0, 1)
+        ax.set_ylim(0, 1)
+        ax.legend()
+    fig.tight_layout()
+    fig.savefig(output / "reliability.png", dpi=150)
     plt.close(fig)
     if example:
         prediction, truth = example

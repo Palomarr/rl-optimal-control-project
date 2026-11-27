@@ -65,7 +65,7 @@ def _main():
     ppo.add_argument("--seed", type=int, default=0)
     forecasts = sub.add_parser("eval-world", help="Evaluate 1/5/10/20-step prediction errors")
     forecasts.add_argument("--world", required=True)
-    forecasts.add_argument("--data", default="data/flights")
+    forecasts.add_argument("--data", nargs="+", default=["data/flights"])
     forecasts.add_argument("--output", default="runs/forecasts")
     forecasts.add_argument("--split", choices=["val", "test"], default="test")
     forecasts.add_argument("--max-windows", type=int, default=256)
