@@ -9,6 +9,7 @@ data/**
 !data/**/
 !data/**/manifest.json
 !data/**/check.json
+!data/planned-ranges.json
 runs/*
 !runs/world/
 !runs/world-matrix/
