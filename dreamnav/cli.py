@@ -39,9 +39,12 @@ def _main():
     collect.add_argument("--split", choices=["train", "val", "test"], default="train")
     collect.add_argument("--transitions", type=int, default=200_000)
     collect.add_argument("--seed", type=int, default=0)
+    collect.add_argument("--pilots", default=None)
+    collect.add_argument("--eval-only", action="store_true")
     train = sub.add_parser("train-world", help="Train a GRU dynamics model")
     train.add_argument("--data", nargs="+", default=["data/flights"])
-    train.add_argument("--train-transitions", type=int, default=None)
+    train.add_argument("--train-transitions", nargs="+", type=int, default=None)
+    train.add_argument("--val-data", nargs="+", default=None)
     train.add_argument("--output", default="runs/world")
     train.add_argument("--epochs", type=int, default=30)
     train.add_argument("--batch-size", type=int, default=64)
@@ -70,7 +73,11 @@ def _main():
     evaluation.add_argument("--output", default="runs/evaluation")
     evaluation.add_argument("--episodes", type=int, default=30)
     evaluation.add_argument("--seed", type=int, default=0)
-    evaluation.add_argument("--split", choices=["val", "test"], default="test")
+    evaluation.add_argument("--split", choices=["train", "val", "test"], default="test")
+    evaluation.add_argument("--layout-offset", type=int, default=0)
+    evaluation.add_argument("--log-episodes")
+    evaluation.add_argument("--log-transitions", type=int, default=None)
+    evaluation.add_argument("--allow-reserved", action="store_true")
     demo = sub.add_parser("demo", help="Run a visible flight or export an annotated video")
     environment_args(demo)
     planner_args(demo)
@@ -81,10 +88,15 @@ def _main():
     demo.add_argument("--video", help="Output .mp4 file; no GUI required")
     demo.add_argument("--output", default="runs/demo")
     demo.add_argument("--seed", type=int, default=0)
+    demo.add_argument("--log-episodes")
     smoke = sub.add_parser("smoke", help="Small end-to-end integration run, not a performance benchmark")
     smoke.add_argument("--output", default="runs/smoke")
     check = sub.add_parser("check-data", help="Validate a collected dataset")
     check.add_argument("--data", default="data/flights")
+    stats = sub.add_parser("data-stats", help="Summarise a collected dataset split")
+    stats.add_argument("--data", default="data/flights")
+    stats.add_argument("--split", choices=["train", "val", "test"], default="train")
+    stats.add_argument("--output")
     args = parser.parse_args()
     started = time.perf_counter()
     print("Loading PyTorch... Please wait; first startup can take longer.", file=sys.stderr, flush=True)
@@ -98,11 +110,12 @@ def _main():
             mpc = MPCConfig(horizon=args.horizon, candidates=args.candidates, elites=args.elites, iterations=args.iterations)
         if args.command == "collect":
             from .data import collect
-            result = collect(args.data, config, args.split, args.transitions, args.seed)
+            result = collect(args.data, config, args.split, args.transitions, args.seed, pilots=args.pilots, eval_only=args.eval_only)
         elif args.command == "train-world":
             from .train import train_world
             result = train_world(args.data, args.output, args.epochs, args.batch_size, args.sequence_length,
-                                 args.seed, args.device, args.rollout_steps, args.train_transitions)
+                                 args.seed, args.device, args.rollout_steps, args.train_transitions,
+                                 val_data=args.val_data)
         elif args.command == "train-ppo":
             from .train import train_ppo
             result = train_ppo(config, args.output, args.transitions, args.seed, args.envs)
@@ -111,11 +124,13 @@ def _main():
             result = evaluate_world(args.world, args.data, args.output, args.split, args.max_windows)
         elif args.command == "evaluate":
             from .evaluate import evaluate
-            result = evaluate(config, args.output, args.controllers, args.world, args.ppo, mpc, args.episodes, args.seed, args.split)
+            result = evaluate(config, args.output, args.controllers, args.world, args.ppo, mpc, args.episodes, args.seed, args.split,
+                              layout_offset=args.layout_offset, log_episodes=args.log_episodes,
+                              log_transitions=args.log_transitions, allow_reserved=args.allow_reserved)
         elif args.command == "demo":
             import pybullet as p
             from .env import DreamNavEnv
-            from .evaluate import Controller, run_episode
+            from .evaluate import Controller, EpisodeLog, run_episode
             output = Path(args.output)
             output.mkdir(parents=True, exist_ok=True)
             if args.video:
@@ -124,12 +139,17 @@ def _main():
             env = DreamNavEnv(config, render_mode="human" if args.gui else "rgb_array")
             try:
                 print("Opening simulator window..." if args.gui else "Running simulation...", file=sys.stderr, flush=True)
-                result, path = run_episode(env, controller, layout_seed("test", args.seed), args.video, args.gui)
+                steps = {} if args.log_episodes else None
+                result, path = run_episode(env, controller, layout_seed("test", args.seed), args.video, args.gui, steps=steps)
                 from PIL import Image
                 Image.fromarray(env.render()).save(output / "final_frame.png")
                 import numpy as np
                 np.save(output / "trajectory.npy", path)
                 save_json(output / "result.json", result)
+                if args.log_episodes:
+                    log = EpisodeLog(args.log_episodes, "test", config, args.controller, args.seed)
+                    log.add(env, steps, result)
+                    log.close(True)
             except p.error:
                 if args.gui and env.aviary is not None and not p.isConnected(env.client):
                     print("Simulator disconnected; demo stopped.", file=sys.stderr, flush=True)
@@ -141,6 +161,9 @@ def _main():
         elif args.command == "check-data":
             from .check import check_data
             result = check_data(args.data)
+        elif args.command == "data-stats":
+            from .datastats import data_stats
+            result = data_stats(args.data, args.split, args.output)
         else:
             result = smoke_run(args.output)
         print(json.dumps(result, indent=2), flush=True)

@@ -11,6 +11,15 @@ def layout_seed(split: str, index: int) -> int:
     return SPLIT_OFFSET[split] + index
 
 
+RESERVED_LAYOUT_IDS = (2_500_000, 3_000_000)  # half-open; phase 03 matrix, pilots and smokes
+
+
+def check_not_reserved(layout_id):
+    low, high = RESERVED_LAYOUT_IDS
+    if low <= layout_id < high:
+        raise ValueError(f"Layout {layout_id} is reserved for evaluation ([{low}, {high})).")
+
+
 @dataclass
 class EnvConfig:
     physics_hz: int = 240

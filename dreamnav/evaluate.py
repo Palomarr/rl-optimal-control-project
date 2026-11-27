@@ -7,8 +7,8 @@ import time
 import numpy as np
 import torch
 
-from .config import EnvConfig, config_dict, layout_seed, save_json
-from .data import guided_action, read_episodes, segments
+from .config import EnvConfig, check_not_reserved, config_dict, layout_seed, save_json
+from .data import STEP_KEYS, guided_action, read_episodes, save_episode, segments
 from .env import DreamNavEnv
 from .model import load_world_model, prediction_difference
 from .planner import CEMPlanner
@@ -81,13 +81,16 @@ class Controller:
             self.normalizer.close()
 
 
-def run_episode(env, controller, seed, video=None, realtime=False):
+def run_episode(env, controller, seed, video=None, realtime=False, steps=None):
     import imageio.v2 as imageio
     obs, info = env.reset(seed=seed)
     env.controller_label = {"guided": "Scripted guidance", "mpc": "Learned GRU + MPC", "ppo": "PPO policy", "hover": "Hover check"}[controller.name]
     controller.reset()
     latencies = []
     rewards = 0.
+    if steps is not None:
+        for key in STEP_KEYS:
+            steps[key] = []
     writer = imageio.get_writer(str(video), fps=env.config.navigation_hz) if video else None
     if writer:
         writer.append_data(env.render())
@@ -107,6 +110,12 @@ def run_episode(env, controller, seed, video=None, realtime=False):
                 else:
                     env.set_candidate_paths([])
             next_obs, reward, terminated, truncated, info = env.step(action)
+            if steps is not None:
+                values = [obs, np.clip(np.asarray(action, dtype=np.float32), -1, 1), info["model_next_observation"],
+                          info["collision"], terminated, truncated, info["goal_changed"], info["goal_progress"],
+                          info["sensor_validity"]]
+                for key, value in zip(STEP_KEYS, values):
+                    steps[key].append(value)
             controller.update(obs, action, info)
             obs = next_obs
             rewards += reward
@@ -130,31 +139,99 @@ def run_episode(env, controller, seed, video=None, realtime=False):
     return row, np.asarray(env.trajectory)
 
 
-def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None, episodes=30, seed=0, split="test"):
+class EpisodeLog:
+    """Stores controller-flown episodes in the collect schema, with a schema 3 manifest."""
+
+    def __init__(self, root, split, config, pilot, seed=0, layout_offset=0, requested_transitions=None):
+        self.directory = Path(root) / split
+        self.directory.mkdir(parents=True, exist_ok=True)
+        if list(self.directory.glob("episode-*.npz")):
+            raise ValueError(f"{self.directory} already contains episodes. Use a fresh data directory.")
+        self.split, self.config, self.pilot = split, config, pilot
+        self.seed, self.layout_offset, self.requested_transitions = seed, layout_offset, requested_transitions
+        self.transitions = self.episodes = self.collisions = self.successes = self.timeouts = 0
+        self.first = self.last = None
+        self.started = time.perf_counter()
+
+    def add(self, env, steps, row):
+        save_episode(self.directory / f"episode-{self.episodes:06d}.npz", steps, env, row["layout_id"], self.pilot)
+        self.episodes += 1
+        self.transitions += len(steps["actions"])
+        self.collisions += int(row["collision"])
+        self.successes += int(row["success"])
+        self.timeouts += int(row["timeout"])
+        if self.first is None:
+            self.first = row["layout_id"]
+        self.last = row["layout_id"]
+
+    def close(self, complete):
+        manifest = {"schema_version": 3, "split": self.split, "env_config": config_dict(self.config),
+                    "seed": self.seed, "layout_offset": self.layout_offset, "pilot": self.pilot,
+                    "transitions": self.transitions, "requested_transitions": self.requested_transitions,
+                    "episodes": self.episodes, "collision_episodes": self.collisions,
+                    "success_episodes": self.successes, "timeout_episodes": self.timeouts,
+                    "transitions_by_pilot": {self.pilot: self.transitions} if self.episodes else {},
+                    "seconds": time.perf_counter() - self.started,
+                    "mix": {"pilots": [[self.pilot, 1.0]], "scenario": self.config.scenario,
+                            "layout_ranges": [[self.first, self.last]] if self.episodes else []},
+                    "eval_only": self.split == "test", "complete": bool(complete),
+                    "note": "Episodes flown by an evaluate/demo controller; complete episodes, count may exceed the requested budget."}
+        save_json(self.directory / "manifest.json", manifest)
+        return manifest
+
+
+def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None, episodes=30, seed=0,
+             split="test", layout_offset=0, log_episodes=None, log_transitions=None, allow_reserved=False):
     if episodes < 1:
         raise ValueError("episodes must be positive")
+    if log_episodes is not None and len(controllers) != 1:
+        raise ValueError("log_episodes needs exactly one controller")
+    if log_transitions is not None and log_episodes is None:
+        raise ValueError("log_transitions requires log_episodes")
+    if log_transitions is not None and log_transitions < 1:
+        raise ValueError("log_transitions must be positive")
     torch.set_num_threads(1)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    env = DreamNavEnv(config)
+    log = None
+    if log_episodes is not None:
+        log = EpisodeLog(log_episodes, split, config, controllers[0], seed, layout_offset, log_transitions)
     rows, paths, scene = [], {}, None
+    complete = False
     try:
-        for name in controllers:
-            controller = Controller(name, config, world if name == "mpc" else ppo, mpc_config, seed)
-            try:
-                for episode in range(episodes):
-                    row, path = run_episode(env, controller, layout_seed(split, seed + episode))
-                    rows.append(row)
-                    paths[f"{name}_{episode}"] = path
-                    if scene is None:
-                        scene = {"layout_id": row["layout_id"], "goals": env.goals.tolist(),
-                                 "obstacles": [{"center": center.tolist(), "half_extents": half.tolist()}
-                                               for center, half in env.obstacles]}
-                    print(json.dumps(row), flush=True)
-            finally:
-                controller.close()
+        env = DreamNavEnv(config)
+        try:
+            for name in controllers:
+                controller = Controller(name, config, world if name == "mpc" else ppo, mpc_config, seed)
+                try:
+                    for episode in range(episodes):
+                        layout_id = layout_seed(split, layout_offset + seed + episode)
+                        if not allow_reserved:
+                            try:
+                                check_not_reserved(layout_id)
+                            except ValueError as error:
+                                raise ValueError(f"{error} Pass --allow-reserved (allow_reserved=True) to fly it on purpose.") from None
+                        steps = {} if log is not None else None
+                        row, path = run_episode(env, controller, layout_id, steps=steps)
+                        if log is not None:
+                            log.add(env, steps, row)
+                        rows.append(row)
+                        paths[f"{name}_{episode}"] = path
+                        if scene is None:
+                            scene = {"layout_id": row["layout_id"], "goals": env.goals.tolist(),
+                                     "obstacles": [{"center": center.tolist(), "half_extents": half.tolist()}
+                                                   for center, half in env.obstacles]}
+                        print(json.dumps(row), flush=True)
+                        if log is not None and log_transitions is not None and log.transitions >= log_transitions:
+                            break
+                finally:
+                    controller.close()
+        finally:
+            env.close()
+        complete = True
     finally:
-        env.close()
+        if log is not None:
+            log.close(complete)
     with (output / "episodes.csv").open("w", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
         writer.writeheader()
@@ -173,7 +250,7 @@ def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None,
                            "mean_duration_success_s": float(np.mean([r["duration_s"] for r in successes])) if successes else None,
                            "training_transitions": subset[0]["training_transitions"]}
     result = {"env_config": config_dict(config), "mpc_config": config_dict(mpc_config) if mpc_config else None,
-              "split": split, "layout_seed_start": layout_seed(split, seed), "controllers": summaries,
+              "split": split, "layout_seed_start": layout_seed(split, layout_offset + seed), "controllers": summaries,
               "note": "One checkpoint/training seed per controller; repeat for training-seed dispersion. Timing excludes rendering."}
     save_json(output / "summary.json", result)
     plt = plotting()

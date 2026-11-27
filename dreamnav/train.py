@@ -47,8 +47,19 @@ def batch_loss(model, batch, positive_weight, rollout_steps=0):
     return loss
 
 
+def check_training_input(directory, manifest, episodes):
+    if manifest.get("split") == "test":
+        raise ValueError(f"{directory} is a test-split dataset; it cannot be used for training or validation.")
+    if manifest.get("eval_only"):
+        raise ValueError(f"{directory} is marked eval_only; it cannot be used for training or validation.")
+    if manifest.get("complete") is False:
+        raise ValueError(f"{directory} is incomplete (its collection did not finish); recollect it.")
+    if any(int(episode["layout_id"]) >= 2_000_000 for episode in episodes):
+        raise ValueError(f"{directory} contains a test layout (layout_id >= 2000000).")
+
+
 def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, device="cpu",
-                rollout_steps=5, train_transitions=None):
+                rollout_steps=5, train_transitions=None, val_data=None):
     if epochs < 1 or batch_size < 1 or length < 2 or rollout_steps < 0:
         raise ValueError("Use positive epochs/batch size, sequence length >= 2 and rollout_steps >= 0.")
     seed_everything(seed)
@@ -57,11 +68,26 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
     directories = [Path(data_dir)] if isinstance(data_dir, (str, os.PathLike)) else [Path(d) for d in data_dir]
     if not directories:
         raise ValueError("Give at least one data directory.")
+    caps = list(train_transitions) if isinstance(train_transitions, (list, tuple)) else [train_transitions]
+    if len(caps) not in (1, len(directories)):
+        raise ValueError("Give one cap or one per data directory.")
+    if len(caps) == 1:
+        caps = caps * len(directories)
+    caps = [None if cap == 0 else cap for cap in caps]
+    if val_data is None:
+        val_directories = None
+    elif isinstance(val_data, (str, os.PathLike)):
+        val_directories = [Path(val_data)]
+    else:
+        val_directories = [Path(d) for d in val_data]
+    if val_directories is not None and not val_directories:
+        raise ValueError("Give at least one validation directory.")
     sources, env_configs, directory_val, training, validation = [], [], [], [], []
     reference_config = None
-    for directory in directories:
-        manifests = [json.loads((directory / split / "manifest.json").read_text()) for split in ["train", "val"]]
-        if manifests[0]["env_config"] != manifests[1]["env_config"]:
+    for directory, cap in zip(directories, caps):
+        splits = ["train", "val"] if val_directories is None else ["train"]
+        manifests = [json.loads((directory / split / "manifest.json").read_text()) for split in splits]
+        if val_directories is None and manifests[0]["env_config"] != manifests[1]["env_config"]:
             raise ValueError("Training and validation environment configurations differ.")
         env_config = manifests[0]["env_config"]
         without_scenario = {key: value for key, value in env_config.items() if key != "scenario"}
@@ -70,20 +96,44 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
         elif without_scenario != reference_config:
             raise ValueError("Data directories differ in environment configuration beyond scenario.")
         env_configs.append(env_config)
-        train_episodes = cap_episodes(read_episodes(directory / "train"), train_transitions)
-        val_episodes = read_episodes(directory / "val")
+        train_episodes = read_episodes(directory / "train")
+        check_training_input(directory / "train", manifests[0], train_episodes)
+        train_episodes = cap_episodes(train_episodes, cap)
+        if val_directories is None:
+            val_episodes = read_episodes(directory / "val")
+            check_training_input(directory / "val", manifests[1], val_episodes)
+            directory_val.append(val_episodes)
+        else:
+            val_episodes = []
         training.extend(train_episodes)
         validation.extend(val_episodes)
-        directory_val.append(val_episodes)
         train_layout_ids = sorted({int(ep["layout_id"]) for ep in train_episodes})
         val_layout_ids = sorted({int(ep["layout_id"]) for ep in val_episodes})
         sources.append({"directory": str(directory), "scenario": env_config["scenario"],
-                        "train_transitions_cap": train_transitions, "train_episodes": len(train_episodes),
+                        "train_transitions_cap": cap, "train_episodes": len(train_episodes),
                         "train_transitions": sum(len(ep["actions"]) for ep in train_episodes),
                         "val_episodes": len(val_episodes),
                         "val_transitions": sum(len(ep["actions"]) for ep in val_episodes),
                         "train_layouts": len(train_layout_ids), "val_layouts": len(val_layout_ids),
                         "train_layout_ids": train_layout_ids, "val_layout_ids": val_layout_ids})
+    val_sources = None
+    if val_directories is not None:
+        val_sources = []
+        for directory in val_directories:
+            manifest = json.loads((directory / "val" / "manifest.json").read_text())
+            env_config = manifest["env_config"]
+            if {key: value for key, value in env_config.items() if key != "scenario"} != reference_config:
+                raise ValueError("Data directories differ in environment configuration beyond scenario.")
+            val_episodes = read_episodes(directory / "val")
+            check_training_input(directory / "val", manifest, val_episodes)
+            validation.extend(val_episodes)
+            directory_val.append(val_episodes)
+            val_layout_ids = sorted({int(ep["layout_id"]) for ep in val_episodes})
+            val_sources.append({"directory": str(directory), "scenario": env_config["scenario"],
+                                "val_episodes": len(val_episodes),
+                                "val_transitions": sum(len(ep["actions"]) for ep in val_episodes),
+                                "val_layouts": len(val_layout_ids), "val_layout_ids": val_layout_ids})
+    val_records = sources if val_sources is None else val_sources
     train_ids = {int(ep["layout_id"]) for ep in training}
     val_ids = {int(ep["layout_id"]) for ep in validation}
     if train_ids & val_ids:
@@ -94,7 +144,7 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
     train_loader = DataLoader(EpisodeWindows(training, length), batch_size=batch_size, shuffle=True)
     val_loader = DataLoader(EpisodeWindows(validation, length), batch_size=batch_size)
     val_source_loaders = ([DataLoader(EpisodeWindows(episodes, length), batch_size=batch_size)
-                           for episodes in directory_val] if len(directories) > 1 else None)
+                           for episodes in directory_val] if len(directory_val) > 1 else None)
     positives = sum(ep["collisions"].sum() for ep in training)
     total = sum(len(ep["actions"]) for ep in training)
     pos_weight = torch.tensor(min(20., max(1., (total - positives) / max(1, positives))), device=device)
@@ -122,16 +172,19 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
                                   for loader in val_source_loaders] if val_source_loaders else None)
         row = {"epoch": epoch + 1, "train_loss": float(np.mean(losses)), "val_loss": float(np.mean(val_losses))}
         if val_source_losses is not None:
-            row["val_loss_by_source"] = {source["directory"]: loss for source, loss in zip(sources, val_source_losses)}
+            row["val_loss_by_source"] = {source["directory"]: loss for source, loss in zip(val_records, val_source_losses)}
         history.append(row)
         print(json.dumps(row), flush=True)
         if row["val_loss"] < best:
             best = row["val_loss"]
-            torch.save({"model": model.state_dict(), "epoch": epoch + 1, "val_loss": best,
-                        "env_config": env_configs[0], "train_transitions": total,
-                        "train_layout_ids": sorted({layout for source in sources for layout in source["train_layout_ids"]}),
-                        "val_layout_ids": sorted({layout for source in sources for layout in source["val_layout_ids"]}),
-                        "seed": seed, "architecture": "gru", "schema_version": 2, "data_sources": sources}, output / "world.pt")
+            checkpoint = {"model": model.state_dict(), "epoch": epoch + 1, "val_loss": best,
+                          "env_config": env_configs[0], "train_transitions": total,
+                          "train_layout_ids": sorted({layout for source in sources for layout in source["train_layout_ids"]}),
+                          "val_layout_ids": sorted({layout for source in val_records for layout in source["val_layout_ids"]}),
+                          "seed": seed, "architecture": "gru", "schema_version": 2, "data_sources": sources}
+            if val_sources is not None:
+                checkpoint["val_sources"] = val_sources
+            torch.save(checkpoint, output / "world.pt")
     result = {"history": history, "seconds": time.perf_counter() - started, "train_transitions": total,
               "validation_transitions": sum(len(ep["actions"]) for ep in validation),
               "collision_positive_transitions": int(positives), "positive_weight": float(pos_weight),
@@ -139,6 +192,9 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
               "best_val_loss": best,
               "data_sources": [{key: value for key, value in source.items()
                                 if key not in ("train_layout_ids", "val_layout_ids")} for source in sources]}
+    if val_sources is not None:
+        result["val_sources"] = [{key: value for key, value in source.items() if key != "val_layout_ids"}
+                                 for source in val_sources]
     save_json(output / "training.json", result)
     os.environ.setdefault("MPLCONFIGDIR", "/tmp/dreamnav-matplotlib")
     import matplotlib

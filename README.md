@@ -52,7 +52,22 @@ dreamnav check-data --data data/flights-local
 dreamnav check-data --data data/flights-challenge
 ```
 
-`train-world --data` takes several directories (trained together, validated on the union), and `--train-transitions N` caps the training data per directory at whole episodes.
+`train-world --data` takes several directories (trained together, validated on the union), and `--train-transitions N` caps the training data per directory at whole episodes. `--train-transitions` also takes one value per `--data` directory (`0` = no cap). With `--val-data DIR...`, the `--data` directories may hold only `train/`, and validation is exactly the `val/` of the `--val-data` directories. Test-split and `eval_only` directories are refused for training and validation.
+
+`dreamnav data-stats --data DIR --split train` summarises one split (outcomes, collisions per 10k transitions, clearance, yaw use, per pilot and per scenario); `--output FILE.json` also writes a Markdown table next to it.
+
+`collect --pilots name:weight,...` sets the pilot mix (`random`, `guided`, `astar` or its alias `route`, `risky`, `yaw`; the default is `random:0.35,guided:0.65` on sparse and `random:0.35,astar:0.65` on challenge). `risky` and `yaw` wrap the scenario's scripted pilot: `risky` flies close to obstacles to produce collisions, `yaw` adds yaw commands. `collect --eval-only` marks a train- or val-split set that must never be trained or validated on; test-split sets are always marked.
+
+`evaluate --controllers mpc --log-episodes DIR` saves the flown episodes as a dataset (exactly one controller; `DIR/<split>/`), `--log-transitions N` stops once N transitions are logged, `--split` picks the layout split and `--layout-offset K` starts at layout index K:
+
+```bash
+dreamnav evaluate --controllers mpc --world runs/world-matrix/mixed/seed0/world.pt --split train \
+    --layout-offset 120000 --log-episodes data/mpc-train-sparse --log-transitions 50000 --episodes 5000 --output /tmp/mpc-train
+```
+
+`evaluate` and `collect` refuse layout ids 2500000–2999999 (reserved for the phase 03 navigation matrix, its pilots and smokes). `evaluate` exits 2 with `... reserved ... Pass --allow-reserved`; that is the guard, not a bug. Every phase 03 command that flies those layouts (`--layout-offset 500000` and up on the test split, or `allow_reserved=True` from Python) needs `--allow-reserved` from this phase on.
+
+Dataset scripts: `scripts/check_ranges.py data --retired data/flights` checks that the layout ranges of all manifests under `data/` stay in their split, are disjoint per scenario, avoid the reserved ids and avoid the ranges promised to a later stage in `data/planned-ranges.json`; `scripts/merge_episodes.py SRC... --output DST` merges split directories of the same pilot mix; `scripts/prescan_layouts.py --split S --start K --count N` finds the first span of N indices on which the challenge generator never fails. Ranges in use: [seed-ranges.md](docs/phases/04-data-and-world-model/seed-ranges.md); measured statistics: [phase 04 results](docs/phases/04-data-and-world-model/results.md).
 
 Repeat each `collect` with `--split val --transitions 20000` and `--split test --transitions 20000`. `check-data` writes `check.json` in the data directory and exits non-zero on any failure. The `challenge` scenario adds variable room width, gate walls and blockers; its collection pilot follows a stored A* path using the map and the true position, so it is a data collector, not a deployable controller. Measured outcomes: [data generation results](docs/phases/01-data-generation/results.md).
 

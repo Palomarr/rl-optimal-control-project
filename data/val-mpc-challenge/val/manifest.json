@@ -1,0 +1,55 @@
+{
+  "schema_version": 3,
+  "split": "val",
+  "env_config": {
+    "physics_hz": 240,
+    "control_hz": 60,
+    "navigation_hz": 10,
+    "max_steps": 600,
+    "waypoints": 3,
+    "scenario": "challenge",
+    "max_speed_xy": 0.8,
+    "max_speed_z": 0.4,
+    "max_yaw_rate": 0.6,
+    "lidar_range": 5.0,
+    "goal_radius": 0.3,
+    "progress_weight": 5.0,
+    "collision_weight": 20.0,
+    "smoothness_weight": 0.03,
+    "clearance_weight": 0.1,
+    "clearance_distance": 0.3,
+    "time_cost": 0.01,
+    "goal_bonus": 5.0
+  },
+  "seed": 0,
+  "layout_offset": 330000,
+  "pilot": "mpc",
+  "transitions": 10131,
+  "requested_transitions": 10000,
+  "episodes": 180,
+  "collision_episodes": 169,
+  "success_episodes": 11,
+  "timeout_episodes": 0,
+  "transitions_by_pilot": {
+    "mpc": 10131
+  },
+  "seconds": 361.6266543870006,
+  "mix": {
+    "pilots": [
+      [
+        "mpc",
+        1.0
+      ]
+    ],
+    "scenario": "challenge",
+    "layout_ranges": [
+      [
+        1330000,
+        1330179
+      ]
+    ]
+  },
+  "eval_only": false,
+  "complete": true,
+  "note": "Episodes flown by an evaluate/demo controller; complete episodes, count may exceed the requested budget."
+}

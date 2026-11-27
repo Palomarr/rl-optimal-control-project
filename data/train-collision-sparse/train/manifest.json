@@ -1,0 +1,64 @@
+{
+  "schema_version": 3,
+  "split": "train",
+  "env_config": {
+    "physics_hz": 240,
+    "control_hz": 60,
+    "navigation_hz": 10,
+    "max_steps": 600,
+    "waypoints": 3,
+    "scenario": "sparse",
+    "max_speed_xy": 0.8,
+    "max_speed_z": 0.4,
+    "max_yaw_rate": 0.6,
+    "lidar_range": 5.0,
+    "goal_radius": 0.3,
+    "progress_weight": 5.0,
+    "collision_weight": 20.0,
+    "smoothness_weight": 0.03,
+    "clearance_weight": 0.1,
+    "clearance_distance": 0.3,
+    "time_cost": 0.01,
+    "goal_bonus": 5.0
+  },
+  "seed": 100000,
+  "pilot": "mix",
+  "transitions": 50081,
+  "requested_transitions": 50000,
+  "episodes": 412,
+  "collision_episodes": 155,
+  "success_episodes": 257,
+  "timeout_episodes": 0,
+  "transitions_by_pilot": {
+    "risky": 28365,
+    "yaw": 10360,
+    "guided": 11356
+  },
+  "seconds": 181.88077647399768,
+  "note": "Complete episodes; count may exceed requested budget. Seeds are disjoint by split.",
+  "mix": {
+    "pilots": [
+      [
+        "risky",
+        0.6
+      ],
+      [
+        "guided",
+        0.2
+      ],
+      [
+        "yaw",
+        0.2
+      ]
+    ],
+    "scenario": "sparse",
+    "layout_ranges": [
+      [
+        100000,
+        100411
+      ]
+    ]
+  },
+  "eval_only": false,
+  "complete": true
+}
