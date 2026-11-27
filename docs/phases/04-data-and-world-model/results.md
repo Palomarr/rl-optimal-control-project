@@ -130,3 +130,30 @@ obstacle, and the `< 0.3 m` share is the same as on sparse and will be raised fu
 Caveat: `goal_progress < 0` counts any step that moves away from the current goal, so part of `astar`'s 0.083
 is a planned detour around a wall and not a departure from the route; the statistic has no lateral-deviation
 term. The spec sets no numeric bar for "low" coverage, so this decision is a judgement on the numbers above.
+
+## Pilot statistics (T2 acceptance 4, V3)
+
+Real runs at commit `Add pilot registry with risky and yaw pilots`, 2026-11-26: `collect --transitions 20000
+--split train` into `/tmp`, one pilot per run, then `data-stats`. Seeds: base 900100, `risky` 902000, `yaw`
+904000 (the plan's seed list read as one seed per pilot). Base is `guided:1` on sparse and `route:1` on challenge.
+
+| Scenario | Pilot | Episodes | Success / collision / timeout | Collided fraction | coll/10k (× base) | Floor/ceiling fraction | `< 0.3 m` (× base) | `yaw_rate_fraction` |
+|---|---|---|---|---|---|---|---|---|
+| sparse | base `guided` | 143 | 143 / 0 / 0 | 0.000 | 0.00 | — | 0.00000 | 0.000 |
+| sparse | `risky` | 189 | 82 / 107 / 0 | **0.566** | 53.48 (base is 0) | 0.000 | 0.04973 (base is 0) | 0.000 |
+| sparse | `yaw` | 143 | 143 / 0 / 0 | 0.000 | 0.00 | — | 0.00015 | 0.796 |
+| challenge | base `astar` | 104 | 98 / 6 / 0 | 0.058 | 2.98 | 0.000 | 0.00982 | 0.000 |
+| challenge | `risky` | 265 | 22 / 243 / 0 | 0.917 | 121.27 (40.7×) | 0.000 | 0.07121 (7.3×) | 0.000 |
+| challenge | `yaw` | 101 | 98 / 3 / 0 | 0.030 | 1.49 (0.5×) | 0.000 | 0.00898 | 0.798 |
+
+Criteria:
+
+| Criterion | sparse | challenge |
+|---|---|---|
+| `risky` collided fraction ≥ 0.6 | **miss: 0.566** (107 of 189) | pass: 0.917 |
+| ≤ 30% of `risky` collisions floor/ceiling | pass: 0 of 107 | pass: 0 of 243 |
+| `risky` `< 0.3 m` ≥ 2× base and ≥ 0.02 | pass: 0.050 | pass: 0.071 (7.3×) |
+| `yaw` `yaw_rate_fraction` ≥ 0.3 | pass: 0.796 | pass: 0.798 |
+
+One miss: `risky` on sparse collides in 56.6% of episodes against the 0.6 threshold. Per the plan the threshold
+is not adjusted and the pilot is not retuned without approval; reported to the user before T3.
