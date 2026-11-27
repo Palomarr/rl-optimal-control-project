@@ -242,7 +242,8 @@ asked to warn early.
     at the step the window is conditioned on (k steps before the reference step) and the scan one step
     earlier: `r` is the minimum valid range, `c` the decrease of that minimum over the last step × 10 Hz,
     and the score is `−(r − c · k / 10)`, the negated range expected k steps ahead at the current closing
-    speed. It is scored on the same windows as the models.
+    speed. It is scored on the same windows as the models. (The user named the rule; this formula is
+    Claude's reading of it and is open to correction before `predictions.md` is written.)
   - *Sparse courses: a separate false-alarm check, not part of the metric.* With the alarm threshold fixed
     on the challenge controls as above, the script reports how often it is exceeded on `val-mpc-sparse`: the
     fraction of windows, and the fraction of episodes with at least one alarm. An alarm makes the planner
