@@ -391,3 +391,57 @@ transitions each, 39–40% of steps closer than 0.3 m), not successful MPC navig
 | all | 1021 | 50014 | 39 | 981 | 1 | 196.145 | 0.000 | 0.578 | 0.396 | 0.709 | 0.680 | 0.138 | 44/1225 |
 | pilot=mpc | 1021 | 50014 | 39 | 981 | 1 | 196.145 | 0.000 | 0.578 | 0.396 | 0.709 | 0.680 | 0.138 | 44/1225 |
 | scenario=challenge | 1021 | 50014 | 39 | 981 | 1 | 196.145 | 0.000 | 0.578 | 0.396 | 0.709 | 0.680 | 0.138 | 44/1225 |
+
+## Stage D gates and smokes (T8)
+
+Run 2026-11-27 in WSL at `6972e8e` (`Record new dataset statistics and seed ranges`) plus the README edit;
+no code changed after T6. Outputs under `/tmp/p04-t8`.
+
+| Gate | Result |
+|---|---|
+| Full suite | 226 passed |
+| `dreamnav smoke --output /tmp/p04-smoke` | exit 0 |
+| G1 `compare_episodes.py $G/collect-$s-a/train <new>/train` | identical, sparse and challenge |
+| G2 `compare_nav_episodes.py` on the rerun `evaluate` | identical, sparse and challenge |
+| G3 `compare_training.py` (2-epoch mixed run) | identical |
+| G3 `compare_forecast.py` on `forecast.json` | identical |
+| G5 `check_ranges.py data --retired data/flights` | exit 0, no problem line |
+| G6 | `git check-ignore` matches a new `.npz`; `git status --porcelain -- data` is empty (manifests committed) |
+
+Two invocation slips in the first gate script, both mine and both rerun correctly: G1 needs the golden's
+`train` directory (`$G/collect-$s-a/train`, not the plan's `$G/collect-$s-a`), and `compare_forecast.py`
+takes the two `forecast.json` files, not directories.
+
+Smokes (spec §10 stage D):
+
+1. `collect --split train --transitions 2000`, then `data-stats`, all exit 0:
+
+   | Scenario | Pilots | Seed | Episodes | Transitions | Success / collision / timeout | coll/10k | `< 0.3 m` | yaw>0.2 |
+   |---|---|---|---|---|---|---|---|---|
+   | sparse | `risky:1` | 900400 | 15 | 2003 | 7 / 8 / 0 | 39.9 | 0.084 | 0.000 |
+   | sparse | `yaw:1` | 900500 | 15 | 2113 | 15 / 0 / 0 | 0.0 | 0.000 | 0.858 |
+   | sparse | default | 900600 | 19 | 2006 | 8 / 11 / 0 | 54.8 | 0.053 | 0.294 |
+   | challenge | `risky:1` | 900700 | 25 | 2013 | 2 / 23 / 0 | 114.3 | 0.077 | 0.000 |
+   | challenge | `yaw:1` | 900800 | 11 | 2210 | 11 / 0 / 0 | 0.0 | 0.009 | 0.840 |
+   | challenge | default | 900900 | 12 | 2074 | 10 / 2 / 0 | 9.6 | 0.012 | 0.034 |
+
+   At 2,000 transitions these are 11–25 episodes each; the sparse default run happening to collide more
+   often than sparse `risky` is within that noise (the 20k T2 runs are the measurement).
+2. The T5 live run repeated: `evaluate --controllers mpc --split train --layout-offset 900200 --episodes 2
+   --log-episodes`, exit 0 on both scenarios; 172 (sparse, 2 successes) and 178 (challenge, 2 collisions)
+   transitions, the same counts as in T5; `data-stats` exit 0; 1-epoch `train-world --train-transitions 5000 0`
+   exit 0 with `train_transitions` 5307 and 5313.
+3. `train-world --data data/flights-local data/train-collision-sparse --val-data data/val-sparse-v2 --epochs 1`:
+   exit 0, `train_transitions` 250149 = 200068 + 50081, `val_sources` = `data/val-sparse-v2` (154 episodes,
+   20092 transitions).
+4. Both refuse with exit 2, but not through the test-split guard: `--val-data data/test-sparse-v2` fails with
+   `No such file or directory: 'data/test-sparse-v2/val/manifest.json'` and `--data data/test-mpc-sparse` with
+   `... 'data/test-mpc-sparse/train/manifest.json'`. A T7 test set holds only `test/`, so there is no `train/`
+   or `val/` for the guard to inspect. The test-split and `eval_only` guards themselves are covered by
+   `tests/` (BAD_INPUTS fixtures), not by this smoke. Open, not fixed: the message could name the reason.
+4b. `collect --split test --seed 500000` exits 2 with `Layout 2500000 is reserved for evaluation ([2500000,
+   3000000)).`; it leaves `test/manifest.json` with `episodes: 0`, `complete: false` and no episode file.
+   `evaluate --layout-offset 500000` exits 2 with the same message plus `Pass --allow-reserved
+   (allow_reserved=True) to fly it on purpose.`
+
+No smoke needed a code fix.
