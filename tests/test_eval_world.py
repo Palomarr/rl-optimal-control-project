@@ -1,13 +1,16 @@
 import json
+import os
 import shutil
 import subprocess
 import sys
 from dataclasses import asdict
+from pathlib import Path
 
 import numpy as np
 import pytest
 import torch
 
+import dreamnav
 from dreamnav.calibrate import one_step_logits
 from dreamnav.config import EnvConfig
 from dreamnav.data import read_episodes
@@ -262,3 +265,99 @@ def test_recall_and_precision_at_the_remapped_threshold(tmp_path):
     low = forecast(save_world(tmp_path / "low.pt", collision_a=0.0, collision_b=0.0, risk_threshold=0.25), data,
                    tmp_path / "low", max_windows=0)["calibrated"]["one_step_collision_all_transitions"]
     assert low["recall_at_risk_threshold"] == 1.0 and low["precision_at_risk_threshold"] == pytest.approx(4 / 52)
+
+
+def test_ece_and_reliability_bin_edges():
+    assert ece(np.array([0.0, .08]), np.array([1, 0])) == pytest.approx(0.46)        # p = 0 shares bin 0: |.04 - .5|
+    assert ece(np.array([.85, .95]), np.array([1, 0])) == pytest.approx(0.55)        # bins 8 and 9 stay apart
+    assert ece(np.array([.95]), np.array([0]), bins=20) == pytest.approx(0.95)       # bin 19 of 20
+    table = reliability(np.array([.06, .17]), np.array([0, 1]))
+    assert [row["count"] for row in table] == [1, 1, 0, 0, 0, 0, 0, 0, 0, 0]         # floor, not round
+    assert table[0]["mean_probability"] == pytest.approx(.06) and table[0]["positive_fraction"] == 0.0
+    assert table[1]["mean_probability"] == pytest.approx(.17) and table[1]["positive_fraction"] == 1.0
+    four = reliability(np.array([.1, .6, 1.0]), np.array([0, 1, 1]), bins=4)
+    assert [row["bin"] for row in four] == [0, 1, 2, 3] and [row["count"] for row in four] == [1, 0, 1, 1]
+
+
+def test_every_directory_is_checked_whatever_its_position(tmp_path):
+    first = write_data(tmp_path / "a")
+    world = save_world(tmp_path / "world.pt")
+    with pytest.raises(ValueError, match="overlap"):
+        evaluate_world(world, [write_data(tmp_path / "c", first_id=0), first], tmp_path / "train")
+    with pytest.raises(ValueError, match="validation layouts"):
+        evaluate_world(world, [write_data(tmp_path / "v", first_id=1_000_000), first], tmp_path / "val")
+    other = write_data(tmp_path / "d", first_id=2_000_200)
+    (other / "test/manifest.json").write_text(json.dumps({"env_config": asdict(EnvConfig()) | {"lidar_range": 4.0}}))
+    with pytest.raises(ValueError, match="mismatch"):
+        evaluate_world(world, [other, first], tmp_path / "config")
+
+
+def test_per_horizon_precision_is_true_positives_over_predicted_positives(tmp_path):
+    # Six windows (starts 0, 20, ..., 100). The bias shift puts the 0.5 cut inside the model's own spread, so the
+    # predicted positives are windows {0, 40, 80} at h1, {0, 40, 60} at h5, {0, 40} at h10 and {0, 60} at h20.
+    flags = {0: [0, 20, 4, 24, 9, 49, 19, 79]}                       # h1: w0 w20; h5: w0 w20; h10: w0 w40; h20: w0 w60
+    data = write_data(tmp_path / "data", lengths=(125,), flags=flags)
+    torch.manual_seed(0)
+    model = GRUWorldModel()
+    with torch.no_grad():
+        model.collision.weight.mul_(8)
+        model.collision.bias.add_(2.8343)                            # logit of 1 - 0.0555
+    torch.save({"model": model.state_dict(), "env_config": asdict(EnvConfig()), "train_layout_ids": [0],
+                "val_layout_ids": [1_000_000]}, tmp_path / "cut.pt")
+    cut = forecast(tmp_path / "cut.pt", data, tmp_path / "cut", max_windows=0)
+    assert cut["windows"] == 6
+    expected = {"1": (1 / 3, 0.5), "5": (1 / 3, 0.5), "10": (1.0, 1.0), "20": (1.0, 1.0)}
+    for horizon, (precision, recall) in expected.items():
+        values = cut["horizons"][horizon]
+        assert values["samples"] == 6 and values["collision_positives"] == 2
+        assert values["collision_precision_at_0.5"] == pytest.approx(precision)
+        assert values["collision_recall_at_0.5"] == pytest.approx(recall)
+        assert values["calibrated_collision_precision_at_0.5"] == pytest.approx(precision)
+        assert values["calibrated_collision_recall_at_0.5"] == pytest.approx(recall)
+
+
+def test_recalls_are_none_without_positives(tmp_path):
+    data = write_data(tmp_path / "data", flags={})
+    flat = forecast(save_world(tmp_path / "flat.pt", collision_a=0.0, collision_b=0.0, risk_threshold=0.25), data,
+                    tmp_path / "flat", max_windows=0)                # p = 0.5 everywhere: all predicted positive
+    for horizon in flat["horizons"].values():
+        assert horizon["collision_positives"] == 0 and horizon["collision_recall_at_0.5"] is None
+        assert horizon["calibrated_collision_recall_at_0.5"] is None
+        assert horizon["calibrated_collision_precision_at_0.5"] == 0.0
+    assert flat["one_step_collision_all_transitions"]["recall_at_0.5"] is None
+    inner = flat["calibrated"]["one_step_collision_all_transitions"]
+    assert inner["recall_at_0.5"] is None and inner["precision_at_0.5"] == 0.0
+    assert inner["recall_at_risk_threshold"] is None and inner["precision_at_risk_threshold"] == 0.0
+
+
+def test_the_block_reports_the_checkpoint_map_and_threshold_as_stored(tmp_path):
+    data = write_data(tmp_path / "data")
+    same = forecast(save_world(tmp_path / "same.pt", collision_a=1.0, collision_b=0.0, risk_threshold=0.0), data,
+                    tmp_path / "same")["calibrated"]
+    assert same["present"] is True                                   # a fitted map that equals the identity is still present
+    assert same["risk_threshold"] == 0.0 and same["risk_threshold"] is not None      # zero is a threshold, not "absent"
+    inner = same["one_step_collision_all_transitions"]
+    assert inner["recall_at_risk_threshold"] == 1.0 and inner["precision_at_risk_threshold"] == pytest.approx(4 / 52)
+    only_a = forecast(save_world(tmp_path / "a.pt", collision_a=2.0, risk_threshold=1), data, tmp_path / "a")["calibrated"]
+    assert [only_a[k] for k in ("present", "collision_a", "collision_b")] == [True, 2.0, 0.0]
+    assert type(only_a["risk_threshold"]) is float and only_a["risk_threshold"] == 1.0
+    inner = only_a["one_step_collision_all_transitions"]
+    assert inner["recall_at_risk_threshold"] == 0.0 and inner["precision_at_risk_threshold"] is None
+
+
+def test_cli_eval_world_one_directory_and_the_default(tmp_path):
+    data = write_data(tmp_path / "data/flights")
+    world = save_world(tmp_path / "world.pt")
+    root = str(Path(dreamnav.__file__).resolve().parents[1])
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, [root, os.environ.get("PYTHONPATH")])))
+    command = [sys.executable, "-m", "dreamnav", "eval-world", "--world", str(world), "--max-windows", "0"]
+    one = subprocess.run(command + ["--data", str(data), "--output", str(tmp_path / "one")], capture_output=True,
+                         text=True, cwd=tmp_path, env=env)
+    assert one.returncode == 0, one.stderr
+    written = json.loads((tmp_path / "one/forecast.json").read_text())
+    assert written["data"] == [str(data)] and written["windows"] == 2
+    default = subprocess.run(command + ["--output", str(tmp_path / "default")], capture_output=True, text=True,
+                             cwd=tmp_path, env=env)
+    assert default.returncode == 0, default.stderr
+    written = json.loads((tmp_path / "default/forecast.json").read_text())
+    assert written["data"] == ["data/flights"] and written["windows"] == 2
