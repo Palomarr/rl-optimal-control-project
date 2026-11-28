@@ -40,7 +40,9 @@ added on the `Result:` lines only.
   Reading: seed-mean `skill` (horizon 10, `1 − lidar_rmse / persistence_lidar_rmse`) of the
   `world_v2_table.py` table on `val-sparse-v2` and on `val-challenge-v2`.
 
-  Result:
+  Result: **holds** (T11 step 2). `mixed-400k` 0.175 against `mixed-200k` 0.183 on `val-sparse-v2` (0.008
+  below, inside the 0.02) and 0.224 against 0.223 on `val-challenge-v2` (better). Twice the data did not
+  raise the skill; the `mixed-400k` runs stopped early at epochs 20–28, the reference ran 60.
 
 - **P4** `mixed+mpc` has a lower calibrated Brier on `val-mpc` than `mixed-400k`, by more than the seed range.
 
@@ -50,14 +52,17 @@ added on the `Result:` lines only.
   seed-mean Brier of `mixed-400k` minus that of `mixed+mpc` is larger than the larger of the two configs'
   seed ranges (maximum − minimum over the three seeds).
 
-  Result:
+  Result: **holds** (T11 step 2). Seed-mean Brier 0.00465 for `mixed+mpc` against 0.00694 for `mixed-400k`:
+  a difference of 0.00229 against seed ranges of 0.00027 and 0.00022.
 
 - **P5** No new-data config loses more than 0.03 of 10-step LiDAR skill against `mixed-400k` on either v2 set.
 
   Reading: seed-mean `skill` of `mixed+collision`, `mixed+mpc` and `mixed+collision+mpc` against
   `mixed-400k`, on each of the two v2 validation sets.
 
-  Result:
+  Result: **holds** (T11 step 2). No config loses skill at all: against `mixed-400k` (0.175 / 0.224 on
+  `val-sparse-v2` / `val-challenge-v2`), `mixed+collision` has 0.187 / 0.237, `mixed+mpc` 0.193 / 0.227 and
+  `mixed+collision+mpc` 0.200 / 0.233.
 
 - Closed-loop predictions are written at gate 2, before any E1 flight.
 

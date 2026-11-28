@@ -932,3 +932,17 @@ Caveat: this shows the model gives no usable warning, not that a better model wi
   pair, against 0.0138 for the three `mixed-400k` seeds there; recall at 0.5 after calibration is 0 to 3 of
   17 on the challenge pair. The configs with planner-flown data have the higher horizon-20 Brier on the
   challenge pair (0.0140–0.0170 without a lead head, against 0.0132–0.0146).
+
+### T11 step 2 — shortlist and P3–P5
+
+- **Shortlist (the rule of `predictions.md` part 1, as `shortlist()` computes it): `mixed+collision+mpc`
+  and `mixed+mpc`.** Candidates are the four configs without a lead head. Best seed-mean skill is 0.200 on
+  `val-sparse-v2` (`mixed+collision+mpc`) and 0.237 on `val-challenge-v2` (`mixed+collision`). Nobody is
+  excluded: the largest shortfall is `mixed-400k` on `val-sparse-v2`, 0.025 below the best, inside the
+  0.03. Ranking by seed-mean calibrated Brier on `val-mpc`: `mixed+collision+mpc` 0.00463, `mixed+mpc`
+  0.00465, `mixed-400k` 0.00694, `mixed+collision` 0.00695. One distinct `positive_weight` (20.0).
+- The order inside the shortlist (0.00463 against 0.00465) is a tenth of either seed range and means
+  nothing; the cut between the second and the third place (0.00465 against 0.00694) is ten seed ranges
+  wide. Both shortlisted configs are the ones trained on planner-flown data.
+- **P3 holds**, **P4 holds**, **P5 holds**; the numbers are on the `Result:` lines of `predictions.md`
+  part 1.
