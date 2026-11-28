@@ -107,7 +107,7 @@ class Controller:
             if predicted_clearance(obs, np.ones(32, dtype=bool), self.rule[0]) < self.rule[1]:
                 self.rule_hovers += 1
                 self.planner.last_predictions = None
-                self.planner.mean.zero_()
+                self.planner.mean = torch.zeros_like(self.planner.mean)
                 return np.zeros(4, dtype=np.float32)
         if self.planner:
             return self.planner.act(obs)

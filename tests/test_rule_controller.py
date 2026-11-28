@@ -98,6 +98,20 @@ def test_the_rule_hovers_without_asking_the_planner(tmp_path):
     assert controller.rule_hovers == 0
 
 
+def test_the_rule_hovers_after_the_planner_has_flown(tmp_path):
+    # The planner plans under inference mode, so its warm start is an inference tensor by then.
+    controller = Controller("mpc+rule", EnvConfig(), world(tmp_path), MPCConfig(**SMALL), rule_lead=3, rule_clearance=0.063)
+    controller.reset()
+    controller.act(observation())
+    assert controller.planner.mean.is_inference()
+    with torch.inference_mode():
+        controller.planner.mean.fill_(1.0)
+    action = controller.act(observation(nearest=0.2, speed=0.8))
+    assert np.array_equal(action, np.zeros(4)) and controller.rule_hovers == 1
+    assert float(controller.planner.mean.abs().sum()) == 0
+    controller.act(observation())                                      # and the planner flies again afterwards
+
+
 def test_the_comparison_is_strict_and_uses_the_given_level(tmp_path):
     standing = observation(nearest=0.25)                               # clearance exactly 0.25 at any lead
     exact = rule.predicted_clearance(standing, np.ones(32, dtype=bool), 3)
