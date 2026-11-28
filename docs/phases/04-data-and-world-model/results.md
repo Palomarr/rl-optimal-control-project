@@ -756,3 +756,38 @@ Caveat: this shows the model gives no usable warning, not that a better model wi
   epochs (54–59) plus patience 8: 17 to 19 min. The larger configs and 24 runs sharing the machine will
   stretch this (the six T9 runs took 441 s with calibration and evaluation), but nothing near the 2 hour
   limit: T10 proceeds without dropping an arm.
+
+### Rule probe, post hoc — too late to brake, or the planner flying back in (2026-11-27, at the user's instruction)
+
+- Not pre-registered; run after the probe result was known, on the saved probe output only, no new flights.
+- **Limit of the logs.** The probe saved positions at 10 Hz and one `rule_hovers` count per episode. It did not
+  save observations, attitude or which steps hovered. The rule is therefore reconstructed: layouts regenerated
+  from their ids, velocity by central difference of positions, ranges by casting the 32 rays from a level
+  drone at yaw 0. Check against the logged counts in the `mpc+rule` arm: 228 reconstructed firings against
+  264 logged, correlation 0.94 over the 50 episodes, exact in 19. A second reconstruction (distance to the
+  nearest surface instead of rays) gives 248, correlation 0.91, and the same picture below. Step counts here
+  are good to about one step, not exact. The analysis script is not in the repository (scratch, untested).
+- **Contact.** Both arms collide with the drone's centre 0.062 m from the surface (10–90%: 0.061–0.063), still
+  moving at a median 0.34 m/s (`mpc+rule`) and 0.29 m/s (`mpc`).
+- **Too late to brake: yes, in every crash.** In 46 of the 48 `mpc+rule` crashes the rule is firing on the
+  last decision before impact (48 of 48 with the other reconstruction), and that last alarm began 1 / 2 / 3 /
+  4 steps before impact in 6 / 22 / 16 / 3 crashes. At its first step the drone is a median 0.143 m from the
+  surface, 0.08 m from contact, closing at 0.38 m/s. Scaling the measured stop (0.150 m from 0.794 m/s)
+  linearly gives 0.07 m needed: no margin (median +0.009 m, negative in 18 of 48), and the drone did cover a
+  median 0.080 m from onset to impact while hovering. The threshold places the alarm at about the stopping
+  distance from steady flight, with nothing for the 0.1 s decision step or for a drone still accelerating.
+- **The planner flies back in: yes, in about 60% of the crashes.** 29 of the 48 crashes have at least one
+  earlier alarm that did not end in a collision (46 such alarms). These last 2 to 4 steps (1 step in 7 of 46,
+  so one braking step is usually not enough to clear the rule), end with the drone a median 0.100 m from the
+  surface, 0.04 m from contact, slowed to a median 0.10 m/s, and the next alarm follows a median 8 steps later
+  (10–90%: 4–28). The remaining 19 crashes have a single alarm, 2 or 3 steps before impact in 16 of them.
+- **The rule did not change how the drone flies near a wall.** Steps within 0.3 m of a surface before the
+  crash: median 19 with the rule, 17 without.
+- Reading: both mechanisms, as the user expected. A hover at this operating point starts with no margin, and
+  when it does stop the drone it parks it 4 cm from contact with the alarm off and the planner free to fly on.
+- **Decision (user, 2026-11-27):** the stage E rule arm is not kept as a hover trigger. Its replacement holds
+  the stop for several steps, or vetoes only the velocity component toward the flagged surface, with the
+  trigger distance set from stopping distance; to be specified with stage E. The lead head is treated with
+  caution for the same reason: a better alarm cannot change outcomes through this response. Route subgoals for
+  the planner, labelled as using the map, are added as a stage E candidate. The 36 stage W runs finish as
+  planned.
