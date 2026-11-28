@@ -834,3 +834,101 @@ Caveat: this shows the model gives no usable warning, not that a better model wi
   validation transitions are planner-flown, so this is the expected direction. Every lead arm has a higher
   base loss than its config without the head (by 0.01 to 0.04) and stops earlier.
 - The `w2-*` runs were moved to `runs/world-v2-w2/` (ignored), as the plan requires before T11.
+
+### T11 steps 1–2 — calibration, W5 table and W3
+
+- 36 checkpoints calibrated on the four planner-like validation directories (`world.pt` → `world-cal.pt`),
+  then five `eval-world --split val --max-windows 0` selections each (the two pooled pairs, the two v2 sets,
+  both `val-mpc`): 36 `world-cal.pt`, 180 `forecast.json`, every run exited 0, no `Traceback`, `Nonfinite`
+  or refusal in any `calibrate.log` or `eval.log`. For a lead arm the fit is of the one-step head only.
+  **No calibration was refused**, so no name is excluded under `predictions.md` part 3. Fitted maps
+  (seeds 0 / 1 / 2); `b` is negative in all 36:
+
+  | Name | `collision_a` | `collision_b` | `risk_threshold` |
+  |---|---|---|---|
+  | `mixed-400k` | 0.7822 / 0.7135 / 0.7469 | −2.6872 / −2.4745 / −2.8274 | 0.2091 / 0.2250 / 0.1777 |
+  | `mixed-400k-lead5` | 0.7026 / 0.7276 / 0.6836 | −2.6277 / −3.3027 / −2.9995 | 0.1964 / 0.1150 / 0.1402 |
+  | `mixed-400k-lead10` | 0.7318 / 0.7847 / 0.7592 | −2.8486 / −3.3639 / −3.1063 | 0.1709 / 0.1189 / 0.1431 |
+  | `mixed+collision` | 0.6807 / 0.6855 / 0.7077 | −2.5985 / −3.0540 / −2.8185 | 0.1950 / 0.1341 / 0.1693 |
+  | `mixed+collision-lead5` | 0.6450 / 0.7046 / 0.5956 | −3.1324 / −2.6844 / −2.8258 | 0.1178 / 0.1881 / 0.1427 |
+  | `mixed+collision-lead10` | 0.7854 / 0.7765 / 0.7361 | −3.1917 / −3.0483 / −2.8531 | 0.1383 / 0.1543 / 0.1713 |
+  | `mixed+mpc` | 0.7290 / 0.8192 / 0.7079 | −2.8988 / −2.4049 / −2.7992 | 0.1632 / 0.2721 / 0.1720 |
+  | `mixed+mpc-lead5` | 0.7084 / 0.8007 / 0.6940 | −2.4241 / −2.3706 / −2.4705 | 0.2323 / 0.2725 / 0.2198 |
+  | `mixed+mpc-lead10` | 0.7837 / 0.8045 / 0.8490 | −2.4808 / −2.4624 / −2.8383 | 0.2458 / 0.2560 / 0.2033 |
+  | `mixed+collision+mpc` | 0.6713 / 0.7676 / 0.7512 | −2.7708 / −2.1275 / −2.7362 | 0.1671 / 0.3109 / 0.1926 |
+  | `mixed+collision+mpc-lead5` | 0.7187 / 0.6544 / 0.6482 | −2.2039 / −2.5260 / −2.6819 | 0.2774 / 0.1993 / 0.1740 |
+  | `mixed+collision+mpc-lead10` | 0.7948 / 0.8098 / 0.8639 | −2.6328 / −2.2994 / −2.6506 | 0.2220 / 0.2901 / 0.2401 |
+
+- The W5 table (`scripts/world_v2_table.py` → `runs/world-v2-matrix/table.json` and `table.md`, copied
+  unchanged; cells are the seed mean with minimum to maximum; skill is the 10-step LiDAR skill, Brier the
+  calibrated one-step Brier on both `val-mpc`). `positive_weight` is 20.0 in every run of every row.
+
+  | name | seeds | skill val-sparse-v2 | skill val-challenge-v2 | Brier | val loss without lead term | shortlist |
+  |---|---|---|---|---|---|---|
+  | mixed+collision | 3 | 0.187 (0.182 to 0.192) | 0.237 (0.232 to 0.241) | 0.0069 (0.0069 to 0.0070) | 0.494 (0.489 to 0.499) |  |
+  | mixed+collision+mpc | 3 | 0.200 (0.196 to 0.203) | 0.233 (0.231 to 0.237) | 0.0046 (0.0045 to 0.0047) | 0.308 (0.307 to 0.310) | yes |
+  | mixed+collision+mpc-lead10 | 3 | 0.172 (0.161 to 0.178) | 0.210 (0.202 to 0.216) | 0.0048 (0.0047 to 0.0048) | 0.329 (0.325 to 0.331) |  |
+  | mixed+collision+mpc-lead5 | 3 | 0.181 (0.174 to 0.186) | 0.221 (0.215 to 0.225) | 0.0048 (0.0048 to 0.0050) | 0.323 (0.321 to 0.324) |  |
+  | mixed+collision-lead10 | 3 | 0.168 (0.165 to 0.172) | 0.206 (0.204 to 0.210) | 0.0073 (0.0072 to 0.0075) | 0.534 (0.526 to 0.539) |  |
+  | mixed+collision-lead5 | 3 | 0.168 (0.160 to 0.175) | 0.218 (0.211 to 0.226) | 0.0074 (0.0073 to 0.0076) | 0.524 (0.523 to 0.526) |  |
+  | mixed+mpc | 3 | 0.193 (0.180 to 0.199) | 0.227 (0.224 to 0.230) | 0.0047 (0.0045 to 0.0048) | 0.307 (0.304 to 0.309) | yes |
+  | mixed+mpc-lead10 | 3 | 0.175 (0.166 to 0.182) | 0.212 (0.208 to 0.215) | 0.0048 (0.0046 to 0.0050) | 0.322 (0.319 to 0.327) |  |
+  | mixed+mpc-lead5 | 3 | 0.180 (0.176 to 0.182) | 0.216 (0.213 to 0.218) | 0.0048 (0.0047 to 0.0048) | 0.320 (0.317 to 0.326) |  |
+  | mixed-200k | 3 | 0.183 (0.180 to 0.186) | 0.223 (0.215 to 0.228) | 0.0075 (0.0074 to 0.0076) | 0.254 (0.251 to 0.256) |  |
+  | mixed-400k | 3 | 0.175 (0.174 to 0.177) | 0.224 (0.223 to 0.226) | 0.0069 (0.0068 to 0.0070) | 0.502 (0.497 to 0.507) |  |
+  | mixed-400k-lead10 | 3 | 0.156 (0.151 to 0.162) | 0.205 (0.202 to 0.206) | 0.0074 (0.0072 to 0.0076) | 0.529 (0.528 to 0.530) |  |
+  | mixed-400k-lead5 | 3 | 0.155 (0.143 to 0.163) | 0.206 (0.202 to 0.210) | 0.0072 (0.0069 to 0.0074) | 0.529 (0.525 to 0.533) |  |
+
+  The `val loss without lead term` column decides nothing, and the `mixed-200k` value in it is on a
+  different validation set (phase 02's) and is not comparable with the other rows.
+- Seen in the table:
+  - Planner-flown training data is what moves the Brier on planner-flown validation data: 0.0046–0.0047
+    with it against 0.0069 without, a gap ten times any seed range. Collision-rich data alone leaves it
+    where it was (0.00695 against 0.00694).
+  - Twice the random-policy data does not buy skill under early stopping: `mixed-400k` stops at epochs
+    20–28 and is at 0.175 / 0.224 against 0.183 / 0.223 for the 60-epoch `mixed-200k` reference.
+  - Every lead arm has lower 10-step skill than its config without the head, by 0.011 to 0.031 on each
+    set, and a Brier that is equal or slightly worse. The lead head costs the rest of the model something;
+    whether it buys lead time is step 4.
+- W3 on both `val-mpc` (`one_step_collision_all_transitions`, the only block judged; 20155 transitions,
+  169 positives, base-rate Brier 0.00831; seed mean with minimum to maximum; "R / P" is recall /
+  precision, after calibration read at the checkpoint's `risk_threshold`; recall at 0.5 after calibration
+  is shown for continuity and nothing is judged on it):
+
+  | Name | Brier before | Brier after | ECE after | R / P at `risk_threshold` after | R at 0.5 after |
+  |---|---|---|---|---|---|
+  | `mixed-400k` | 0.01833 (0.01611 to 0.02033) | 0.00694 (0.00682 to 0.00704) | 0.00155 | 0.312 (0.296 to 0.337) / 0.368 (0.329 to 0.388) | 0.136 |
+  | `mixed-400k-lead5` | 0.02875 (0.02112 to 0.03609) | 0.00720 (0.00694 to 0.00744) | 0.00141 | 0.398 (0.325 to 0.497) / 0.243 (0.223 to 0.279) | 0.081 |
+  | `mixed-400k-lead10` | 0.03768 (0.03015 to 0.04390) | 0.00745 (0.00719 to 0.00763) | 0.00192 | 0.371 (0.314 to 0.438) / 0.201 (0.187 to 0.218) | 0.095 |
+  | `mixed+collision` | 0.02115 (0.01519 to 0.02782) | 0.00695 (0.00685 to 0.00704) | 0.00154 | 0.355 (0.296 to 0.385) / 0.314 (0.235 to 0.397) | 0.114 |
+  | `mixed+collision-lead5` | 0.02654 (0.02352 to 0.02955) | 0.00739 (0.00727 to 0.00758) | 0.00186 | 0.363 (0.337 to 0.385) / 0.236 (0.204 to 0.284) | 0.051 |
+  | `mixed+collision-lead10` | 0.03337 (0.02883 to 0.03919) | 0.00735 (0.00717 to 0.00748) | 0.00182 | 0.353 (0.337 to 0.361) / 0.233 (0.196 to 0.269) | 0.063 |
+  | `mixed+mpc` | 0.01075 (0.00903 to 0.01187) | 0.00465 (0.00454 to 0.00481) | 0.00099 | 0.633 (0.562 to 0.698) / 0.550 (0.514 to 0.605) | 0.428 |
+  | `mixed+mpc-lead5` | 0.00954 (0.00861 to 0.01003) | 0.00480 (0.00475 to 0.00482) | 0.00128 | 0.586 (0.556 to 0.609) / 0.598 (0.559 to 0.662) | 0.355 |
+  | `mixed+mpc-lead10` | 0.01214 (0.00922 to 0.01518) | 0.00485 (0.00456 to 0.00503) | 0.00141 | 0.625 (0.604 to 0.669) / 0.533 (0.487 to 0.618) | 0.418 |
+  | `mixed+collision+mpc` | 0.00989 (0.00733 to 0.01167) | 0.00463 (0.00453 to 0.00474) | 0.00112 | 0.629 (0.568 to 0.692) / 0.582 (0.525 to 0.691) | 0.410 |
+  | `mixed+collision+mpc-lead5` | 0.01055 (0.00891 to 0.01172) | 0.00485 (0.00477 to 0.00498) | 0.00106 | 0.639 (0.574 to 0.675) / 0.526 (0.489 to 0.588) | 0.404 |
+  | `mixed+collision+mpc-lead10` | 0.01182 (0.00960 to 0.01332) | 0.00479 (0.00473 to 0.00482) | 0.00137 | 0.633 (0.562 to 0.686) / 0.544 (0.524 to 0.579) | 0.416 |
+
+  The same block on the two v2 sets, for the four configs without a lead head (20092 transitions and 53
+  positives, base rate 0.00263; 20075 and 60, base rate 0.00298):
+
+  | Name | `val-sparse-v2` Brier after | R / P at `risk_threshold` | `val-challenge-v2` Brier after | R / P at `risk_threshold` |
+  |---|---|---|---|---|
+  | `mixed-400k` | 0.00114 | 0.792 / 0.621 | 0.00129 | 0.767 / 0.569 |
+  | `mixed+collision` | 0.00132 | 0.774 / 0.588 | 0.00133 | 0.811 / 0.518 |
+  | `mixed+mpc` | 0.00102 | 0.830 / 0.662 | 0.00119 | 0.828 / 0.601 |
+  | `mixed+collision+mpc` | 0.00126 | 0.742 / 0.599 | 0.00129 | 0.789 / 0.574 |
+
+  Reading: after calibration the Brier is below the base rate in all 180 name × seed × selection rows
+  (before it, every seed of every config without planner-flown data is above the base rate on `val-mpc`).
+  On `val-mpc`, recall at the remapped threshold doubles with planner-flown training data, 0.31–0.36 →
+  0.63, with precision up from 0.31–0.37 to 0.55–0.58. On the v2 sets the four configs differ little (recall
+  0.74–0.83) and in no consistent order. More than a third of the planner's own crashes are still not
+  flagged one step ahead by the best configs.
+- Reported, not judged: horizon 20 on the pooled pairs (4 positives in 1205 windows on the sparse pair, 17
+  in 1229 on the challenge pair; horizons 1, 5 and 10 hold 0 positives in every selection and run).
+  Calibrated Brier over the 36 runs: 0.0022–0.0077 on the sparse pair and 0.0132–0.0224 on the challenge
+  pair, against 0.0138 for the three `mixed-400k` seeds there; recall at 0.5 after calibration is 0 to 3 of
+  17 on the challenge pair. The configs with planner-flown data have the higher horizon-20 Brier on the
+  challenge pair (0.0140–0.0170 without a lead head, against 0.0132–0.0146).
