@@ -1036,3 +1036,79 @@ Caveat: this shows the model gives no usable warning, not that a better model wi
 
   Figure 3. 10-step LiDAR skill on the two v2 validation sets and calibrated one-step Brier on `val-mpc`
   per config: seed mean with the lowest-to-highest seed range.
+
+### Veto gate check (provisional) — would a velocity veto block gate passes? (`scripts/veto_gate_check.py`)
+
+Asked for by the user (approval amendments 2 and 3) before the veto is specified: how often would the
+trigger fire while a pilot that passes gates is passing one? The script reads logged validation episodes
+only. It flies nothing and refuses test data. Every number below is in
+`runs/world-v2-matrix/veto-gate-check.json`. The script has no tests; it was reviewed by reading it against
+`dreamnav/env.py` and `dreamnav/layouts.py` (room boxes, ray directions, observation layout, gate rows) and
+re-run from the repository, which reproduced the first run exactly. The stopping distance in it is the
+single measured point (0.150 m from 0.794 m/s), scaled two ways, so everything here is provisional until
+stage E measures stopping distance at several speeds.
+
+- Data. `astar`: the 81 `pilot == astar` episodes of `data/val-challenge-v2/val` (15872 steps, no crash, 103
+  gates, 103 passes). MPC: the 180 episodes of `data/val-mpc-challenge/val` (10131 steps, 169 crashes, 207
+  gates, 11 passes). True clearance is the distance from the drone centre to the nearest box surface (room
+  and obstacles as stored in each episode). A gate pass is a crossing of the wall plane inside the opening,
+  with a window of 5 steps either side.
+- Where the pilots fly. Steps with true clearance under 0.30 m / 0.25 m: `astar` 2.02% / 0.37%, MPC 41.6% /
+  33.4%. By the smallest LiDAR range the same counts are 0.76% / 0.26% and 38.7% / 30.5%, so the earlier
+  "under 1%" for `astar` was the LiDAR figure; the true-geometry figure is 2.0%. Smallest true clearance
+  during a pass (median / 10th percentile / minimum): `astar` 0.315 / 0.259 / 0.204 m, MPC 0.128 / 0.078 /
+  0.070 m. Gates are 0.7–1.0 m wide in walls 0.12 m thick, and `astar` plans with 0.30 m inflation. Of the
+  169 MPC crashes, 78 end nearest a gate wall and 91 nearest another surface.
+- Triggers on true geometry (margin 0.05 m), passes with at least one firing step:
+
+  | trigger | `astar` passes | MPC passes | MPC steps firing |
+  |---|---|---|---|
+  | fixed 0.25 m | 8/103 | 11/11 | 33.4% |
+  | fixed 0.30 m | 43/103 | 11/11 | 41.6% |
+  | closing speed toward the nearest surface, linear stop | 1/103 | 9/11 | 16.7% |
+  | closing speed toward the nearest surface, squared stop | 0/103 | 8/11 | 13.5% |
+  | horizontal speed, linear stop | 35/103 | 11/11 | 37.9% |
+  | horizontal speed, squared stop | 18/103 | 11/11 | 34.5% |
+
+  A fixed distance or a speed that ignores direction fires on a large share of `astar`'s passes. Closing
+  speed does not: a drone flying through an opening moves along the wall faces, not toward them.
+- Gap between the smallest LiDAR range and the true clearance (LiDAR reads long because 32 rays miss
+  corners and edges between them; it reads short on at most 0.05% of steps):
+
+  | steps | n | median | p90 | p95 | p99 |
+  |---|---|---|---|---|---|
+  | `astar`, true < 0.5 m | 7100 | 0.056 | 0.213 | 0.352 | 0.927 |
+  | `astar`, true < 0.3 m | 320 | 0.038 | 0.403 | 0.628 | 1.107 |
+  | MPC, true < 0.5 m | 6274 | 0.010 | 0.057 | 0.108 | 0.200 |
+  | MPC, true < 0.3 m | 4218 | 0.007 | 0.030 | 0.055 | 0.123 |
+  | pooled, true < 0.5 m | 13374 | 0.017 | 0.165 | 0.226 | 0.730 |
+  | pooled, true < 0.3 m | 4538 | 0.008 | 0.043 | 0.081 | 0.318 |
+
+  The floor or ceiling is never the nearest surface on these steps.
+- The trigger as the user defined it, on the logged LiDAR: for each ray `v_i` = the velocity component along
+  the ray (zero if receding); it fires if any ray has range < 0.062 + stop(`v_i`) + 0.1 `v_i` + margin (0.1
+  `v_i` is one decision step of delay). Margins: the 0.05 m placeholder, and the pooled p90 and p95 of the
+  gap inside 0.5 m.
+
+  | stop | margin (m) | `astar` passes firing | `astar` pass-window steps | `astar` all steps | MPC passes firing | MPC all steps | crashes with the trigger on at the last step | run began 1 / 2 / 3 / 4 / 5+ steps before the end |
+  |---|---|---|---|---|---|---|---|---|
+  | linear | 0.05 | 0/103 | 0% | 0.20% | 6/11 | 17.3% | 169/169 | 0 / 28 / 56 / 36 / 49 |
+  | linear | 0.165 | 21/103 | 2.5% | 0.60% | 11/11 | 38.1% | 169/169 | 0 / 2 / 16 / 18 / 133 |
+  | linear | 0.226 | 52/103 | 9.0% | 1.86% | 11/11 | 47.1% | 169/169 | 0 / 0 / 7 / 11 / 151 |
+  | squared | 0.05 | 0/103 | 0% | 0.19% | 4/11 | 13.7% | 169/169 | 1 / 48 / 47 / 33 / 40 |
+  | squared | 0.165 | 7/103 | 0.9% | 0.43% | 11/11 | 36.1% | 169/169 | 0 / 3 / 20 / 16 / 130 |
+  | squared | 0.226 | 36/103 | 5.7% | 1.21% | 11/11 | 45.6% | 169/169 | 0 / 0 / 6 / 15 / 148 |
+
+Seen:
+- At the 0.05 m margin the per-ray trigger leaves every `astar` pass alone and is on at the last step of
+  every MPC crash, on about one MPC step in six.
+- A margin from the pooled p90 gap (0.165 m) fires on 21 or 7 of `astar`'s 103 passes and on all 11 of
+  MPC's; the p95 margin fires on a third to a half of `astar`'s. The pooled gap is dominated by `astar`
+  steps, where the drone is beside a wall edge that the rays miss. The MPC steps near a surface, which are
+  the ones the veto is for, have a p90 gap of 0.057 m.
+- The veto would have been on during 4 to 6 of MPC's 11 logged passes at the smallest margin and during all
+  of them at the larger ones, so successes lost have to be counted separately from collisions prevented when
+  it flies.
+- This table does not choose between the linear and the squared stopping distance (user, amendment 3): both
+  rest on one measured point. It also says nothing about what the drone does once the veto is on; these are
+  logged flights, and a veto changes the flight from its first firing.
