@@ -791,3 +791,46 @@ Caveat: this shows the model gives no usable warning, not that a better model wi
   caution for the same reason: a better alarm cannot change outcomes through this response. Route subgoals for
   the planner, labelled as using the map, are added as a stage E candidate. The 36 stage W runs finish as
   planned.
+
+### T10 — W5 and W5-L training runs
+
+- 36 runs (`runs/world-v2-matrix/<config>[-lead5|-lead10]/seed{0,1,2}`), rollout 5, `--val-data` on the four
+  planner-like directories, `--patience 8 --epochs 100`, at most 24 at a time. All 36 exited 0, 36
+  `training.json`, no `Traceback` or `Nonfinite` in any log. Wall 2390 s (40 min): above the 28 min computed
+  from the timing run, which was one run on an idle machine (single runs took 830 to 1700 s here).
+- Sizes read back from `training.json` (no set was short, nothing topped up); 60322 validation transitions
+  in every run:
+
+  | Config | Training transitions | Per source |
+  |---|---|---|
+  | `mixed-400k` | 400264 | `flights-local` 200068, `flights-challenge` 200196 |
+  | `mixed+collision` | 400403 | 150057, 150116, `train-collision-sparse` 50081, `train-collision-challenge` 50149 |
+  | `mixed+mpc` | 400242 | 150057, 150116, `mpc-train-sparse` 50055, `mpc-train-challenge` 50014 |
+  | `mixed+collision+mpc` | 400461 | 100074, 100088, 50081, 50149, 50055, 50014 |
+
+- `positive_weight` is 20.0 in all 36 runs and `lead_positive_weight` is 20.0 in all 24 lead runs, so the
+  configs are comparable on validation loss. No run reached the epoch cap (latest best epoch 53, longest run
+  61 epochs).
+
+  | Config | Best epoch (seeds 0 / 1 / 2) | Epochs run | Base validation loss | Lead validation loss |
+  |---|---|---|---|---|
+  | `mixed-400k` | 20 / 28 / 27 | 28 / 36 / 35 | 0.4974 / 0.5020 / 0.5070 | n/a |
+  | `mixed-400k-lead5` | 16 / 17 / 16 | 24 / 25 / 24 | 0.5250 / 0.5326 / 0.5285 | 0.0770 / 0.0826 / 0.0712 |
+  | `mixed-400k-lead10` | 16 / 17 / 16 | 24 / 25 / 24 | 0.5277 / 0.5292 / 0.5305 | 0.1270 / 0.1200 / 0.1230 |
+  | `mixed+collision` | 32 / 22 / 36 | 40 / 30 / 44 | 0.4894 / 0.4995 / 0.4928 | n/a |
+  | `mixed+collision-lead5` | 18 / 18 / 25 | 26 / 26 / 33 | 0.5262 / 0.5228 / 0.5238 | 0.0763 / 0.0734 / 0.0767 |
+  | `mixed+collision-lead10` | 14 / 16 / 20 | 22 / 24 / 28 | 0.5392 / 0.5378 / 0.5262 | 0.1234 / 0.1238 / 0.1349 |
+  | `mixed+mpc` | 42 / 32 / 46 | 50 / 40 / 54 | 0.3086 / 0.3081 / 0.3043 | n/a |
+  | `mixed+mpc-lead5` | 34 / 25 / 36 | 42 / 33 / 44 | 0.3168 / 0.3258 / 0.3176 | 0.0494 / 0.0529 / 0.0481 |
+  | `mixed+mpc-lead10` | 33 / 33 / 26 | 41 / 41 / 34 | 0.3193 / 0.3198 / 0.3275 | 0.0970 / 0.0998 / 0.0918 |
+  | `mixed+collision+mpc` | 53 / 39 / 34 | 61 / 47 / 42 | 0.3070 / 0.3066 / 0.3096 | n/a |
+  | `mixed+collision+mpc-lead5` | 36 / 42 / 40 | 44 / 50 / 48 | 0.3237 / 0.3240 / 0.3213 | 0.0551 / 0.0504 / 0.0497 |
+  | `mixed+collision+mpc-lead10` | 36 / 31 / 29 | 44 / 39 / 37 | 0.3253 / 0.3307 / 0.3310 | 0.1044 / 0.1024 / 0.0992 |
+
+  Base loss is `best_val_loss` for a run without a lead head and `best_val_base_loss` for a lead arm; a lead
+  arm's total is not shown. Lead losses at 5 and at 10 steps are different targets and are not compared.
+- Seen, not yet a verdict (T11 decides on calibrated metrics): the two configs with planner-flown data have
+  a base validation loss near 0.31 against 0.49–0.51 without it, far outside the seed ranges. Half of the
+  validation transitions are planner-flown, so this is the expected direction. Every lead arm has a higher
+  base loss than its config without the head (by 0.01 to 0.04) and stops earlier.
+- The `w2-*` runs were moved to `runs/world-v2-w2/` (ignored), as the plan requires before T11.
