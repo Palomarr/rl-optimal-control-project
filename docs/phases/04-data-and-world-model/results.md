@@ -688,3 +688,31 @@ Caveat: this shows the model gives no usable warning, not that a better model wi
   to `verdict`, 1 on when the output refusal fires. `test_lead_time.py` 42 passed, full suite 379 passed.
 - Seen by reading, not a plan deviation: `main` takes `np.mean` of the lead-1 AUCs before `verdict`, so a
   `None` AUC raises a `TypeError` there; the `--compare` records at the gated lead are scored twice.
+
+### T9 — W2: rollout 5 vs 10
+
+- Six runs (`runs/world-v2-matrix/w2-rollout{5,10}/seed{0,1,2}`, not tracked): the phase 02 mixed command
+  (`--data data/flights-local data/flights-challenge --train-transitions 100000`) with `--val-data` on the
+  four planner-like validation directories, `--patience 8 --epochs 100`. All six exited 0, no `Traceback`
+  or `Nonfinite` in any log; 441 s wall for training, calibration and five `eval-world` runs each, in
+  parallel. 200162 training and 60322 validation transitions and `positive_weight` 20.0 in every run. Every
+  calibration was accepted (`a` 0.62–0.70, `b` −2.40 to −3.17). The separate before-calibration `eval-world`
+  runs were skipped: the calibrated `forecast.json` carries the uncalibrated block, checked equal in T8.
+
+  | Run | Best epoch (seeds 0 / 1 / 2) | Epochs run | 10-step LiDAR skill, `val-sparse-v2` | 10-step LiDAR skill, `val-challenge-v2` | Calibrated Brier, `val-mpc` |
+  |---|---|---|---|---|---|
+  | `w2-rollout5` | 35 / 30 / 22 | 43 / 38 / 30 | 0.168 (0.160 to 0.173) | 0.205 (0.201 to 0.208) | 0.00734 (0.00704 to 0.00759) |
+  | `w2-rollout10` | 29 / 31 / 36 | 37 / 39 / 44 | 0.202 (0.199 to 0.205) | 0.251 (0.249 to 0.254) | 0.00738 (0.00727 to 0.00757) |
+  | `mixed-200k` (reference: 60 epochs, no early stopping) | n/a | 60 | 0.183 (0.180 to 0.186) | 0.223 (0.215 to 0.228) | 0.00751 (0.00744 to 0.00760) |
+
+  Cells are the seed mean (minimum to maximum).
+- **Decision by the rule as written (TL W2): rollout 5.** Rollout 10 is better on skill on both v2 sets
+  (+0.034 and +0.046, outside both seed ranges) but its seed-mean calibrated Brier is 0.00738 against
+  0.00734, so "each at least as good" fails on the third condition. That Brier difference (0.00004) is about
+  a tenth of either config's seed range (0.0003 and 0.00055): the rule is decided by noise. Raised with the
+  user before T10 starts; T10 waits for the answer.
+- Seen beside the decision: with early stopping on the four directories and patience 8, rollout 5 stops at
+  epochs 22–35 and has lower 10-step skill than the 60-epoch phase 02 baseline on the same data (0.168
+  against 0.183 sparse, 0.205 against 0.223 challenge). Its calibrated Brier on `val-mpc` is slightly lower
+  (0.00734 against 0.00751, inside the seed ranges). Validation losses are not comparable between the two
+  (different validation sets).
