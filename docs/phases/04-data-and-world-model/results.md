@@ -641,7 +641,13 @@ Caveat: this shows the model gives no usable warning, not that a better model wi
   the calibrated Brier is 0.0074–0.0076 against 0.0083, and recall at the remapped threshold is 0.12–0.30,
   against 0.66–0.75 on the v2 sets. The model sees random-policy crashes coming one step ahead and mostly
   misses the planner's own. Recall at 0.5 after calibration on `val-mpc` is 0.089 (15 of 169) on all three
-  seeds; not looked into.
+  seeds. Checked at the user's request (per-step probabilities recomputed from the three calibrated
+  checkpoints): the equal count is a coincidence, not a wiring error and not a shared group of crashes. The
+  three checkpoints have different weights and maps, the probabilities differ on every crash step, and the
+  15 are different crashes per seed: 28 crash steps are above 0.5 on at least one seed and only 4 on all
+  three. The next crash step below 0.5 is at 0.479 / 0.471 / 0.484, so no tie hides behind the count.
+  Before calibration 37 / 81 / 54 crash steps are at or above 0.5 and 21 / 50 / 34 above 0.85 (the latter
+  are the ones above `risk_threshold` afterwards, by construction).
 
   Reported, not judged (21 positives): horizon 20 on the pooled pairs. Horizons 1, 5 and 10 hold 0
   positives in every selection.

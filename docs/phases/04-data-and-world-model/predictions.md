@@ -215,3 +215,18 @@ Paired episode bootstrap at `L*` = 3, baseline head minus range rule, AUC agains
 - These are the rule's numbers; `predicted_clearance` and `rule_scores` are not edited after this commit.
 - All eight AUCs against early controls equal the rev 3 dry-run values quoted in the plan.
 
+
+## Part 3 — rules fixed on 2026-11-27 at the user's instruction
+
+Written after part 2 was committed, while the six W2 runs (T9) were running, before any of their results
+was read and before any W5 or W5-L training run.
+
+- **Refused calibration.** `calibrate` refuses a fit with `a <= 0`. Any run-directory name (a config, or a
+  lead arm) with a refused calibration on at least one seed is excluded as a whole: it is not a shortlist
+  candidate, it does not set the best skill of shortlist step 2, and it is listed in `results.md` with the
+  refused seed(s) and the fitted `a`. Its other seeds are not used to stand in for it. `shortlist()` has no
+  code for this; the exclusion is applied by leaving the name out of the table's input and is reported.
+  A lead arm excluded this way still gets its V-L verdict reported (V-L reads raw scores), but it cannot
+  go forward to stage E.
+- **P4 reading confirmed.** The user confirmed the reading of "by more than the seed range" given under P4
+  in part 1 (seed-mean difference larger than the larger of the two configs' maximum − minimum).
