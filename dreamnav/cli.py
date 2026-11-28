@@ -72,7 +72,7 @@ def _main():
     evaluation = sub.add_parser("evaluate", help="Compare controllers on identical held-out courses")
     environment_args(evaluation)
     planner_args(evaluation)
-    evaluation.add_argument("--controllers", nargs="+", choices=["guided", "hover", "mpc", "ppo"], default=["mpc", "ppo"])
+    evaluation.add_argument("--controllers", nargs="+", choices=["guided", "hover", "mpc", "mpc+rule", "ppo"], default=["mpc", "ppo"])
     evaluation.add_argument("--world", nargs="+")
     evaluation.add_argument("--ppo")
     evaluation.add_argument("--output", default="runs/evaluation")
@@ -83,6 +83,8 @@ def _main():
     evaluation.add_argument("--log-episodes")
     evaluation.add_argument("--log-transitions", type=int, default=None)
     evaluation.add_argument("--allow-reserved", action="store_true")
+    evaluation.add_argument("--rule-lead", type=int)
+    evaluation.add_argument("--rule-clearance", type=float)
     demo = sub.add_parser("demo", help="Run a visible flight or export an annotated video")
     environment_args(demo)
     planner_args(demo)
@@ -139,7 +141,8 @@ def _main():
                               layout_offset=args.layout_offset, log_episodes=args.log_episodes,
                               log_transitions=args.log_transitions, allow_reserved=args.allow_reserved,
                               uncalibrated=args.uncalibrated, ensemble_config=args.ensemble_config,
-                              disagreement_weight=args.disagreement_weight)
+                              disagreement_weight=args.disagreement_weight,
+                              rule_lead=args.rule_lead, rule_clearance=args.rule_clearance)
         elif args.command == "demo":
             import pybullet as p
             from .env import DreamNavEnv

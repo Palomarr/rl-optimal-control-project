@@ -12,6 +12,7 @@ from .data import STEP_KEYS, guided_action, read_episodes, save_episode, segment
 from .env import DreamNavEnv
 from .model import checkpoint_calibration, collision_probability, load_world_model, prediction_difference
 from .planner import CEMPlanner
+from .rule import predicted_clearance
 
 
 def plotting():
@@ -31,12 +32,14 @@ def validate_config(saved, config):
 
 class Controller:
     def __init__(self, name, config, checkpoint=None, mpc_config=None, seed=0, uncalibrated=False,
-                 ensemble_config=None, disagreement_weight=0.0):
+                 ensemble_config=None, disagreement_weight=0.0, rule_lead=None, rule_clearance=None):
         self.name, self.config = name, config
         self.planner = self.normalizer = None
         self.mpc_planner = None
         self.training_transitions = None
-        if name == "mpc":
+        self.rule = None
+        self.rule_hovers = 0
+        if name in {"mpc", "mpc+rule"}:
             if checkpoint is None:
                 raise ValueError("MPC requires --world checkpoint.pt")
             if isinstance(checkpoint, (list, tuple)):
@@ -70,6 +73,12 @@ class Controller:
                                 "risk_threshold": self.planner.risk_threshold, "uncalibrated": bool(uncalibrated),
                                 "disagreement_weight": float(disagreement_weight)}
             self.training_transitions = metadata[0]["train_transitions"]
+            if name == "mpc+rule":
+                if rule_lead is None or rule_clearance is None:
+                    raise ValueError("mpc+rule requires --rule-lead and --rule-clearance")
+                if int(rule_lead) < 1:
+                    raise ValueError("rule_lead must be positive")
+                self.rule = (int(rule_lead), float(rule_clearance))
         elif name == "ppo":
             if checkpoint is None:
                 raise ValueError("PPO requires --ppo path/to/ppo.zip")
@@ -88,10 +97,18 @@ class Controller:
             raise ValueError(f"Unknown controller {name}")
 
     def reset(self):
+        self.rule_hovers = 0
         if self.planner:
             self.planner.reset()
 
     def act(self, obs):
+        if self.rule is not None and np.isfinite(obs).all():
+            # Hover like the planner's own fallbacks: no stale warm start, no stale drawn paths.
+            if predicted_clearance(obs, np.ones(32, dtype=bool), self.rule[0]) < self.rule[1]:
+                self.rule_hovers += 1
+                self.planner.last_predictions = None
+                self.planner.mean.zero_()
+                return np.zeros(4, dtype=np.float32)
         if self.planner:
             return self.planner.act(obs)
         if self.name == "ppo":
@@ -113,7 +130,7 @@ class Controller:
 def run_episode(env, controller, seed, video=None, realtime=False, steps=None):
     import imageio.v2 as imageio
     obs, info = env.reset(seed=seed)
-    env.controller_label = {"guided": "Scripted guidance", "mpc": "Learned GRU + MPC", "ppo": "PPO policy", "hover": "Hover check"}[controller.name]
+    env.controller_label = {"guided": "Scripted guidance", "mpc": "Learned GRU + MPC", "mpc+rule": "Learned GRU + MPC + range rule", "ppo": "PPO policy", "hover": "Hover check"}[controller.name]
     controller.reset()
     latencies = []
     rewards = 0.
@@ -167,7 +184,8 @@ def run_episode(env, controller, seed, video=None, realtime=False, steps=None):
            "fallbacks_no_valid": controller.planner.fallback_reasons["no_valid_candidate"] if controller.planner else 0,
            "fallbacks_risk": controller.planner.fallback_reasons["risk_above_threshold"] if controller.planner else 0,
            "fallbacks_non_finite": controller.planner.fallback_reasons["non_finite_observation"] if controller.planner else 0,
-           "training_transitions": controller.training_transitions}
+           "training_transitions": controller.training_transitions,
+           "rule_hovers": getattr(controller, "rule_hovers", 0)}
     return row, np.asarray(env.trajectory)
 
 
@@ -214,7 +232,7 @@ class EpisodeLog:
 
 def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None, episodes=30, seed=0,
              split="test", layout_offset=0, log_episodes=None, log_transitions=None, allow_reserved=False,
-             uncalibrated=False, ensemble_config=None, disagreement_weight=0.0):
+             uncalibrated=False, ensemble_config=None, disagreement_weight=0.0, rule_lead=None, rule_clearance=None):
     if episodes < 1:
         raise ValueError("episodes must be positive")
     if log_episodes is not None and len(controllers) != 1:
@@ -235,9 +253,10 @@ def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None,
         env = DreamNavEnv(config)
         try:
             for name in controllers:
-                if name == "mpc":
+                if name in {"mpc", "mpc+rule"}:
                     controller = Controller(name, config, world, mpc_config, seed, uncalibrated=uncalibrated,
-                                            ensemble_config=ensemble_config, disagreement_weight=disagreement_weight)
+                                            ensemble_config=ensemble_config, disagreement_weight=disagreement_weight,
+                                            rule_lead=rule_lead, rule_clearance=rule_clearance)
                     mpc_planner = controller.mpc_planner
                 else:
                     controller = Controller(name, config, ppo, mpc_config, seed)
@@ -289,6 +308,7 @@ def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None,
                            "training_transitions": subset[0]["training_transitions"]}
     result = {"env_config": config_dict(config), "mpc_config": config_dict(mpc_config) if mpc_config else None,
               "mpc_planner": mpc_planner,
+              "rule": {"lead": int(rule_lead), "clearance": float(rule_clearance)} if "mpc+rule" in controllers else None,
               "split": split, "layout_seed_start": layout_seed(split, layout_offset + seed), "controllers": summaries,
               "note": "One checkpoint/training seed per controller; repeat for training-seed dispersion. Timing excludes rendering."}
     save_json(output / "summary.json", result)
