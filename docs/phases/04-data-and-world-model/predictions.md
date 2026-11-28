@@ -261,16 +261,23 @@ arm that the approval adds to stage E. Its result is reported whichever way it c
 
 - **R1.** The `mpc` arm collides in at least 42 of the 50 courses (reference: 169 of 180 on
   `val-mpc-challenge`, 94%).
+  Result: **holds** — 45 of 50.
 - **R2.** The `mpc+rule` arm collides in fewer courses than the `mpc` arm, and the paired difference is
   clear: among the courses where exactly one arm collides, the `mpc` arm is the one colliding in enough of
   them for a two-sided exact sign test to give p < 0.05.
+  Result: **fails**, in the opposite direction — `mpc+rule` collides in 48 of 50 against 45. No course has
+  only the `mpc` arm colliding; 3 have only the `mpc+rule` arm colliding (sign test p = 0.25).
 - **R3.** The rule does not remove the collisions. Expected `mpc+rule` collisions: between 15 and 35 of 50.
   Reason: at lead 3 the rule flagged 63% of the crash windows in part 2, and after each hover the planner
   flies at the obstacle again, so every new approach is another chance of an unflagged crash. Fewer than
   15 or more than 35 means this reading is wrong.
+  Result: **fails** — 48 of 50, above the range. The reading is wrong: the rule removed no collision.
 - **R4.** Most collisions that the rule removes become timeouts, not successes: `mpc+rule` successes exceed
   `mpc` successes by at most 5 courses, and `mpc+rule` timeouts are at least 10.
+  Result: **fails** — no timeouts (0 against at least 10). Successes fell from 5 to 2, so the first clause
+  holds only trivially.
 - **R5.** The rule fires in at least 45 of the 50 `mpc+rule` episodes (`rule_hovers` > 0).
+  Result: **holds** — 49 of 50 (264 hover steps in all; the one episode without a hover is a success).
 
 What the probe cannot show: whether the rule helps a better model (W5), or as a clearance cost on
 predicted LiDAR. Both stay with stage E.

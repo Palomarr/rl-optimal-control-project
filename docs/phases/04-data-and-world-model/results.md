@@ -716,3 +716,33 @@ Caveat: this shows the model gives no usable warning, not that a better model wi
   against 0.183 sparse, 0.205 against 0.223 challenge). Its calibrated Brier on `val-mpc` is slightly lower
   (0.00734 against 0.00751, inside the seed ranges). Validation losses are not comparable between the two
   (different validation sets).
+- **User answers (2026-11-27).** W5 and W5-L train with **rollout 5**, the rule as written. The range rule is
+  probed as a hover trigger before T10, at lead 3 and clearance below 0.063 m (next section).
+
+### Rule probe — `mpc` vs `mpc+rule` on 50 challenge courses (`predictions.md` part 4)
+
+- Controller: `2f5bbd9` (tests `387f72f`), pre-registered in `08c8a2e`. The first flight crashed at the first
+  rule hover after the planner had flown (`RuntimeError: Inplace update to inference tensor`): the `mpc` arm
+  had finished its 50 courses, the `mpc+rule` arm had no completed episode. Fixed in `f2c5206` with a
+  regression test (the 13 unit tests never hovered after a real planner step); full suite 393 passed. The
+  fix changes how the warm start is cleared, not when the rule fires. The probe was then flown again from
+  the start; the `mpc` arm's 50 outcomes are identical to the crashed flight's.
+- Run: `runs/rule-probe/` (not tracked), baseline `runs/world-matrix/mixed/seed0/world.pt`, validation
+  challenge ids 1340000–1340049, `--rule-lead 3 --rule-clearance 0.063`, exit 0, 107 s, 50 rows per arm.
+
+  | Arm | Collision | Success | Timeout | Mean waypoints | Steps flown | Planner fallbacks | Rule hover steps |
+  |---|---|---|---|---|---|---|---|
+  | `mpc` | 45 | 5 | 0 | 0.54 | 2632 | 31 | 0 |
+  | `mpc+rule` | 48 | 2 | 0 | 0.42 | 2583 | 4 | 264 |
+
+  Paired by course: 45 collide in both arms, 2 succeed in both, 3 succeed with `mpc` and collide with
+  `mpc+rule`, none the other way (exact two-sided sign test p = 0.25).
+- Predictions: R1 holds (45 of 50), R5 holds (the rule fires in 49 of 50 episodes; per episode 0 to 14
+  hover steps, median 5). R2, R3 and R4 fail: the rule removed no collision, and nothing became a timeout.
+- Every one of the 48 `mpc+rule` collisions happened in an episode where the rule had fired, and the mean
+  time to collision is the same in both arms (4.55 s against 4.62 s). So the trigger is not missing the
+  approaches; a zero-velocity command for the flagged steps does not stop the collision. The probe does not
+  say why (too late to brake at lead 3, or the planner flying back in after each hover); it was not
+  designed to separate these. The 3 extra collisions are not distinguishable from chance.
+- No gate, shortlist or stage E decision depends on this probe (part 4). The stage E rule arm stays as
+  approved unless the user changes it.
