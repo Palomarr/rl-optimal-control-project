@@ -598,3 +598,22 @@ Caveat: this shows the model gives no usable warning, not that a better model wi
   | diagonal | 1.017 | 1.011 | 18 | 2 | 0.157 |
 
   `B` = 2, required lead 3, gated lead `L*` = 3: the same as review B's dry run.
+
+### T5 and T7 batteries, second pass (tests `c47b010`)
+
+- T7 (`scripts/world_v2_table.py` at `5f98dd9`): 211 mutants, the 21 known-bads of acceptance 2 among them
+  and all killed by the committed tests; 150 killed, 61 survived. Nine tests were added; with them 199 are
+  killed and 12 are left, all equivalent or outside the plan's domain (persistence `<= 0`, a lazy name
+  pattern under `fullmatch`, unsorted run directories before the final sort, the existence check against the
+  same `FileNotFoundError` from `read_text` (3), `exists` for `is_file`, the smaller of total and base
+  loss, a Brier fallback behind the same `KeyError`, `abs` of a non-negative gap, `<= 1` distinct weights,
+  `main()` without `SystemExit`). `test_markdown_literal` pins the accepted line format (seed count,
+  `mean (min to max)`, 3 and 4 decimals), which is more than the plan states. No defect found.
+  `test_world_v2_table.py` 19 passed.
+- T5: the battery agent started before the session clear also finished (387 mutants at `74f1fd4`, 293 killed
+  by the committed 19 tests, 48 of 49 known-bad variants among them). Its 13 test cases (`test_x_*`) were
+  appended as well; they kill the one known-bad variant the committed fixture missed (the rule's sparse rate
+  computed with the sparse set's own threshold) and leave 10 of its mutants: 3 equivalent, 6 on `None` inputs
+  to `verdict`, 1 on when the output refusal fires. `test_lead_time.py` 42 passed, full suite 379 passed.
+- Seen by reading, not a plan deviation: `main` takes `np.mean` of the lead-1 AUCs before `verdict`, so a
+  `None` AUC raises a `TypeError` there; the `--compare` records at the gated lead are scored twice.
