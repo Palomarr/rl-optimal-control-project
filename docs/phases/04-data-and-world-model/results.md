@@ -599,6 +599,71 @@ Caveat: this shows the model gives no usable warning, not that a better model wi
 
   `B` = 2, required lead 3, gated lead `L*` = 3: the same as review B's dry run.
 
+- Step 3, baseline calibration (smoke 5; `runs/world-v2-matrix/mixed-200k/seed{0,1,2}/`). `calibrate` on the
+  four planner-like validation directories and all 30 `eval-world` runs (before and after, 5 data
+  selections, 3 seeds) exited 0. Fitted maps:
+
+  | Seed | `collision_a` | `collision_b` | `risk_threshold` |
+  |---|---|---|---|
+  | 0 | 0.6297 | −1.7480 | 0.3417 |
+  | 1 | 0.5351 | −2.6683 | 0.1493 |
+  | 2 | 0.5464 | −2.1965 | 0.2229 |
+
+  **P2 holds** (`b` negative on all three). **P1 holds**: the calibrated one-step Brier is below the
+  base-rate Brier on both pooled pairs for every seed (first six rows below). The map is fitted on the same
+  four directories, so P1 is an in-sample reading, as registered.
+
+  W3, `one_step_collision_all_transitions` (the only block judged). "R / P" is recall / precision. After
+  calibration they are read at the checkpoint's `risk_threshold`; recall at 0.5 is shown beside them and is
+  expected to fall: the map lowers every probability.
+
+  | Data | Seed | Transitions | Positives | Base-rate Brier | Brier before | Brier after | ECE before | ECE after | R / P at 0.5 before | R / P at `risk_threshold` after | R at 0.5 after |
+  |---|---|---|---|---|---|---|---|---|---|---|---|
+  | sparse pair | 0 | 30116 | 53 | 0.00176 | 0.00160 | 0.00090 | 0.00235 | 0.00135 | 0.811 / 0.462 | 0.717 / 0.623 | 0.642 |
+  | sparse pair | 1 | 30116 | 53 | 0.00176 | 0.00201 | 0.00092 | 0.00271 | 0.00071 | 0.792 / 0.382 | 0.698 / 0.529 | 0.547 |
+  | sparse pair | 2 | 30116 | 53 | 0.00176 | 0.00169 | 0.00095 | 0.00228 | 0.00095 | 0.792 / 0.452 | 0.660 / 0.593 | 0.472 |
+  | challenge pair | 0 | 30206 | 229 | 0.00752 | 0.00727 | 0.00593 | 0.00480 | 0.00200 | 0.384 / 0.427 | 0.266 / 0.570 | 0.205 |
+  | challenge pair | 1 | 30206 | 229 | 0.00752 | 0.01513 | 0.00611 | 0.01892 | 0.00147 | 0.585 / 0.215 | 0.410 / 0.311 | 0.179 |
+  | challenge pair | 2 | 30206 | 229 | 0.00752 | 0.01047 | 0.00597 | 0.01059 | 0.00145 | 0.454 / 0.277 | 0.345 / 0.439 | 0.197 |
+  | `val-sparse-v2` | 0 | 20092 | 53 | 0.00263 | 0.00189 | 0.00123 | 0.00239 | 0.00115 | 0.811 / 0.537 | 0.717 / 0.704 | 0.642 |
+  | `val-sparse-v2` | 1 | 20092 | 53 | 0.00263 | 0.00262 | 0.00136 | 0.00285 | 0.00048 | 0.792 / 0.424 | 0.698 / 0.552 | 0.547 |
+  | `val-sparse-v2` | 2 | 20092 | 53 | 0.00263 | 0.00205 | 0.00135 | 0.00239 | 0.00097 | 0.792 / 0.512 | 0.660 / 0.686 | 0.472 |
+  | `val-challenge-v2` | 0 | 20075 | 60 | 0.00298 | 0.00283 | 0.00157 | 0.00366 | 0.00159 | 0.850 / 0.447 | 0.667 / 0.588 | 0.533 |
+  | `val-challenge-v2` | 1 | 20075 | 60 | 0.00298 | 0.00380 | 0.00159 | 0.00478 | 0.00096 | 0.883 / 0.368 | 0.733 / 0.463 | 0.433 |
+  | `val-challenge-v2` | 2 | 20075 | 60 | 0.00298 | 0.00288 | 0.00154 | 0.00338 | 0.00120 | 0.833 / 0.435 | 0.750 / 0.584 | 0.500 |
+  | both `val-mpc` | 0 | 20155 | 169 | 0.00831 | 0.00858 | 0.00744 | 0.00468 | 0.00287 | 0.219 / 0.352 | 0.124 / 0.457 | 0.089 |
+  | both `val-mpc` | 1 | 20155 | 169 | 0.00831 | 0.01928 | 0.00760 | 0.02480 | 0.00186 | 0.479 / 0.166 | 0.296 / 0.238 | 0.089 |
+  | both `val-mpc` | 2 | 20155 | 169 | 0.00831 | 0.01331 | 0.00749 | 0.01326 | 0.00219 | 0.320 / 0.199 | 0.201 / 0.306 | 0.089 |
+
+  Reading: calibration lowers the Brier and the ECE in all 15 rows and brings every row below its base
+  rate; before it, 7 of the 15 were above (seed 1 on four selections, seed 2 on the challenge pair and on
+  `val-mpc`, seed 0 on `val-mpc`). The gain over the base rate is small where it matters most: on `val-mpc`
+  the calibrated Brier is 0.0074–0.0076 against 0.0083, and recall at the remapped threshold is 0.12–0.30,
+  against 0.66–0.75 on the v2 sets. The model sees random-policy crashes coming one step ahead and mostly
+  misses the planner's own. Recall at 0.5 after calibration on `val-mpc` is 0.089 (15 of 169) on all three
+  seeds; not looked into.
+
+  Reported, not judged (21 positives): horizon 20 on the pooled pairs. Horizons 1, 5 and 10 hold 0
+  positives in every selection.
+
+  | Data | Seed | Windows | Positives | Brier before | Brier after | R at 0.5 before | R at 0.5 after |
+  |---|---|---|---|---|---|---|---|
+  | sparse pair | 0 | 1205 | 4 | 0.00434 | 0.00338 | 0.250 | 0.250 |
+  | sparse pair | 1 | 1205 | 4 | 0.00332 | 0.00356 | 0.250 | 0.000 |
+  | sparse pair | 2 | 1205 | 4 | 0.00388 | 0.00321 | 0.250 | 0.250 |
+  | challenge pair | 0 | 1229 | 17 | 0.01679 | 0.01488 | 0.000 | 0.000 |
+  | challenge pair | 1 | 1229 | 17 | 0.01989 | 0.01690 | 0.000 | 0.000 |
+  | challenge pair | 2 | 1229 | 17 | 0.01641 | 0.01484 | 0.000 | 0.000 |
+
+- Step 4, V-L baseline (`runs/world-v2-matrix/lead-baseline.json`; seed 0 of the phase 02 mixed model,
+  `--gated-lead 3`). The full table is `predictions.md` part 2. AUC against early controls / recall at
+  leads 1, 3, 5, 10: baseline head 0.877 / 0.544, 0.783 / 0.272, 0.646 / 0.059, 0.553 / 0.072; range rule
+  0.998 / 1.000, 0.943 / 0.633, 0.812 / 0.266, 0.694 / 0.108. All eight AUCs equal the rev 3 dry run.
+  Bootstrap at `L*` = 3, head minus rule: −0.161 (−0.206, −0.122). The baseline head clears the 0.75 AUC
+  bar and misses the 0.40 recall bar; a lead arm has to beat 0.943 to pass condition 3. Baseline sparse
+  window alarm rate at `L*`: 0.0045, so the ceiling for an arm's seed mean is 0.0145.
+- Step 5: `predictions.md` part 2 written and committed before any training.
+
 ### T5 and T7 batteries, second pass (tests `c47b010`)
 
 - T7 (`scripts/world_v2_table.py` at `5f98dd9`): 211 mutants, the 21 known-bads of acceptance 2 among them

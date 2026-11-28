@@ -22,13 +22,18 @@ added on the `Result:` lines only.
   `base_rate_brier_score` of the same block. The baseline model is the phase 02 mixed checkpoints
   (`runs/world-matrix/mixed/seed<s>/world.pt`, s = 0, 1, 2) after `calibrate` on the four directories.
 
-  Result:
+  Result: **holds** on all three seeds and both scenarios (T8 step 3). Calibrated one-step Brier, seeds
+  0 / 1 / 2: sparse pair 0.00090 / 0.00092 / 0.00095 against a base-rate Brier of 0.00176; challenge pair
+  0.00593 / 0.00611 / 0.00597 against 0.00752. Before calibration seeds 1 and 2 were above the base rate
+  on the challenge pair (0.01513, 0.01047) and seed 1 on the sparse pair (0.00201). The two-parameter map
+  was fitted on these same four directories, so this is an in-sample reading, as registered.
 
 - **P2** Fitted `b` is negative for all three phase 02 mixed seeds (the weight of 20 inflates the logits).
 
   Reading: `collision_b` of each of the three calibrated checkpoints `mixed-200k/seed<s>/world.pt`.
 
-  Result:
+  Result: **holds** (T8 step 3). `collision_b` = −1.7480 / −2.6683 / −2.1965 for seeds 0 / 1 / 2
+  (`collision_a` = 0.6297 / 0.5351 / 0.5464; `risk_threshold` = 0.3417 / 0.1493 / 0.2229).
 
 - **P3** `mixed-400k` is within 0.02 of `mixed-200k` or better on 10-step LiDAR skill on both v2 validation sets.
 
@@ -159,4 +164,54 @@ then avoids the crash is measured only in stage E.
 "The total validation loss of a lead arm (with the lead term) is never compared across arms or configs; the loss without the lead term is reported, and it ranks nothing."
 
 ## Part 2 — lead-time baseline and required lead (to be filled in T8 step 5, before any training)
+
+Written on 2026-11-27 from `runs/world-v2-matrix/braking.json` and `runs/world-v2-matrix/lead-baseline.json`
+(T8 steps 2 and 4), before any stage W training run.
+
+### Required lead
+
+`v90` = 1.017 m/s. Braking counts: forward 2, sideways 2 (both at the 0.8 m/s axis limit), diagonal 2 (at
+1.017 m/s); stopping distances 0.150 / 0.149 / 0.157 m. **`B` = 2, required lead = 3, gated lead `L*` = 3.**
+
+### Baseline under the V-L protocol
+
+Baseline model: `runs/world-matrix/mixed/seed0/world.pt` (phase 02 mixed, seed 0, one-step head, raw
+sigmoid). `val-mpc-challenge`: 180 episodes, 169 with a crash, 11 without. `val-mpc-sparse`: 109 episodes,
+none with a crash. `val-challenge-v2`: 141 episodes, 60 with a crash, 81 without. No label violation in any
+of the three. Counts in the AUC columns are windows (crash / early controls, and no-crash controls) with
+the episodes they come from.
+
+| Scorer | Lead | AUC vs early controls (crash / early windows; episodes) | AUC vs no-crash controls (windows; episodes) | Recall | Threshold | False alarms, early | False alarms, no-crash | Sparse window alarm rate (windows) | Sparse episode alarm rate (episodes) |
+|---|---|---|---|---|---|---|---|---|---|
+| baseline head | 1 | 0.877 (169 / 5595; 169 / 129) | 0.951 (1212; 11) | 0.544 | 0.03961 | 0.0586 | 0.0099 | 0.0040 (10024) | 0.1009 (109) |
+| baseline head | **3** | **0.783** (169 / 5252; 169 / 124) | 0.914 (1146; 11) | **0.272** | 0.04430 | 0.0585 | 0.0105 | **0.0045** (9370) | 0.0826 (109) |
+| baseline head | 5 | 0.646 (169 / 4925; 169 / 119) | 0.827 (1080; 11) | 0.059 | 0.04924 | 0.0587 | 0.0102 | 0.0055 (8716) | 0.0917 (109) |
+| baseline head | 10 | 0.553 (167 / 4154; 167 / 113) | 0.706 (915; 11) | 0.072 | 0.05861 | 0.0578 | 0.0142 | 0.0079 (7081) | 0.0917 (109) |
+| range rule | 1 | 0.998 (169 / 5595; 169 / 129) | 1.000 (1212; 11) | 1.000 | −0.1320 | 0.0556 | 0.0239 | 0.0000 (10024) | 0.0000 (109) |
+| range rule | **3** | **0.943** (169 / 5252; 169 / 124) | 0.972 (1146; 11) | **0.633** | −0.0632 | 0.0546 | 0.0279 | 0.0006 (9370) | 0.0183 (109) |
+| range rule | 5 | 0.812 (169 / 4925; 169 / 119) | 0.891 (1080; 11) | 0.266 | 0.0333 | 0.0542 | 0.0306 | 0.0008 (8716) | 0.0183 (109) |
+| range rule | 10 | 0.694 (167 / 4154; 167 / 113) | 0.769 (915; 11) | 0.108 | 0.3642 | 0.0522 | 0.0393 | 0.0023 (7081) | 0.0734 (109) |
+
+Transfer on `val-challenge-v2` at `L*` = 3 (ungated; 60 crash windows from 60 episodes, 2977 early-control
+windows from 42 episodes, 15386 no-crash windows from 81 episodes; the threshold is taken from this set's
+own controls):
+
+| Scorer | AUC vs early controls | AUC vs no-crash controls | Recall | Threshold | False alarms, early | False alarms, no-crash |
+|---|---|---|---|---|---|---|
+| baseline head | 0.982 | 0.992 | 0.983 | 0.001565 | 0.1767 | 0.0255 |
+| range rule | 0.987 | 0.997 | 0.983 | −0.3250 | 0.1068 | 0.0390 |
+
+Paired episode bootstrap at `L*` = 3, baseline head minus range rule, AUC against early controls: −0.161,
+95% interval (−0.206, −0.122), 2000 resamples, all used. The rule is ahead of the baseline head.
+
+### What these numbers fix
+
+- Pass 1 at `L*` = 3 needs AUC ≥ 0.75 and recall ≥ 0.40. The baseline head has 0.783 and 0.272: it clears
+  the AUC and misses the recall. The range rule has 0.943 and 0.633.
+- Pass 3 means an arm's seed-mean AUC against early controls must exceed the rule's 0.943 with the
+  bootstrap interval above zero. It is the binding condition, as the dry run indicated.
+- Pass 4: the baseline's sparse window alarm rate at `L*` is 0.0045 (seed 0), so an arm's seed-mean rate
+  may be at most 0.0145, and no seed above 0.05.
+- These are the rule's numbers; `predicted_clearance` and `rule_scores` are not edited after this commit.
+- All eight AUCs against early controls equal the rev 3 dry-run values quoted in the plan.
 

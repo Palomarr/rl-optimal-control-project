@@ -14,7 +14,7 @@ phase state; update it as tasks close (never re-derive from `git log`).
 | T5 | `scripts/lead_time.py` (V-L tool) | Qwen, Claude-written tests | done 2026-11-27 |
 | T6 | `scripts/braking.py` (required lead) | Qwen, Claude-written tests | done 2026-11-27 |
 | T7 | `scripts/world_v2_table.py` (W5 table and shortlist) | Qwen, Claude-written tests | done 2026-11-27 |
-| T8 | `predictions.md`, braking, baseline calibration and V-L baseline | Claude | open |
+| T8 | `predictions.md`, braking, baseline calibration and V-L baseline | Claude | done 2026-11-27 |
 | T9 | W2: rollout 5 vs 10 | Claude | open |
 | T10 | Timing run, then the W5 and W5-L training runs | Claude | open |
 | T11 | Calibrate all, tables, shortlist, V-L verdicts, **review gate 2** | Claude | open |
