@@ -1,0 +1,18 @@
+{
+  "risk_threshold": 0.20758870859420792,
+  "rule": "quantile",
+  "target_fraction": 0.009757711072521293,
+  "achieved_fraction": 0.00977424956586455,
+  "transitions": 20155,
+  "member_count": 3,
+  "members": [
+    "runs/world-v2-matrix/mixed+mpc/seed0/world-cal.pt",
+    "runs/world-v2-matrix/mixed+mpc/seed1/world-cal.pt",
+    "runs/world-v2-matrix/mixed+mpc/seed2/world-cal.pt"
+  ],
+  "data": [
+    "data/val-mpc-sparse",
+    "data/val-mpc-challenge"
+  ],
+  "uncalibrated_threshold": 0.85
+}

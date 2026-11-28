@@ -946,3 +946,93 @@ Caveat: this shows the model gives no usable warning, not that a better model wi
   wide. Both shortlisted configs are the ones trained on planner-flown data.
 - **P3 holds**, **P4 holds**, **P5 holds**; the numbers are on the `Result:` lines of `predictions.md`
   part 1.
+
+### T11 steps 3–5 — ensemble thresholds, V-L verdicts, figures
+
+- Step 3, `calibrate --ensemble` (three calibrated seeds, both `val-mpc` directories, 20155 transitions,
+  quantile rule; `runs/world-v2-matrix/<name>/ensemble.json`). Both exited 0.
+
+  | Name | Ensemble `risk_threshold` | Target fraction | Achieved fraction |
+  |---|---|---|---|
+  | `mixed+collision+mpc` | 0.2054 | 0.00929 | 0.00928 |
+  | `mixed+mpc` | 0.2076 | 0.00976 | 0.00977 |
+
+- Step 4, V-L (`scripts/lead_time.py`, 8 arms × 3 seeds against the same config's three one-step seeds,
+  `--gated-lead 3`, `--baseline-json runs/world-v2-matrix/lead-baseline.json`; output
+  `runs/world-v2-matrix/<name>-lead<k>/lead-time.json`). All 8 exited 0, no `Traceback` in any log, 2000 of
+  2000 bootstrap resamples used everywhere. `val-mpc-challenge`: 180 episodes, 169 with a crash, 11 without,
+  no label violation; at `L*` = 3 that is 169 crash windows, 5252 early-control windows (124 episodes) and
+  1146 no-crash windows (11 episodes). Range rule at `L*`: AUC 0.943, recall 0.633, as in `predictions.md`
+  part 2. Cells are the seed mean; intervals are the 95% paired episode bootstrap.
+
+  **Verdict table** (conditions as in `predictions.md` part 1; the sparse ceiling is 0.0145 for the seed mean
+  and 0.05 for any seed):
+
+  | Arm | AUC vs early / recall at `L*` | 1: AUC ≥ 0.75 and recall ≥ 0.40 | 2: arm − one-step comparison | 3: arm − range rule | 4: sparse window alarm rate (mean; max seed) | Guard: `AUC_1` arm / comparison | Passed |
+  |---|---|---|---|---|---|---|---|
+  | `mixed-400k-lead5` | 0.896 / 0.523 | pass | +0.047 (0.028, 0.068) pass | −0.047 (−0.071, −0.023) fail | 0.0004; 0.0006 pass | 0.898 / 0.920 pass | no |
+  | `mixed-400k-lead10` | 0.864 / 0.432 | pass | +0.015 (−0.007, 0.039) fail | −0.080 (−0.106, −0.052) fail | 0.0000; 0.0001 pass | 0.862 / 0.920 fail | no |
+  | `mixed+collision-lead5` | 0.892 / 0.493 | pass | +0.051 (0.033, 0.069) pass | −0.051 (−0.072, −0.029) fail | 0.0001; 0.0001 pass | 0.905 / 0.931 pass | no |
+  | `mixed+collision-lead10` | 0.863 / 0.391 | fail (recall) | +0.021 (−0.001, 0.043) fail | −0.080 (−0.106, −0.055) fail | 0.0000; 0.0000 pass | 0.862 / 0.931 fail | no |
+  | `mixed+mpc-lead5` | 0.964 / 0.826 | pass | +0.025 (0.013, 0.038) pass | +0.021 (0.006, 0.037) pass | 0.0005; 0.0009 pass | 0.973 / 0.986 pass | **yes** |
+  | `mixed+mpc-lead10` | 0.949 / 0.732 | pass | +0.009 (−0.007, 0.026) fail | +0.005 (−0.012, 0.022) fail | 0.0000; 0.0000 pass | 0.956 / 0.986 pass | no |
+  | `mixed+collision+mpc-lead5` | 0.967 / 0.862 | pass | +0.026 (0.015, 0.037) pass | +0.024 (0.009, 0.040) pass | 0.0002; 0.0003 pass | 0.974 / 0.986 pass | **yes** |
+  | `mixed+collision+mpc-lead10` | 0.954 / 0.724 | pass | +0.013 (−0.000, 0.025) fail | +0.011 (−0.006, 0.027) fail | 0.0000; 0.0001 pass | 0.965 / 0.986 pass | no |
+
+  **Two arms pass V-L: `mixed+mpc-lead5` and `mixed+collision+mpc-lead5`.** Both are lead-5 heads on the two
+  shortlisted configs, and both beat the range rule (condition 3) by about 0.02 AUC with the interval above
+  zero. No calibration was refused, so neither is excluded under `predictions.md` part 3.
+
+  Not gated, at `L*` = 3 (seed mean with minimum to maximum). AUC against no-crash controls: 169 crash
+  windows against 1146 windows from 11 episodes. Transfer on `val-challenge-v2`: 60 crash windows (60
+  episodes), 2977 early-control windows (42 episodes), 15386 no-crash windows (81 episodes), threshold from
+  that set's own controls.
+
+  | Scorer | AUC vs no-crash controls | Sparse episode alarm rate (109 episodes) | Transfer AUC vs early | Transfer AUC vs no-crash | Transfer recall |
+  |---|---|---|---|---|---|
+  | range rule | 0.972 | 0.0183 | 0.987 | 0.997 | 0.983 |
+  | `mixed-400k` (one-step) | 0.957 (0.954 to 0.961) | 0.0826 (0.0550 to 0.1101) | 0.986 (0.985 to 0.986) | 0.993 (0.992 to 0.993) | 0.983 |
+  | `mixed-400k-lead5` | 0.966 (0.964 to 0.969) | 0.0306 (0.0183 to 0.0459) | 0.989 (0.988 to 0.990) | 0.999 (0.998 to 0.999) | 0.983 |
+  | `mixed-400k-lead10` | 0.970 (0.966 to 0.974) | 0.0031 (0.0000 to 0.0092) | 0.986 (0.983 to 0.988) | 1.000 (0.999 to 1.000) | 0.989 |
+  | `mixed+collision` (one-step) | 0.940 (0.934 to 0.947) | 0.0734 (0.0367 to 0.1284) | 0.986 (0.984 to 0.988) | 0.993 (0.992 to 0.993) | 0.961 |
+  | `mixed+collision-lead5` | 0.968 (0.963 to 0.972) | 0.0061 (0.0000 to 0.0092) | 0.984 (0.983 to 0.987) | 0.995 (0.993 to 0.997) | 0.978 |
+  | `mixed+collision-lead10` | 0.974 (0.971 to 0.978) | 0.0000 | 0.973 (0.967 to 0.976) | 0.997 (0.995 to 0.997) | 0.978 |
+  | `mixed+mpc` (one-step) | 0.958 (0.952 to 0.962) | 0.0306 (0.0275 to 0.0367) | 0.992 (0.991 to 0.993) | 0.997 (0.997 to 0.998) | 0.978 |
+  | `mixed+mpc-lead5` | 0.970 (0.963 to 0.979) | 0.0122 (0.0000 to 0.0183) | 0.989 (0.987 to 0.991) | 0.998 (0.997 to 0.999) | 0.983 |
+  | `mixed+mpc-lead10` | 0.960 (0.958 to 0.963) | 0.0000 | 0.978 (0.974 to 0.982) | 0.998 (0.997 to 0.999) | 0.983 |
+  | `mixed+collision+mpc` (one-step) | 0.955 (0.941 to 0.967) | 0.0703 (0.0367 to 0.1284) | 0.990 (0.987 to 0.992) | 0.995 (0.993 to 0.997) | 0.972 |
+  | `mixed+collision+mpc-lead5` | 0.976 (0.973 to 0.980) | 0.0092 (0.0000 to 0.0183) | 0.981 (0.978 to 0.985) | 0.990 (0.988 to 0.994) | 0.967 |
+  | `mixed+collision+mpc-lead10` | 0.959 (0.952 to 0.968) | 0.0031 (0.0000 to 0.0092) | 0.960 (0.958 to 0.963) | 0.977 (0.972 to 0.982) | 0.950 |
+
+  Seen in the two tables:
+  - Planner-flown training data does most of the work, not the lead head. The one-step heads of `mixed+mpc`
+    and `mixed+collision+mpc`, with no lead head, already score 0.939 and 0.941 against early controls at
+    `L*` with recall 0.744 and 0.728, level with the rule's 0.943 / 0.633 (no bootstrap was run for that
+    pair). Without planner-flown data the one-step heads are at 0.842–0.848 / 0.34. The lead-5 head adds
+    0.025 AUC and about 0.1 recall on top.
+  - Lead 5 beats lead 10 on every config, at the gated lead of 3. No lead-10 arm beats its own one-step
+    comparison, and the two lead-10 arms without planner-flown data also fail the guard (`AUC_1` 0.862
+    against 0.920 and 0.931).
+  - No arm is anywhere near the false-alarm ceiling: the highest seed is 0.0009 against 0.05, and every arm
+    alarms less often on `val-mpc-sparse` than its one-step comparison.
+  - Transfer on `val-challenge-v2` separates nothing (every scorer is at 0.96–0.99 against early controls),
+    and the lead arms on `mixed+collision+mpc` are slightly below their one-step comparison there.
+  - The cost stands as in step 2: every lead arm has 0.011–0.031 lower 10-step skill than its config.
+  - What this does not show (`predictions.md` part 1): the arms warn in time along flown actions. The rule
+    probe showed a warning that fired in every crash and prevented none, so whether a better alarm changes
+    flight outcomes depends on the response and is a stage E question.
+
+- Step 5, figures. Figure 1 is `crash_risk.png` (above). The generator for figures 2 and 3,
+  `stage_w_figures.py`, is a scratch script and is not in the repository; it reads the committed
+  `forecast.json` files and `table.json`.
+
+  ![One-step crash risk on planner-flown validation data, before and after calibration](reliability.png)
+
+  Figure 2. Reliability of the one-step crash probability on both `val-mpc` sets (20155 transitions, 169
+  crashes, three seeds pooled per bin), before and after calibration, for the `mixed-200k` baseline and
+  `mixed+collision+mpc`. Open markers are bins with fewer than 30 transitions.
+
+  ![10-step LiDAR skill and calibrated Brier per config](w5_configs.png)
+
+  Figure 3. 10-step LiDAR skill on the two v2 validation sets and calibrated one-step Brier on `val-mpc`
+  per config: seed mean with the lowest-to-highest seed range.
