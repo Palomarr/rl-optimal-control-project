@@ -230,3 +230,47 @@ was read and before any W5 or W5-L training run.
   go forward to stage E.
 - **P4 reading confirmed.** The user confirmed the reading of "by more than the seed range" given under P4
   in part 1 (seed-mean difference larger than the larger of the two configs' maximum − minimum).
+
+
+## Part 4 — early probe of the range rule as a hover trigger (2026-11-27, at the user's instruction)
+
+Written after the `mpc+rule` controller was committed (`Add the mpc+rule controller`) and before any
+flight with it: the only runs so far are the unit tests, which use an untrained model and a 10 m level.
+This is a probe. No gate, shortlist or stage E decision depends on it, and it does not replace the rule
+arm that the approval adds to stage E. Its result is reported whichever way it comes out.
+
+### Set-up (fixed here)
+
+- Pilot: the baseline checkpoint `runs/world-matrix/mixed/seed0/world.pt` with the default planner, the
+  same pilot that flew `val-mpc-challenge` (uncalibrated, hover threshold 0.85), controller seed 0.
+- Courses: challenge, validation ids 1340000–1340049 (`--split val --layout-offset 340000 --episodes 50`),
+  recorded in `seed-ranges.md`. The block is unused and was not pre-scanned. If an id cannot be generated
+  the run stops there; the ids flown by both arms are then the sample and the count is reported.
+- Two arms on the same 50 courses in one `evaluate` call: `mpc` and `mpc+rule`. The comparison is paired
+  by course.
+- Trigger (level confirmed by the user): lead 3, hover when the predicted clearance is below 0.063 m
+  (`--rule-lead 3 --rule-clearance 0.063`). 0.063 is the rule's threshold at `L*` = 3 in part 2
+  (−0.0632 as a score, 5% false alarms on early controls). The clearance is `predicted_clearance` on the
+  real observation with all 32 rays valid, unchanged from part 2 (`dreamnav/rule.py` is a copy that a test
+  holds identical to `scripts/lead_time.py`). A rule hover commands zero velocity for that step without
+  asking the planner and clears the planner's warm start, as the planner's own hover does. The planner
+  flies again as soon as the predicted clearance is back at or above the level.
+- Outcome per episode as `evaluate` reports it: success, collision or timeout (600 steps).
+
+### Predictions
+
+- **R1.** The `mpc` arm collides in at least 42 of the 50 courses (reference: 169 of 180 on
+  `val-mpc-challenge`, 94%).
+- **R2.** The `mpc+rule` arm collides in fewer courses than the `mpc` arm, and the paired difference is
+  clear: among the courses where exactly one arm collides, the `mpc` arm is the one colliding in enough of
+  them for a two-sided exact sign test to give p < 0.05.
+- **R3.** The rule does not remove the collisions. Expected `mpc+rule` collisions: between 15 and 35 of 50.
+  Reason: at lead 3 the rule flagged 63% of the crash windows in part 2, and after each hover the planner
+  flies at the obstacle again, so every new approach is another chance of an unflagged crash. Fewer than
+  15 or more than 35 means this reading is wrong.
+- **R4.** Most collisions that the rule removes become timeouts, not successes: `mpc+rule` successes exceed
+  `mpc` successes by at most 5 courses, and `mpc+rule` timeouts are at least 10.
+- **R5.** The rule fires in at least 45 of the 50 `mpc+rule` episodes (`rule_hovers` > 0).
+
+What the probe cannot show: whether the rule helps a better model (W5), or as a clearance cost on
+predicted LiDAR. Both stay with stage E.

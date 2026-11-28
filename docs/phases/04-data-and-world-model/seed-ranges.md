@@ -72,3 +72,9 @@ No set was topped up or merged, so every used range is one contiguous span.
 | 1950000 onward | val | reserved for val-split smokes; none run so far |
 
 Smokes and timing runs never use the test split.
+
+## Probe ranges (nothing kept under `data/`)
+
+| Ids | Split | Scenario | Use |
+|---|---|---|---|
+| 1340000–1340049 | val | challenge | Early probe of the range rule as a hover trigger (stage W, 2026-11-27): `mpc` and `mpc+rule` on the same courses, `evaluate` without logging, output `runs/rule-probe/`. Not pre-scanned. See `predictions.md` part 4. |
