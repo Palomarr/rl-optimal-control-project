@@ -189,3 +189,112 @@ def test_an_arm_reports_the_loss_without_the_lead_term_and_no_loss_ranks(tmp_pat
     low, high = row("a", 0.4, 0.4, 0.02, loss=0.1), row("b", 0.4, 0.4, 0.01, loss=0.9)
     assert table_script.shortlist([low, high])["ranked"] == ["b", "a"]         # Brier ranks; the loss does not
     assert table_script.shortlist([row("a", 0.4, 0.4, 0.01, loss=0.9), row("b", 0.4, 0.4, 0.01, loss=0.1)])["ranked"] == ["a", "b"]
+
+
+def test_skill_missing_persistence_and_a_perfect_forecast():
+    forecast = {"horizons": {"10": {"lidar_rmse": 1.0, "persistence_lidar_rmse": None},
+                             "5": {"lidar_rmse": 0.0, "persistence_lidar_rmse": 2.0}}}
+    assert table_script.skill(forecast) is None
+    assert table_script.skill(forecast, 5) == 1.0                    # a zero error is a skill of 1, not None
+
+
+def test_read_matrix_name_and_seed_patterns_are_anchored(tmp_path):
+    write_run(tmp_path, "mixed-400k", 1, 0.40, 0.30, 0.020)
+    for name in ("mixed-lead5-old", "mixed-lead", "-lead5", "mixed-400k-lead5"):
+        write_run(tmp_path, name, 0, 0.40, 0.30, 0.020)
+    (tmp_path / "mixed-400k/seed1-old").mkdir()                      # not seed<digits>
+    (tmp_path / "mixed-400k/old-seed1").mkdir()
+    (tmp_path / "mixed-400k/seed7").write_text("{}")                 # a file, not a run directory
+    rows = table_script.read_matrix(tmp_path)
+    assert [(r["name"], r["config"], r["lead"], r["seed"]) for r in rows] == [
+        ("-lead5", "-lead5", None, 0), ("mixed-400k", "mixed-400k", None, 1),
+        ("mixed-400k-lead5", "mixed-400k", 5, 0), ("mixed-lead", "mixed-lead", None, 0),
+        ("mixed-lead5-old", "mixed-lead5-old", None, 0)]
+
+
+def test_read_matrix_training_numbers_and_the_val_mpc_forecast(tmp_path):
+    write_run(tmp_path, "mixed-400k", 0, 0.40, 0.30, 0.020, weight=18.5)
+    mpc = tmp_path / "mixed-400k/seed0/forecast-val-mpc/forecast.json"
+    content = json.loads(mpc.read_text())
+    content["horizons"] = {"10": {"lidar_rmse": 1.8, "persistence_lidar_rmse": 2.0}}     # skill 0.10: never read
+    mpc.write_text(json.dumps(content))
+    only = table_script.read_matrix(tmp_path)[0]
+    assert only["positive_weight"] == 18.5 and only["train_transitions"] == 400_000
+    assert only["skill"] == {"val-sparse-v2": pytest.approx(0.40), "val-challenge-v2": pytest.approx(0.30)}
+    assert only["brier"] == 0.020
+
+
+def test_aggregate_keeps_config_lead_and_first_seen_order():
+    def run(name, config, lead, seed):
+        return {"name": name, "config": config, "lead": lead, "seed": seed, "skill": {s: 0.4 for s in SETS},
+                "brier": 0.02, "positive_weight": 20.0, "best_epoch": 7, "train_transitions": 400_000,
+                "val_base_loss": 0.5}
+
+    rows = [run("b-lead5", "b", 5, 0), run("a", "a", None, 0), run("b-lead5", "b", 5, 1), run("a-lead0", "a", 0, 0)]
+    table = table_script.aggregate(rows)
+    assert [(r["name"], r["config"], r["lead"], r["seeds"]) for r in table] == [
+        ("b-lead5", "b", 5, [0, 1]), ("a", "a", None, [0]), ("a-lead0", "a", 0, [0])]
+
+
+def test_a_lead_0_arm_is_not_a_candidate():
+    result = table_script.shortlist([row("a", 0.4, 0.4, 0.02), row("a-lead0", 0.5, 0.5, 0.001, lead=0)])
+    assert result["ranked"] == ["a"] and result["best_skill"] == {"val-sparse-v2": 0.4, "val-challenge-v2": 0.4}
+
+
+def test_only_seed_means_enter_the_shortlist():
+    # the best skill is the best MEAN (0.45), not the best worst seed (0.40); b is judged on its mean, not its best seed.
+    table = [spread_row("a", (0.45, 0.30, 0.60), (0.40, 0.40, 0.40), (0.020, 0.020, 0.020)),
+             spread_row("b", (0.40, 0.40, 0.50), (0.40, 0.40, 0.40), (0.010, 0.010, 0.010))]
+    result = table_script.shortlist(table)
+    assert result["best_skill"]["val-sparse-v2"] == 0.45
+    assert [(e["name"], e["set"]) for e in result["excluded"]] == [("b", "val-sparse-v2")] and result["ranked"] == ["a"]
+    same = (0.40, 0.40, 0.40)
+    table = [spread_row("a", same, same, (0.020, 0.019, 0.021)), spread_row("b", same, same, (0.010, 0.001, 0.050))]
+    assert table_script.shortlist(table)["ranked"] == ["b", "a"]     # not the worst seed's Brier either
+
+
+def test_just_over_003_below_is_excluded_in_table_order():
+    table = [row("z", 0.3698, 0.40, 0.01), row("m", 0.40, 0.40, 0.02), row("a", 0.40, 0.3698, 0.03)]
+    result = table_script.shortlist(table)
+    assert [(e["name"], e["set"]) for e in result["excluded"]] == [("z", "val-sparse-v2"), ("a", "val-challenge-v2")]
+    assert result["excluded"][0]["below_best"] == pytest.approx(0.0302) and result["ranked"] == ["m"]
+
+
+def test_markdown_literal():
+    lead = dict(spread_row("b-lead5", (0.43, 0.42, 0.44), (0.33, 0.32, 0.34), (0.0115, 0.0111, 0.0119)),
+                config="b", lead=5, seeds=[0, 1], val_base_loss={"mean": 0.47, "min": 0.46, "max": 0.48})
+    table = [spread_row("b", (0.42, 0.40, 0.44), (0.32, 0.30, 0.34), (0.0125, 0.0101, 0.0149)),
+             spread_row("a", (0.41, 0.39, 0.43), (0.31, 0.29, 0.33), (0.0225, 0.0201, 0.0249)), lead]
+    table[0]["val_base_loss"] = {"mean": 0.512, "min": 0.498, "max": 0.526}
+    assert table_script.markdown(table, {"shortlist": ["b"]}) == (
+        "| name | seeds | skill val-sparse-v2 | skill val-challenge-v2 | Brier | val loss without lead term | shortlist |\n"
+        "|---|---|---|---|---|---|---|\n"
+        "| b | 3 | 0.420 (0.400 to 0.440) | 0.320 (0.300 to 0.340) | 0.0125 (0.0101 to 0.0149) | 0.512 (0.498 to 0.526) | yes |\n"
+        "| a | 3 | 0.410 (0.390 to 0.430) | 0.310 (0.290 to 0.330) | 0.0225 (0.0201 to 0.0249) | 0.500 (0.500 to 0.500) |  |\n"
+        "| b-lead5 | 2 | 0.430 (0.420 to 0.440) | 0.330 (0.320 to 0.340) | 0.0115 (0.0111 to 0.0119) | 0.470 (0.460 to 0.480) |  |\n")
+
+
+def test_main_default_root_optional_markdown_and_required_output(tmp_path, monkeypatch):
+    root = tmp_path / "runs/world-v2-matrix"
+    for seed in range(2):
+        write_run(root, "mixed-400k", seed, 0.40, 0.42, 0.020)
+        write_run(root, "mixed+mpc", seed, 0.39, 0.41, 0.005)
+        write_run(root, "mixed+collision", seed, 0.36, 0.38, 0.001)              # 0.04 below on both sets
+        write_run(root, "mixed+mpc-lead5", seed, 0.39, 0.41, 0.004, losses=(0.9, 0.5, 0.4))
+    write_run(root, "zeta", 0, 0.30, 0.42, 0.001)                                # below on the sparse set only
+    monkeypatch.chdir(tmp_path)
+    assert table_script.main(["--output", "out/t.json"]) == 0                    # default root, no markdown asked for
+    written = sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*")
+                     if p.is_file() and p.relative_to(tmp_path).parts[0] != "runs")
+    assert written == ["out/t.json"]
+    report = json.loads((tmp_path / "out/t.json").read_text())
+    assert [r["name"] for r in report["table"]] == ["mixed+collision", "mixed+mpc", "mixed+mpc-lead5", "mixed-400k", "zeta"]
+    assert [(e["name"], e["set"]) for e in report["shortlist"]["excluded"]] == [
+        ("mixed+collision", "val-sparse-v2"), ("mixed+collision", "val-challenge-v2"), ("zeta", "val-sparse-v2")]
+    assert report["shortlist"]["shortlist"] == ["mixed+mpc", "mixed-400k"]
+    assert table_script.main(["--output", "out/t.json", "--markdown", "notes/sub/table.txt"]) == 0
+    text = (tmp_path / "notes/sub/table.txt").read_text()
+    assert text == table_script.markdown(report["table"], report["shortlist"])   # every name, the shortlist marked
+    assert len(text.splitlines()) == 7 and len(table_script.markdown(report["table"], {"shortlist": []})) < len(text)
+    with pytest.raises(SystemExit):
+        table_script.main(["--root", str(root)])                                 # --output is required
