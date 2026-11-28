@@ -746,3 +746,13 @@ Caveat: this shows the model gives no usable warning, not that a better model wi
   designed to separate these. The 3 extra collisions are not distinguishable from chance.
 - No gate, shortlist or stage E decision depends on this probe (part 4). The stage E rule arm stays as
   approved unless the user changes it.
+
+### T10 — timing run
+
+- `mixed-400k`, seed 0, 3 epochs, rollout 5, `--val-data` on the four directories, into `/tmp`: 33.5 s
+  (11.2 s per epoch, 400264 training transitions, one other core busy), exit 0, no `Traceback` or
+  `Nonfinite`.
+- Worst case for the 36 runs: 11.2 s × 100 epochs × 36 / 24 cores = 28 min. Expected at the phase 02 best
+  epochs (54–59) plus patience 8: 17 to 19 min. The larger configs and 24 runs sharing the machine will
+  stretch this (the six T9 runs took 441 s with calibration and evaluation), but nothing near the 2 hour
+  limit: T10 proceeds without dropping an arm.
