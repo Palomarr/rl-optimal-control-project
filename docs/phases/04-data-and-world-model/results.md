@@ -1112,3 +1112,265 @@ Seen:
 - This table does not choose between the linear and the squared stopping distance (user, amendment 3): both
   rest on one measured point. It also says nothing about what the drone does once the veto is on; these are
   logged flights, and a veto changes the flight from its first firing.
+
+### T11 step 6 — test sets, read once
+
+- Run after the shortlist and the V-L verdicts were committed (`2364849`). `eval-world --split test
+  --max-windows 0` on each of the 39 calibrated checkpoints (13 names × 3 seeds) for `test-sparse-v2`,
+  `test-challenge-v2`, both `test-mpc` directories together, `test-collision-sparse` and
+  `test-collision-challenge`: 195 `forecast.json`, all exit 0, no `Traceback`. The first batch looked for
+  `world-cal.pt` under `mixed-200k`, whose calibrated checkpoint is `world.pt` (calibrated in place in T8),
+  so those 15 evaluations failed on the missing file before reading any data and were run once afterwards
+  with the right name. No test set was evaluated twice by any checkpoint. Nothing below changes the
+  shortlist or a verdict; those were fixed on validation data.
+- 10-step LiDAR skill, seed mean (lowest to highest seed), with the validation seed mean beside it:
+
+  | Name | `test-sparse-v2` | `val-sparse-v2` | `test-challenge-v2` | `val-challenge-v2` |
+  |---|---|---|---|---|
+  | `mixed-200k` | 0.180 (0.169 to 0.189) | 0.183 | 0.223 (0.217 to 0.232) | 0.223 |
+  | `mixed-400k` | 0.181 (0.179 to 0.183) | 0.175 | 0.227 (0.224 to 0.231) | 0.224 |
+  | `mixed-400k-lead5` | 0.160 (0.152 to 0.164) | 0.155 | 0.209 (0.208 to 0.210) | 0.206 |
+  | `mixed-400k-lead10` | 0.158 (0.150 to 0.162) | 0.156 | 0.210 (0.208 to 0.211) | 0.205 |
+  | `mixed+collision` | 0.189 (0.183 to 0.197) | 0.187 | 0.241 (0.235 to 0.248) | 0.237 |
+  | `mixed+collision-lead5` | 0.167 (0.162 to 0.175) | 0.168 | 0.222 (0.211 to 0.233) | 0.218 |
+  | `mixed+collision-lead10` | 0.163 (0.156 to 0.169) | 0.168 | 0.210 (0.206 to 0.214) | 0.206 |
+  | `mixed+mpc` | 0.194 (0.180 to 0.205) | 0.193 | 0.227 (0.218 to 0.236) | 0.227 |
+  | `mixed+mpc-lead5` | 0.183 (0.180 to 0.186) | 0.180 | 0.219 (0.218 to 0.221) | 0.216 |
+  | `mixed+mpc-lead10` | 0.175 (0.172 to 0.179) | 0.175 | 0.216 (0.213 to 0.221) | 0.212 |
+  | `mixed+collision+mpc` | 0.201 (0.199 to 0.204) | 0.200 | 0.235 (0.231 to 0.243) | 0.233 |
+  | `mixed+collision+mpc-lead5` | 0.184 (0.176 to 0.187) | 0.181 | 0.225 (0.224 to 0.226) | 0.221 |
+  | `mixed+collision+mpc-lead10` | 0.176 (0.171 to 0.181) | 0.172 | 0.214 (0.206 to 0.222) | 0.210 |
+
+  Every test mean is within 0.006 of its validation mean. The best config per set is the same
+  (`mixed+collision+mpc` on sparse, `mixed+collision` on challenge), the largest shortfall of a candidate
+  is 0.020 (`mixed-400k` on sparse, inside the 0.03 of the shortlist rule), and every lead arm is again
+  below its own config.
+- W3 on `test-mpc` (both directories; 20078 transitions, 212 crashes, base-rate Brier 0.01045), read as in
+  step 2: the all-transition one-step block only. Horizon 20 has 15 positive windows of 701 and is
+  reported, not judged.
+
+  | Name | Brier, uncalibrated | Brier, calibrated | ECE, calibrated | Recall / precision at `risk_threshold` | Recall at 0.5, uncalibrated | h20 calibrated Brier (not judged) | Seeds at or above the base rate |
+  |---|---|---|---|---|---|---|---|
+  | `mixed-200k` | 0.01551 (0.01020 to 0.02127) | 0.00963 (0.00955 to 0.00969) | 0.00435 (0.00367 to 0.00519) | 0.154 (0.075 to 0.255) / 0.287 (0.236 to 0.372) | 0.296 (0.189 to 0.429) | 0.02155 (0.02124 to 0.02179) | 0 |
+  | `mixed-400k` | 0.02066 (0.01875 to 0.02301) | 0.00911 (0.00897 to 0.00921) | 0.00316 (0.00282 to 0.00353) | 0.270 (0.255 to 0.297) / 0.343 (0.304 to 0.393) | 0.546 (0.495 to 0.618) | 0.02139 (0.02138 to 0.02140) | 0 |
+  | `mixed-400k-lead5` | 0.03134 (0.02477 to 0.03830) | 0.00925 (0.00901 to 0.00947) | 0.00305 (0.00243 to 0.00398) | 0.338 (0.278 to 0.420) / 0.238 (0.218 to 0.272) | 0.585 (0.481 to 0.665) | 0.02176 (0.02139 to 0.02244) | 0 |
+  | `mixed-400k-lead10` | 0.04042 (0.03239 to 0.04683) | 0.00957 (0.00945 to 0.00978) | 0.00302 (0.00247 to 0.00407) | 0.316 (0.203 to 0.420) / 0.195 (0.182 to 0.210) | 0.618 (0.505 to 0.722) | 0.02168 (0.02139 to 0.02209) | 0 |
+  | `mixed+collision` | 0.02266 (0.01561 to 0.02842) | 0.00906 (0.00887 to 0.00922) | 0.00373 (0.00308 to 0.00442) | 0.300 (0.222 to 0.387) / 0.304 (0.281 to 0.351) | 0.539 (0.481 to 0.627) | 0.02169 (0.02138 to 0.02228) | 0 |
+  | `mixed+collision-lead5` | 0.02574 (0.02394 to 0.02702) | 0.00924 (0.00919 to 0.00928) | 0.00361 (0.00334 to 0.00410) | 0.294 (0.259 to 0.316) / 0.262 (0.243 to 0.271) | 0.547 (0.542 to 0.552) | 0.02174 (0.02141 to 0.02213) | 0 |
+  | `mixed+collision-lead10` | 0.03328 (0.02907 to 0.03587) | 0.00931 (0.00921 to 0.00947) | 0.00304 (0.00268 to 0.00342) | 0.296 (0.255 to 0.344) / 0.247 (0.219 to 0.279) | 0.572 (0.533 to 0.613) | 0.02180 (0.02150 to 0.02200) | 0 |
+  | `mixed+mpc` | 0.01256 (0.01151 to 0.01336) | 0.00593 (0.00588 to 0.00597) | 0.00179 (0.00133 to 0.00221) | 0.638 (0.608 to 0.656) / 0.553 (0.519 to 0.597) | 0.818 (0.774 to 0.844) | 0.02211 (0.02001 to 0.02384) | 0 |
+  | `mixed+mpc-lead5` | 0.01135 (0.01050 to 0.01255) | 0.00624 (0.00610 to 0.00638) | 0.00219 (0.00208 to 0.00238) | 0.582 (0.519 to 0.623) / 0.574 (0.527 to 0.621) | 0.808 (0.764 to 0.840) | 0.02484 (0.02337 to 0.02595) | 0 |
+  | `mixed+mpc-lead10` | 0.01403 (0.01166 to 0.01747) | 0.00611 (0.00602 to 0.00622) | 0.00128 (0.00090 to 0.00182) | 0.619 (0.571 to 0.679) / 0.546 (0.503 to 0.571) | 0.822 (0.797 to 0.858) | 0.02513 (0.02139 to 0.02897) | 0 |
+  | `mixed+collision+mpc` | 0.01093 (0.00913 to 0.01295) | 0.00613 (0.00593 to 0.00642) | 0.00256 (0.00210 to 0.00293) | 0.593 (0.505 to 0.693) / 0.587 (0.546 to 0.609) | 0.799 (0.726 to 0.854) | 0.02590 (0.02192 to 0.02857) | 0 |
+  | `mixed+collision+mpc-lead5` | 0.01135 (0.01034 to 0.01249) | 0.00626 (0.00623 to 0.00630) | 0.00238 (0.00188 to 0.00307) | 0.627 (0.575 to 0.679) / 0.552 (0.520 to 0.581) | 0.813 (0.788 to 0.825) | 0.02437 (0.02304 to 0.02636) | 0 |
+  | `mixed+collision+mpc-lead10` | 0.01286 (0.01121 to 0.01371) | 0.00606 (0.00595 to 0.00614) | 0.00157 (0.00134 to 0.00176) | 0.613 (0.585 to 0.632) / 0.561 (0.539 to 0.593) | 0.800 (0.774 to 0.825) | 0.02887 (0.02173 to 0.03717) | 0 |
+
+  - Every calibrated checkpoint is below the base rate. The two shortlisted configs are at 0.0059 and
+    0.0061 and the configs without planner-flown data at 0.0091–0.0096, so the wide cut after second place
+    holds on test. The order inside the shortlist swaps (`mixed+mpc` 0.00593, `mixed+collision+mpc`
+    0.00613; 0.00465 and 0.00463 on validation), which step 2 already said carries no meaning.
+  - The Brier values are higher than on `val-mpc` (0.0046) because the test set has more crashes (base
+    rate 0.01045 against 0.0083). As a share of the base rate the shortlisted configs score about 0.57 on
+    both.
+  - At `risk_threshold` the shortlisted configs keep their validation operating point: `mixed+mpc` 0.638 /
+    0.553 (validation 0.633 / 0.550), `mixed+collision+mpc` 0.593 / 0.587 (0.629 / 0.582). Without
+    planner-flown data recall at the threshold is 0.15–0.34.
+- Stress test, the scripted-collision test sets, same columns. `test-collision-sparse`: 32042 transitions,
+  174 crashes, base-rate Brier 0.00540, 6 positive h20 windows of 1325. `test-collision-challenge`: 14006
+  transitions, 184 crashes, base-rate Brier 0.01296, 8 positive h20 windows of 562.
+
+  `test-collision-sparse`:
+
+  | Name | Brier, uncalibrated | Brier, calibrated | ECE, calibrated | Recall / precision at `risk_threshold` | Recall at 0.5, uncalibrated | h20 calibrated Brier (not judged) | Seeds at or above the base rate |
+  |---|---|---|---|---|---|---|---|
+  | `mixed-200k` | 0.00283 (0.00251 to 0.00346) | 0.00253 (0.00247 to 0.00261) | 0.00158 (0.00122 to 0.00194) | 0.634 (0.557 to 0.718) / 0.845 (0.762 to 0.907) | 0.749 (0.672 to 0.810) | 0.00463 (0.00372 to 0.00622) | 0 |
+  | `mixed-400k` | 0.00337 (0.00275 to 0.00443) | 0.00245 (0.00210 to 0.00264) | 0.00197 (0.00141 to 0.00237) | 0.634 (0.575 to 0.724) / 0.810 (0.716 to 0.901) | 0.772 (0.741 to 0.816) | 0.00491 (0.00453 to 0.00553) | 0 |
+  | `mixed-400k-lead5` | 0.00397 (0.00279 to 0.00463) | 0.00281 (0.00261 to 0.00316) | 0.00267 (0.00235 to 0.00314) | 0.651 (0.540 to 0.730) / 0.781 (0.672 to 0.949) | 0.768 (0.695 to 0.822) | 0.00464 (0.00454 to 0.00476) | 0 |
+  | `mixed-400k-lead10` | 0.00368 (0.00275 to 0.00447) | 0.00300 (0.00271 to 0.00341) | 0.00304 (0.00277 to 0.00354) | 0.632 (0.517 to 0.701) / 0.837 (0.756 to 0.947) | 0.732 (0.667 to 0.782) | 0.00361 (0.00243 to 0.00453) | 0 |
+  | `mixed+collision` | 0.00584 (0.00512 to 0.00636) | 0.00204 (0.00179 to 0.00235) | 0.00117 (0.00064 to 0.00147) | 0.791 (0.753 to 0.810) / 0.627 (0.580 to 0.712) | 0.887 (0.851 to 0.914) | 0.00444 (0.00359 to 0.00504) | 0 |
+  | `mixed+collision-lead5` | 0.00669 (0.00502 to 0.00876) | 0.00228 (0.00217 to 0.00239) | 0.00145 (0.00138 to 0.00156) | 0.814 (0.776 to 0.851) / 0.569 (0.464 to 0.678) | 0.889 (0.874 to 0.897) | 0.00360 (0.00265 to 0.00517) | 0 |
+  | `mixed+collision-lead10` | 0.00849 (0.00704 to 0.00999) | 0.00241 (0.00227 to 0.00265) | 0.00139 (0.00097 to 0.00170) | 0.785 (0.776 to 0.805) / 0.545 (0.478 to 0.582) | 0.891 (0.868 to 0.920) | 0.00589 (0.00258 to 0.01167) | 0 |
+  | `mixed+mpc` | 0.00338 (0.00293 to 0.00366) | 0.00212 (0.00193 to 0.00224) | 0.00162 (0.00139 to 0.00176) | 0.692 (0.626 to 0.759) / 0.783 (0.742 to 0.838) | 0.780 (0.764 to 0.793) | 0.00327 (0.00245 to 0.00447) | 0 |
+  | `mixed+mpc-lead5` | 0.00382 (0.00329 to 0.00466) | 0.00221 (0.00220 to 0.00222) | 0.00172 (0.00145 to 0.00186) | 0.688 (0.649 to 0.718) / 0.722 (0.641 to 0.796) | 0.791 (0.776 to 0.816) | 0.00315 (0.00262 to 0.00416) | 0 |
+  | `mixed+mpc-lead10` | 0.00357 (0.00219 to 0.00428) | 0.00248 (0.00238 to 0.00262) | 0.00200 (0.00158 to 0.00279) | 0.634 (0.569 to 0.672) / 0.764 (0.650 to 0.961) | 0.745 (0.701 to 0.776) | 0.00312 (0.00184 to 0.00428) | 0 |
+  | `mixed+collision+mpc` | 0.00493 (0.00434 to 0.00610) | 0.00188 (0.00179 to 0.00199) | 0.00069 (0.00067 to 0.00071) | 0.799 (0.736 to 0.839) / 0.662 (0.586 to 0.711) | 0.895 (0.885 to 0.908) | 0.00377 (0.00327 to 0.00452) | 0 |
+  | `mixed+collision+mpc-lead5` | 0.00535 (0.00479 to 0.00618) | 0.00202 (0.00178 to 0.00214) | 0.00113 (0.00082 to 0.00147) | 0.824 (0.810 to 0.845) / 0.636 (0.576 to 0.691) | 0.895 (0.885 to 0.902) | 0.00331 (0.00318 to 0.00355) | 0 |
+  | `mixed+collision+mpc-lead10` | 0.00564 (0.00506 to 0.00609) | 0.00221 (0.00205 to 0.00229) | 0.00092 (0.00071 to 0.00105) | 0.768 (0.724 to 0.793) / 0.657 (0.634 to 0.700) | 0.889 (0.879 to 0.902) | 0.00329 (0.00262 to 0.00412) | 0 |
+
+  `test-collision-challenge`:
+
+  | Name | Brier, uncalibrated | Brier, calibrated | ECE, calibrated | Recall / precision at `risk_threshold` | Recall at 0.5, uncalibrated | h20 calibrated Brier (not judged) | Seeds at or above the base rate |
+  |---|---|---|---|---|---|---|---|
+  | `mixed-200k` | 0.00722 (0.00688 to 0.00776) | 0.00769 (0.00735 to 0.00803) | 0.00655 (0.00553 to 0.00740) | 0.457 (0.408 to 0.505) / 0.834 (0.775 to 0.894) | 0.649 (0.603 to 0.690) | 0.01408 (0.01221 to 0.01584) | 0 |
+  | `mixed-400k` | 0.00870 (0.00784 to 0.00963) | 0.00736 (0.00726 to 0.00752) | 0.00627 (0.00596 to 0.00651) | 0.518 (0.495 to 0.549) / 0.758 (0.711 to 0.803) | 0.694 (0.663 to 0.717) | 0.01363 (0.01252 to 0.01421) | 0 |
+  | `mixed-400k-lead5` | 0.01032 (0.00856 to 0.01122) | 0.00832 (0.00807 to 0.00879) | 0.00768 (0.00702 to 0.00832) | 0.529 (0.408 to 0.609) / 0.681 (0.618 to 0.781) | 0.701 (0.614 to 0.750) | 0.01413 (0.01402 to 0.01422) | 0 |
+  | `mixed-400k-lead10` | 0.00984 (0.00892 to 0.01060) | 0.00946 (0.00921 to 0.00987) | 0.00907 (0.00862 to 0.00956) | 0.409 (0.342 to 0.446) / 0.726 (0.656 to 0.829) | 0.607 (0.549 to 0.641) | 0.01422 (0.01420 to 0.01423) | 0 |
+  | `mixed+collision` | 0.01376 (0.01366 to 0.01382) | 0.00605 (0.00563 to 0.00633) | 0.00264 (0.00158 to 0.00369) | 0.757 (0.734 to 0.783) / 0.569 (0.562 to 0.574) | 0.870 (0.848 to 0.891) | 0.01527 (0.01421 to 0.01659) | 0 |
+  | `mixed+collision-lead5` | 0.01782 (0.01527 to 0.02146) | 0.00651 (0.00637 to 0.00660) | 0.00274 (0.00235 to 0.00298) | 0.790 (0.734 to 0.821) / 0.490 (0.429 to 0.534) | 0.888 (0.853 to 0.908) | 0.01444 (0.01314 to 0.01621) | 0 |
+  | `mixed+collision-lead10` | 0.01738 (0.01519 to 0.01896) | 0.00729 (0.00703 to 0.00756) | 0.00407 (0.00357 to 0.00461) | 0.676 (0.652 to 0.696) / 0.538 (0.518 to 0.574) | 0.828 (0.810 to 0.842) | 0.01553 (0.01363 to 0.01881) | 0 |
+  | `mixed+mpc` | 0.00849 (0.00767 to 0.00895) | 0.00623 (0.00587 to 0.00644) | 0.00495 (0.00446 to 0.00519) | 0.605 (0.565 to 0.641) / 0.743 (0.700 to 0.825) | 0.741 (0.712 to 0.793) | 0.01246 (0.01160 to 0.01370) | 0 |
+  | `mixed+mpc-lead5` | 0.00836 (0.00787 to 0.00884) | 0.00692 (0.00678 to 0.00719) | 0.00555 (0.00515 to 0.00596) | 0.569 (0.543 to 0.603) / 0.750 (0.741 to 0.763) | 0.712 (0.690 to 0.728) | 0.01328 (0.01187 to 0.01423) | 0 |
+  | `mixed+mpc-lead10` | 0.00855 (0.00698 to 0.00950) | 0.00739 (0.00712 to 0.00779) | 0.00631 (0.00513 to 0.00773) | 0.507 (0.435 to 0.543) / 0.768 (0.709 to 0.879) | 0.654 (0.587 to 0.712) | 0.01533 (0.01427 to 0.01663) | 0 |
+  | `mixed+collision+mpc` | 0.01122 (0.00916 to 0.01285) | 0.00533 (0.00510 to 0.00561) | 0.00179 (0.00164 to 0.00190) | 0.761 (0.712 to 0.799) / 0.632 (0.592 to 0.693) | 0.853 (0.837 to 0.870) | 0.01298 (0.01188 to 0.01420) | 0 |
+  | `mixed+collision+mpc-lead5` | 0.01207 (0.01057 to 0.01449) | 0.00575 (0.00571 to 0.00580) | 0.00250 (0.00236 to 0.00271) | 0.768 (0.717 to 0.810) / 0.619 (0.550 to 0.656) | 0.861 (0.853 to 0.864) | 0.01334 (0.01280 to 0.01385) | 0 |
+  | `mixed+collision+mpc-lead10` | 0.01277 (0.01208 to 0.01385) | 0.00604 (0.00563 to 0.00654) | 0.00238 (0.00180 to 0.00283) | 0.683 (0.630 to 0.712) / 0.625 (0.595 to 0.667) | 0.842 (0.821 to 0.875) | 0.01530 (0.01469 to 0.01588) | 0 |
+
+  Every checkpoint stays below the base rate on both. The configs trained with collision data recall more
+  at the threshold (0.77–0.82 sparse, 0.68–0.79 challenge) than those without (0.63–0.69, 0.41–0.61), at
+  lower precision. `mixed+collision+mpc` has the lowest calibrated Brier on both sets. For `mixed-200k` on
+  `test-collision-challenge` the calibration map, fitted on other data, raises the Brier slightly (0.00722
+  to 0.00769).
+
+### T11 step 6 — V-L on the test sets (a check; the verdicts were fixed on validation)
+
+- `scripts/lead_time.py --split test` once per arm (8 arms × 3 seeds against the same config's three
+  one-step seeds, `--gated-lead 3`), after the baseline (`runs/world-v2-matrix/lead-baseline-test.json`);
+  output `runs/world-v2-matrix/<name>-lead<k>/lead-time-test.json`. All 8 finished and wrote their file, no `Traceback`
+  in any log, 2000 of 2000 bootstrap resamples used everywhere. The script refuses to overwrite its output,
+  and the test sets were read by this one run only. The table generator is a scratch script; run on the
+  validation files it reproduces the committed verdict table cell for cell.
+- `test-mpc-challenge`: 218 episodes, 211 with a crash, 7 without, no label violation; at `L*` = 3 that is
+  211 crash windows, 4760 early-control windows (146 episodes) and 744 no-crash windows (7 episodes).
+  Range rule at `L*`: AUC 0.946, recall 0.635 (validation 0.943 / 0.633). `mixed-200k` baseline at `L*`:
+  0.796 / 0.303 (validation 0.783 / 0.272), 0.150 below the rule (0.107 to 0.195).
+- Same columns as the validation verdict table. The sparse ceiling for the seed mean is the baseline's
+  rate plus 0.01: 0.0140 from the test baseline, 0.0145 from the validation one. Every arm is at 0.0007 or
+  below, so condition 4 does not depend on which is used.
+
+  | Arm | AUC vs early / recall at `L*` | 1: AUC ≥ 0.75 and recall ≥ 0.40 | 2: arm − one-step comparison | 3: arm − range rule | 4: sparse window alarm rate (mean; max seed) | Guard: `AUC_1` arm / comparison | Would pass |
+  |---|---|---|---|---|---|---|---|
+  | `mixed-400k-lead5` | 0.898 / 0.517 | pass | +0.032 (0.014, 0.049) pass | −0.047 (−0.070, −0.025) fail | 0.0007; 0.0009 pass | 0.902 / 0.925 pass | no |
+  | `mixed-400k-lead10` | 0.876 / 0.442 | pass | +0.010 (−0.012, 0.033) fail | −0.069 (−0.096, −0.043) fail | 0.0001; 0.0003 pass | 0.864 / 0.925 fail | no |
+  | `mixed+collision-lead5` | 0.899 / 0.488 | pass | +0.039 (0.020, 0.059) pass | −0.047 (−0.070, −0.027) fail | 0.0004; 0.0008 pass | 0.905 / 0.925 pass | no |
+  | `mixed+collision-lead10` | 0.868 / 0.400 | fail (recall, just under 0.40) | +0.008 (−0.016, 0.034) fail | −0.078 (−0.106, −0.052) fail | 0.0000; 0.0000 pass | 0.861 / 0.925 fail | no |
+  | `mixed+mpc-lead5` | 0.970 / 0.848 | pass | +0.016 (0.006, 0.026) pass | +0.024 (0.013, 0.036) pass | 0.0001; 0.0003 pass | 0.980 / 0.990 pass | **yes** |
+  | `mixed+mpc-lead10` | 0.951 / 0.754 | pass | −0.003 (−0.016, 0.012) fail | +0.005 (−0.009, 0.020) fail | 0.0001; 0.0001 pass | 0.960 / 0.990 pass | no |
+  | `mixed+collision+mpc-lead5` | 0.970 / 0.864 | pass | +0.015 (0.006, 0.025) pass | +0.024 (0.013, 0.036) pass | 0.0001; 0.0001 pass | 0.980 / 0.990 pass | **yes** |
+  | `mixed+collision+mpc-lead10` | 0.956 / 0.773 | pass | +0.001 (−0.011, 0.015) fail | +0.010 (−0.003, 0.023) fail | 0.0000; 0.0001 pass | 0.966 / 0.990 pass | no |
+
+  Not gated, at `L*` = 3 (seed mean with minimum to maximum). AUC against no-crash controls: 211 crash
+  windows against 744 windows from 7 episodes. Transfer on `test-challenge-v2`: 62 crash windows (62
+  episodes), 2688 early-control windows (47 episodes), 15602 no-crash windows (81 episodes).
+  `test-mpc-sparse` has 108 episodes, one with a crash.
+
+  | Scorer | AUC vs no-crash controls | Sparse episode alarm rate | Transfer AUC vs early | Transfer AUC vs no-crash | Transfer recall |
+  |---|---|---|---|---|---|
+  | range rule | 0.962 | 0.0093 | 0.988 | 0.999 | 1.000 |
+  | `mixed-400k` (one-step) | 0.959 (0.955 to 0.965) | 0.1340 (0.0935 to 0.1682) | 0.978 (0.978 to 0.979) | 0.993 (0.992 to 0.994) | 0.941 |
+  | `mixed-400k-lead5` | 0.966 (0.963 to 0.969) | 0.0374 (0.0187 to 0.0561) | 0.981 (0.977 to 0.984) | 0.998 (0.996 to 0.999) | 0.978 |
+  | `mixed-400k-lead10` | 0.976 (0.975 to 0.977) | 0.0093 (0.0000 to 0.0187) | 0.969 (0.966 to 0.974) | 0.999 (0.997 to 0.999) | 0.978 |
+  | `mixed+collision` (one-step) | 0.931 (0.924 to 0.945) | 0.0935 (0.0748 to 0.1308) | 0.979 (0.977 to 0.983) | 0.990 (0.988 to 0.993) | 0.952 |
+  | `mixed+collision-lead5` | 0.955 (0.950 to 0.963) | 0.0249 (0.0093 to 0.0374) | 0.978 (0.976 to 0.980) | 0.997 (0.995 to 0.998) | 0.973 |
+  | `mixed+collision-lead10` | 0.967 (0.964 to 0.972) | 0.0000 | 0.973 (0.971 to 0.976) | 0.999 (0.999 to 0.999) | 0.989 |
+  | `mixed+mpc` (one-step) | 0.964 (0.962 to 0.965) | 0.0530 (0.0467 to 0.0561) | 0.983 (0.982 to 0.984) | 0.996 (0.994 to 0.997) | 0.973 |
+  | `mixed+mpc-lead5` | 0.971 (0.969 to 0.973) | 0.0125 (0.0000 to 0.0280) | 0.987 (0.985 to 0.989) | 1.000 (0.999 to 1.000) | 1.000 |
+  | `mixed+mpc-lead10` | 0.972 (0.970 to 0.974) | 0.0062 (0.0000 to 0.0093) | 0.974 (0.968 to 0.978) | 0.999 (0.999 to 1.000) | 0.984 |
+  | `mixed+collision+mpc` (one-step) | 0.959 (0.953 to 0.966) | 0.0748 (0.0467 to 0.1121) | 0.981 (0.977 to 0.985) | 0.992 (0.988 to 0.996) | 0.946 |
+  | `mixed+collision+mpc-lead5` | 0.977 (0.976 to 0.978) | 0.0093 (0.0093 to 0.0093) | 0.979 (0.969 to 0.986) | 0.994 (0.986 to 0.999) | 0.978 |
+  | `mixed+collision+mpc-lead10` | 0.966 (0.959 to 0.975) | 0.0031 (0.0000 to 0.0093) | 0.979 (0.971 to 0.983) | 0.999 (0.998 to 1.000) | 0.984 |
+
+  Seen:
+  - Every one of the 40 pass/fail cells is the same as on validation, so the same two arms would pass:
+    `mixed+mpc-lead5` and `mixed+collision+mpc-lead5`.
+  - Their margin over the range rule holds (+0.024 for both, +0.021 and +0.024 on validation). Their margin
+    over the one-step comparison is smaller than on validation (+0.016 and +0.015 against +0.025 and
+    +0.026), with the interval still above zero.
+  - The one-step heads trained on planner-flown data again reach the rule without a lead head: 0.954 AUC
+    against early controls with recall 0.760 and 0.768 (rule 0.946 / 0.635). Without planner-flown data
+    they are at 0.866 / 0.453 and 0.860 / 0.354.
+  - The no-crash controls come from 7 episodes, and transfer again separates nothing (0.97–0.99 for every
+    scorer).
+
+## Review gate 2 (T11 step 7) — evidence and open questions for the team
+
+Stage W stops here. This section records what stage W found and what is still undecided. It contains no
+stage E plan: the team decides the arms and the open points below, and the plan is written after that
+(user, 2026-11-28). The plan's step 7 text describes the rule arm as a hover trigger; approval amendments
+1–3 (2026-11-27 and 2026-11-28) replaced that, and this section follows the amendments.
+
+### What stage W found
+
+- **Headline: a warning that fired in every crash and prevented none.** In the rule probe (50 challenge
+  courses) the range rule fired in 49 of 50 episodes and in every one of the 48 episodes that crashed;
+  collisions were 48 with the rule and 45 without. Post hoc: the alarm starts at about the stopping
+  distance with no margin, and when the hover does stop the drone it leaves it about 0.10 m from the
+  surface (0.04 m from contact) with the planner free to fly back in a median 8 steps later.
+- **Shortlist: `mixed+collision+mpc` and `mixed+mpc`**, the two configs trained on planner-flown data.
+  Calibrated one-step Brier on `val-mpc` 0.00463 and 0.00465 against 0.0069 for the other two; on `test-mpc`
+  0.00613 and 0.00593 against 0.0091–0.0096 (base rate 0.01045). The order inside the shortlist carries no
+  meaning (it swaps between validation and test). 10-step skill on test is within 0.006 of validation for
+  every config.
+- **Two arms passed V-L: `mixed+mpc-lead5` and `mixed+collision+mpc-lead5`.** Both beat the range rule by
+  about 0.02 AUC at the required lead of 3 (validation +0.021 and +0.024, test +0.024 and +0.024, intervals
+  above zero). On test all 40 pass/fail cells repeat. No lead-10 arm passed.
+- **Most of that comes from the training data, not the lead head.** The one-step heads of the two
+  shortlisted configs already match the rule (validation 0.939 and 0.941 AUC against the rule's 0.943; test
+  0.954 against 0.946, with higher recall). The lead-5 head adds 0.015–0.026 AUC on top and costs
+  0.011–0.031 of 10-step skill.
+- **What is not shown.** Every number above scores a warning along flights that were already flown. Nothing
+  in stage W shows that a better warning changes a flight; the one closed-loop test of a warning (the probe)
+  says the response matters more than the alarm.
+
+### Stage E arms as they stand after the amendments
+
+Order (amendment 2): route subgoals first, the velocity veto second, the model arms last. 100 of the 600
+validation episodes are already used (the probe).
+
+1. **Route subgoals for the planner**, labelled as using the map. Expected to matter most for challenge
+   success: the planner reaches a wall, loiters within 0.3 m of it and crashes after about 4.6 s.
+2. **Velocity veto** (replaces the hover trigger). For each LiDAR ray, take the closing speed along the
+   ray (zero if receding); if the range is under the keep-out distance, remove the velocity component toward
+   that surface. Keep-out distance = 0.062 m (contact) + stopping distance at that closing speed + a margin.
+   - Stopping distance is measured in stage E before the trigger is specified: empty course at about 0.2,
+     0.4, 0.6 and 0.8 m/s plus the diagonal, plus one decision step of delay. Today there is one measured
+     point (0.150 m from 0.794 m/s). No choice between linear and speed-squared scaling is made from the
+     gate-check table.
+   - The margin comes from the logged gap between the smallest LiDAR range and the true clearance. Its size
+     is open (below).
+   - Every stage E arm logs rule firings per step. There is no exact replay of the probe.
+   - The veto is reported as paired outcomes by course, with successes lost counted separately from
+     collisions prevented.
+3. **Model arms**, on the shortlisted configs. A lead-head arm is allowed (two arms beat the rule) and
+   takes the place of the disagreement-weight run in E1 without growing the 600 episodes. It is treated
+   with caution: a head that beats the rule by 0.02 AUC changes little if the response cannot stop the
+   drone. Before a lead head flies, the stage E plan needs as tested tasks (plan step 7 a–c): (a) its own
+   Platt fit on lead labels, stored under its own keys and refused when the slope is not positive; (b) its
+   own threshold, chosen on the two `val-mpc` directories by a rule written into `predictions.md` before
+   it is computed; (c) planner latency re-measured with the lead head read in the planner (p95 limit 100 ms;
+   61 ms was without it).
+
+### Predictions to register before any stage E flight
+
+To be written into `predictions.md` as a new part once the team has fixed the arms; parts 1–4 stay frozen.
+
+- Veto: fewer collisions and more stalls (timeouts), not more successes. Sideways motion earns no progress
+  toward a goal behind a wall.
+- Veto: the trigger is active on about one MPC step in six (17% of logged `val-mpc-challenge` steps at the
+  0.05 m placeholder margin; 36–38% at a 0.165 m margin).
+- Veto and gates: `astar` has 2.0% of its steps inside 0.3 m true clearance (not "under 1%", which was the
+  LiDAR minimum). On logged flights the per-ray trigger fires on 0 of `astar`'s 103 gate passes at the
+  0.05 m margin, and on 4 to 6 of MPC's 11, so some of MPC's few successes may be lost.
+
+### Open for the team
+
+1. **The veto margin.** The pooled 90th-percentile gap inside 0.5 m is 0.165 m, and a margin that size
+   fires on 7 (squared stop) to 21 (linear stop) of `astar`'s 103 gate passes and on all 11 of MPC's. The
+   pooled gap is dominated by `astar` steps beside wall edges that the rays miss. On MPC steps near a
+   surface, the ones the veto is for, the 90th percentile is 0.057 m. Which population sets the margin?
+2. **How the lead-head arm flies**: alarm on the maximum over the rollout feeding the veto or a hover, a
+   cost term, or not at all. Given the probe, is the lead-head arm worth one of the E1 runs?
+3. **The rule as a clearance cost** on the model's predicted LiDAR (approved with the original rule arm):
+   keep it beside the veto, and at what weight? The amendments do not say.
+4. **Tests for `scripts/veto_gate_check.py`.** It has none; it was reviewed by reading and re-run with
+   identical output. Its numbers are quoted above. Is that enough for a provisional analysis, or does it
+   get tests before stage E cites it?
+5. **Episode budget.** 500 of the 600 validation episodes remain for three kinds of arm plus the stopping
+   measurement (which uses an empty course, not the validation courses). How are they split?
+
+Known limits that the decisions rest on: the stopping distance is one point at 0.8 m/s; the probe's post
+hoc analysis is a reconstruction from 10 Hz positions (228 firings reconstructed against 264 logged) by a
+script that is not in the repository; the no-crash controls in V-L are 11 validation and 7 test episodes;
+with early stopping `mixed-400k` stops at epochs 20–28 and has slightly lower skill than the 60-epoch
+phase 02 baseline on `val-sparse-v2` (0.175 against 0.183).
+
+**STOP. No stage E plan, no T12 and no merge until the team has decided.**
