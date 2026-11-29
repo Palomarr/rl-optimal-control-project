@@ -83,6 +83,30 @@ logged position moved about 0.15–0.17 m per step on steps 37–39 (about 1.7 m
 and above the stop table's top row 1.116 m/s. Wiring works; whether the veto works at this speed is an open
 question for T5, not a T3b defect. Log frozen at `~/dreamnav-golden/p05/smoke-C-steps.csv`.
 
+Speed follow-up (2026-11-29, asked by the user; scripts `_scripts/p05/smoke_speed.py`, `smoke_replay.py`,
+`speed_count.py`). `steps.csv` holds the position before each step, so the speeds above belong one step
+earlier: the drone averaged 1.285 m/s over step 37 and 1.713 m/s over step 38. A replay of the logged
+actions (it reproduces the logged positions) shows:
+
+- Not a bounce. Contact is first reported on control sub-step 0 of step 39; true horizontal speed peaked at
+  1.75 m/s during step 38, before contact.
+- Not a fall. Vertical speed stayed between -0.15 and -0.32 m/s over steps 36-38.
+- Flight-controller overshoot. At step 36 the planner's own action (+0.94, -1.00), unchanged by the veto,
+  asked for 1.10 m/s from 0.17 m/s; the PID tilted about 40 degrees and accelerated at about 8 m/s^2. The
+  tilt took about 0.25 s to unwind, so speed kept rising to 1.59 m/s through step 37 (command 0.90) and
+  1.75 m/s through step 38 (command 0.54, veto-reduced). The veto had last changed an action at step 30.
+- Arm A on the same course (`mpc` with the shadow veto, `/tmp/p05-smoke-A`, not a golden): collision at
+  7.0 s, 2 waypoints, max step-average speed 1.086 m/s, no step above 1.116. The two flights are identical
+  only up to step 30.
+- Logged `mpc-train-challenge` flights (plain MPC, 1021 episodes, 981 crashed, 49,033 pre-impact steps):
+  p90 1.018, p99 1.227, max 2.917 m/s; 1,629 steps (3.3%) exceed 1.116 m/s, 650 exceed 1.2, 262 exceed
+  1.3, 80 exceed 1.5; 467 episodes have at least one such step. In 48 of the 981 crashes one of the last
+  five pre-impact steps exceeds 1.116 m/s (16 exceed 1.3).
+
+The user's stop test (A under about 1.1 m/s, C at 1.7 m/s on 900500) is met on this course, so work stopped
+here for the user's decision. The evidence points at the flight controller under plain MPC commands, not at
+the veto: plain MPC exceeds the table's top speed in 46% of logged episodes.
+
 ## T3c — paired nav comparison
 
 `scripts/nav_compare.py` `00b9df4` (Qwen run `20261129T171816-f3f0`, accepted first time; the five tests ran

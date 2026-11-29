@@ -1781,3 +1781,7 @@ The T6b smoke already covered one D episode on train 900500.
    always has a goal change ahead of it, which resets the hidden state before the next kept window. The
    T6b identity test adds a fixed forward bias to the real planner's output, because an untrained model
    hovers and would otherwise make the veto identities vacuous.
+8. T3c deviation from the literal Newcombe formula (user-approved 2026-11-29): both radicands are clamped at
+   0 before the square root, because with b = c = 0 and a = d the radicand is exactly zero and rounds below
+   it (`8e5b54a`, tests `f71ebe9`). Only inputs that used to raise are affected. `compare` also raises
+   `ValueError` on no rows.
