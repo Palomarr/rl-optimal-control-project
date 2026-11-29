@@ -64,3 +64,21 @@ time; the test ran in the sandbox). G5 clean; suite 417 passed. The plan lists n
 Claude's battery: 6 run / 6 killed. The review found that the test did not check the repurposed row's
 scenarios, so `b2ded7e` added that check before close. Claude also fixed `seed-ranges.md` saying "both
 spans" were pre-scanned: 1350050–1350074 was not pre-scanned.
+
+## T3b — controller wiring, shadow veto, step log
+
+`dreamnav/evaluate.py`, `dreamnav/cli.py` `b8e896a` (Qwen run `20261129T164325-4213`, accepted first time;
+the first launch was refused by the delegate's pre-flight because a py_compile verify already passed at HEAD,
+so no diff was made; reissued with an AST check). G2 equals the goldens on both scenarios. Plan gap: two
+`tests/test_rule_controller.py` assertions required `rule_hovers` to be the last episode column, while the
+plan appends `vetoed_steps` after it; Claude updated both (`8804bc9`). Mutation battery: 13 run / 13 killed
+(the plan's 12 known-bads, `vetoed_steps` split into shadow / firing). The first run had 5 survivors (latency
+window, position after step, hard-coded `privileged`, `>` for the lead threshold, NaN alarm), and
+`8804bc9` added 4 tests for them. Suite 430 passed. Adversarial review clean.
+
+Live smoke (`mpc+veto`, L5 `world-cal.pt`, train 900500, 1 episode): **collision** at 4.0 s, 1 waypoint,
+`vetoed_steps` 3, latency p95 20.6 ms, `steps.csv` 40 rows = 40 steps. The veto first fired at step 38
+(min range 0.306 m; it did not fire at 0.46 m on step 37) and again at step 39 (0.096 m) before contact. The
+logged position moved about 0.15–0.17 m per step on steps 37–39 (about 1.7 m/s), above `max_speed_xy` 0.8
+and above the stop table's top row 1.116 m/s. Wiring works; whether the veto works at this speed is an open
+question for T5, not a T3b defect. Log frozen at `~/dreamnav-golden/p05/smoke-C-steps.csv`.

@@ -22,7 +22,7 @@ smoke step logs are frozen and re-diffed after T6b; arm A gets a smoke; the T8 f
 | T1 | tests for `scripts/veto_gate_check.py` (existing script) | Claude | done (see results.md) |
 | T2 | `dreamnav/veto.py` (stop table, keep-out, NNLS cone projection) | Qwen | done (see results.md) |
 | T3a | ranges: planned rows for 1350000–1350074, `seed-ranges.md` | Qwen | done (see results.md) |
-| T3b | controller wiring, shadow veto, per-step log, summary fields, CLI | Qwen | pending |
+| T3b | controller wiring, shadow veto, per-step log, summary fields, CLI | Qwen | done (see results.md) |
 | T3c | `scripts/nav_compare.py` (Wilson, exact McNemar, Newcombe 10, six pairs) | Qwen | pending |
 | T3d | `scripts/step_log_analysis.py` (true clearance, nuisance, gates) | Qwen | pending |
 | T4a | `dreamnav/route_subgoals.py` (arm B) + `set_context` + guard 2 | Qwen | pending |
