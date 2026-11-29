@@ -40,3 +40,9 @@ proceed with T2 as specified, without the spec §3.2 fix, and to record the limi
 release at the closest approach (spec §7). The veto still fires before the drone gets there: the
 smallest keep-out, at zero closing speed with the default margin, is 0.062 + 0.057 = 0.119 m > 0.09 m.
 T2 pins that with a test.
+
+## T1 — veto gate check tests
+
+`tests/test_veto_gate_check.py`, 6 tests, all pass against the unchanged script. Suite 404 passed.
+Mutation battery: 7 run / 7 killed. `gap_statistics` with `<=` first survived. A case exactly at the
+limit was added (`gap_statistics([table], 0.4)["n"] == 1`), which kills it.
