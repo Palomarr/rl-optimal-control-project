@@ -1,4 +1,5 @@
 import csv
+import time
 import json
 from dataclasses import asdict
 
@@ -181,3 +182,52 @@ def test_evaluate_summary_and_steps_csv(tmp_path):
     assert result["veto"]["margin"] == 0.057 and len(result["veto"]["stop_table_sha256"]) == 64
     with (tmp_path / "out" / "steps.csv").open() as stream:
         assert next(csv.reader(stream)) == STEP_COLUMNS
+
+
+def test_lead_gate_applies_at_threshold_and_never_on_nan(tmp_path):
+    controller = Controller("mpc+veto", EnvConfig(), world(tmp_path), MPCConfig(**SMALL), stop_table=table(tmp_path))
+    controller.name, controller.lead_threshold = "mpc+lead-veto", 0.5
+    for alarm, applied in [(0.5, True), (0.4, False), (float("nan"), False)]:
+        spied(controller, alarm=alarm).reset()
+        action = controller.act(wall_obs())
+        assert controller.last_record["applied"] is applied and controller.last_record["changed"]
+        assert action == pytest.approx([0.0, 0.0, 0.0, 0.0] if applied else FORWARD.tolist(), abs=1e-6)
+
+
+class SlowContextStub(OrderStub):
+    def set_context(self, env, info):
+        time.sleep(0.05)
+
+
+def test_set_context_is_inside_the_latency_window():
+    env = DreamNavEnv(EnvConfig(scenario="challenge", max_steps=2))
+    try:
+        row, _ = run_episode(env, SlowContextStub(), 900_500)
+    finally:
+        env.close()
+    assert row["latency_mean_ms"] >= 45
+
+
+def test_step_rows_hold_the_position_before_each_step(tmp_path):
+    config = EnvConfig(scenario="challenge", max_steps=3)
+    controller = spied(Controller("mpc", config, world(tmp_path), MPCConfig(**SMALL), stop_table=table(tmp_path)))
+    env = DreamNavEnv(config)
+    rows = []
+    try:
+        _, path = run_episode(env, controller, 900_500, step_rows=rows)
+    finally:
+        env.close()
+    assert not np.allclose(path[1], path[0])
+    assert np.allclose([[r["x"], r["y"], r["z"]] for r in rows], path[:3], rtol=0, atol=1e-9)
+
+
+def test_summary_privileged_comes_from_the_controller(tmp_path, monkeypatch):
+    import dreamnav.evaluate as evaluate_module
+
+    class Privileged(Controller):
+        privileged = ("route",)
+
+    monkeypatch.setattr(evaluate_module, "Controller", Privileged)
+    result = evaluate(EnvConfig(scenario="challenge", max_steps=2), tmp_path / "out", ["mpc"], world(tmp_path),
+                      mpc_config=MPCConfig(**SMALL), episodes=1, split="train", layout_offset=900_500)
+    assert result["privileged"] == ["route"]

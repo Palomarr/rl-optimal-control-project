@@ -177,7 +177,7 @@ def test_run_episode_reports_rule_hovers_last():
     env = DreamNavEnv(EnvConfig(max_steps=3))
     try:
         row, _ = run_episode(env, Stub(), 1_950_000)
-        assert list(row)[-2:] == ["training_transitions", "rule_hovers"] and row["rule_hovers"] == 7
+        assert list(row)[-3:] == ["training_transitions", "rule_hovers", "vetoed_steps"] and row["rule_hovers"] == 7
     finally:
         env.close()
 
@@ -211,7 +211,7 @@ def test_evaluate_flies_both_arms_on_the_same_courses(tmp_path):
     rows = csv_rows(tmp_path / "out/episodes.csv")
     assert [(row["controller"], int(row["layout_id"])) for row in rows] == [
         ("mpc", 1_950_020), ("mpc", 1_950_021), ("mpc+rule", 1_950_020), ("mpc+rule", 1_950_021)]
-    assert list(rows[0])[-1] == "rule_hovers"
+    assert list(rows[0])[-2:] == ["rule_hovers", "vetoed_steps"]
     assert [row["rule_hovers"] for row in rows] == ["0", "0", "12", "12"]
     assert [row["fallbacks"] for row in rows[2:]] == ["0", "0"] and [row["timeout"] for row in rows[2:]] == ["True", "True"]
     assert result["rule"] == {"lead": 3, "clearance": 10.0}
