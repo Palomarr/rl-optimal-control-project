@@ -41,11 +41,18 @@ def load_stop_table(path):
     return table
 
 
+def direction_distance(c, rows):
+    """Interpolate one direction's table from (0, 0); above its top point the last segment's slope continues."""
+    speeds = np.concatenate([[0.0], rows[:, 0]])
+    distances = np.concatenate([[0.0], rows[:, 1]])
+    slope = max(0.0, (distances[-1] - distances[-2]) / (speeds[-1] - speeds[-2]))
+    return np.interp(c, speeds, distances) + slope * np.maximum(0.0, c - speeds[-1])
+
+
 def stopping_distance(c, table):
-    """Interpolate the stopping distance at speed c, flat above the top point, taking the max over directions."""
+    """The stopping distance at speed c: the max over directions of each direction's extended table."""
     c = np.asarray(c, dtype=np.float64)
-    return np.max([np.interp(c, np.concatenate([[0.0], table[d][:, 0]]), np.concatenate([[0.0], table[d][:, 1]]))
-                   for d in DIRECTIONS], axis=0)
+    return np.max([direction_distance(c, table[d]) for d in DIRECTIONS], axis=0)
 
 
 def keep_out(c, table, margin=MARGIN):
