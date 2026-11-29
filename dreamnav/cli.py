@@ -19,6 +19,9 @@ def planner_args(parser):
     parser.add_argument("--candidates", type=int, default=128)
     parser.add_argument("--elites", type=int, default=16)
     parser.add_argument("--iterations", type=int, default=4)
+    parser.add_argument("--uncalibrated", action="store_true")
+    parser.add_argument("--ensemble-config")
+    parser.add_argument("--disagreement-weight", type=float, default=0.0)
 
 
 def main():
@@ -52,6 +55,8 @@ def _main():
     train.add_argument("--rollout-steps", type=int, default=5)
     train.add_argument("--device", default="cpu")
     train.add_argument("--seed", type=int, default=0)
+    train.add_argument("--patience", type=int, default=None)
+    train.add_argument("--lead-steps", type=int, default=None)
     ppo = sub.add_parser("train-ppo", help="Train the matched PPO baseline")
     environment_args(ppo)
     ppo.add_argument("--output", default="runs/ppo")
@@ -60,15 +65,15 @@ def _main():
     ppo.add_argument("--seed", type=int, default=0)
     forecasts = sub.add_parser("eval-world", help="Evaluate 1/5/10/20-step prediction errors")
     forecasts.add_argument("--world", required=True)
-    forecasts.add_argument("--data", default="data/flights")
+    forecasts.add_argument("--data", nargs="+", default=["data/flights"])
     forecasts.add_argument("--output", default="runs/forecasts")
     forecasts.add_argument("--split", choices=["val", "test"], default="test")
     forecasts.add_argument("--max-windows", type=int, default=256)
     evaluation = sub.add_parser("evaluate", help="Compare controllers on identical held-out courses")
     environment_args(evaluation)
     planner_args(evaluation)
-    evaluation.add_argument("--controllers", nargs="+", choices=["guided", "hover", "mpc", "ppo"], default=["mpc", "ppo"])
-    evaluation.add_argument("--world")
+    evaluation.add_argument("--controllers", nargs="+", choices=["guided", "hover", "mpc", "mpc+rule", "ppo"], default=["mpc", "ppo"])
+    evaluation.add_argument("--world", nargs="+")
     evaluation.add_argument("--ppo")
     evaluation.add_argument("--output", default="runs/evaluation")
     evaluation.add_argument("--episodes", type=int, default=30)
@@ -78,11 +83,13 @@ def _main():
     evaluation.add_argument("--log-episodes")
     evaluation.add_argument("--log-transitions", type=int, default=None)
     evaluation.add_argument("--allow-reserved", action="store_true")
+    evaluation.add_argument("--rule-lead", type=int)
+    evaluation.add_argument("--rule-clearance", type=float)
     demo = sub.add_parser("demo", help="Run a visible flight or export an annotated video")
     environment_args(demo)
     planner_args(demo)
     demo.add_argument("--controller", choices=["guided", "hover", "mpc", "ppo"], default="guided")
-    demo.add_argument("--world")
+    demo.add_argument("--world", nargs="+")
     demo.add_argument("--ppo")
     demo.add_argument("--gui", action="store_true")
     demo.add_argument("--video", help="Output .mp4 file; no GUI required")
@@ -97,6 +104,12 @@ def _main():
     stats.add_argument("--data", default="data/flights")
     stats.add_argument("--split", choices=["train", "val", "test"], default="train")
     stats.add_argument("--output")
+    calibrate = sub.add_parser("calibrate", help="Platt-calibrate the world model's one-step collision logits")
+    source = calibrate.add_mutually_exclusive_group(required=True)
+    source.add_argument("--world", help="Uncalibrated world checkpoint to calibrate")
+    source.add_argument("--ensemble", nargs="+", help="Two or more calibrated world checkpoints")
+    calibrate.add_argument("--data", nargs="+", required=True)
+    calibrate.add_argument("--output", required=True)
     args = parser.parse_args()
     started = time.perf_counter()
     print("Loading PyTorch... Please wait; first startup can take longer.", file=sys.stderr, flush=True)
@@ -115,7 +128,7 @@ def _main():
             from .train import train_world
             result = train_world(args.data, args.output, args.epochs, args.batch_size, args.sequence_length,
                                  args.seed, args.device, args.rollout_steps, args.train_transitions,
-                                 val_data=args.val_data)
+                                 val_data=args.val_data, patience=args.patience, lead_steps=args.lead_steps)
         elif args.command == "train-ppo":
             from .train import train_ppo
             result = train_ppo(config, args.output, args.transitions, args.seed, args.envs)
@@ -126,7 +139,10 @@ def _main():
             from .evaluate import evaluate
             result = evaluate(config, args.output, args.controllers, args.world, args.ppo, mpc, args.episodes, args.seed, args.split,
                               layout_offset=args.layout_offset, log_episodes=args.log_episodes,
-                              log_transitions=args.log_transitions, allow_reserved=args.allow_reserved)
+                              log_transitions=args.log_transitions, allow_reserved=args.allow_reserved,
+                              uncalibrated=args.uncalibrated, ensemble_config=args.ensemble_config,
+                              disagreement_weight=args.disagreement_weight,
+                              rule_lead=args.rule_lead, rule_clearance=args.rule_clearance)
         elif args.command == "demo":
             import pybullet as p
             from .env import DreamNavEnv
@@ -135,7 +151,9 @@ def _main():
             output.mkdir(parents=True, exist_ok=True)
             if args.video:
                 Path(args.video).parent.mkdir(parents=True, exist_ok=True)
-            controller = Controller(args.controller, config, args.world if args.controller == "mpc" else args.ppo, mpc, args.seed)
+            controller = Controller(args.controller, config, args.world if args.controller == "mpc" else args.ppo, mpc, args.seed,
+                                    uncalibrated=args.uncalibrated, ensemble_config=args.ensemble_config,
+                                    disagreement_weight=args.disagreement_weight)
             env = DreamNavEnv(config, render_mode="human" if args.gui else "rgb_array")
             try:
                 print("Opening simulator window..." if args.gui else "Running simulation...", file=sys.stderr, flush=True)
@@ -164,6 +182,12 @@ def _main():
         elif args.command == "data-stats":
             from .datastats import data_stats
             result = data_stats(args.data, args.split, args.output)
+        elif args.command == "calibrate":
+            from .calibrate import calibrate as calibrate_world, ensemble_threshold
+            if args.world is not None:
+                result = calibrate_world(args.world, args.data, args.output)
+            else:
+                result = ensemble_threshold(args.ensemble, args.data, args.output)
         else:
             result = smoke_run(args.output)
         print(json.dumps(result, indent=2), flush=True)

@@ -1,0 +1,466 @@
+{
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.5660759725663216,
+      "val_loss": 0.8774231269079096,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.3948941762032716,
+        "data/val-challenge-v2": 0.47547134350646625,
+        "data/val-mpc-sparse": 1.0554844935735066,
+        "data/val-mpc-challenge": 2.1163598895072937
+      }
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.3738403015144884,
+      "val_loss": 0.6876881015213097,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.3070128909919573,
+        "data/val-challenge-v2": 0.38913213597102597,
+        "data/val-mpc-sparse": 0.750764474272728,
+        "data/val-mpc-challenge": 1.69361878434817
+      }
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.3216723886458841,
+      "val_loss": 0.6010646634899518,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.2767767025076825,
+        "data/val-challenge-v2": 0.35972919992425223,
+        "data/val-mpc-sparse": 0.5995482380191485,
+        "data/val-mpc-challenge": 1.4730648001035054
+      }
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.303867343183794,
+      "val_loss": 0.575040187467547,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.26558590550785477,
+        "data/val-challenge-v2": 0.3472686762159521,
+        "data/val-mpc-sparse": 0.5558363075057665,
+        "data/val-mpc-challenge": 1.416954944531123
+      }
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.2932320594379347,
+      "val_loss": 0.5601211488246918,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.2561676897432493,
+        "data/val-challenge-v2": 0.33961393345486035,
+        "data/val-mpc-sparse": 0.5368356158336004,
+        "data/val-mpc-challenge": 1.3885920743147533
+      }
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.28561058024701463,
+      "val_loss": 0.552772317739094,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.25118414668933203,
+        "data/val-challenge-v2": 0.3320522105151957,
+        "data/val-mpc-sparse": 0.5266443466146787,
+        "data/val-mpc-challenge": 1.3820792535940807
+      }
+    },
+    {
+      "epoch": 7,
+      "train_loss": 0.2792910994051798,
+      "val_loss": 0.5453434679657221,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.24532468681750091,
+        "data/val-challenge-v2": 0.3269902975721793,
+        "data/val-mpc-sparse": 0.5164853110909462,
+        "data/val-mpc-challenge": 1.3752633531888325
+      }
+    },
+    {
+      "epoch": 8,
+      "train_loss": 0.27326171025293605,
+      "val_loss": 0.543828701162163,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.24187838966431824,
+        "data/val-challenge-v2": 0.3235867030241273,
+        "data/val-mpc-sparse": 0.5083337798714638,
+        "data/val-mpc-challenge": 1.3753149807453156
+      }
+    },
+    {
+      "epoch": 9,
+      "train_loss": 0.2685883007773526,
+      "val_loss": 0.5332480362232994,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.23653537423714346,
+        "data/val-challenge-v2": 0.31770052151246503,
+        "data/val-mpc-sparse": 0.5034038871526718,
+        "data/val-mpc-challenge": 1.351346065600713
+      }
+    },
+    {
+      "epoch": 10,
+      "train_loss": 0.26333599102143285,
+      "val_loss": 0.5273347332635346,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.2320648017136947,
+        "data/val-challenge-v2": 0.31288773769682104,
+        "data/val-mpc-sparse": 0.5005236143867174,
+        "data/val-mpc-challenge": 1.342469443877538
+      }
+    },
+    {
+      "epoch": 11,
+      "train_loss": 0.25944397588298745,
+      "val_loss": 0.5286907301667858,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.2303479284695957,
+        "data/val-challenge-v2": 0.310810617425225,
+        "data/val-mpc-sparse": 0.493965819478035,
+        "data/val-mpc-challenge": 1.359637826681137
+      }
+    },
+    {
+      "epoch": 12,
+      "train_loss": 0.2553324532699367,
+      "val_loss": 0.5288613338899963,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.22637575216915296,
+        "data/val-challenge-v2": 0.3064940788529136,
+        "data/val-mpc-sparse": 0.49175409724315006,
+        "data/val-mpc-challenge": 1.360717197259267
+      }
+    },
+    {
+      "epoch": 13,
+      "train_loss": 0.2512700718967882,
+      "val_loss": 0.5196687349063509,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.22567144943320233,
+        "data/val-challenge-v2": 0.3035621934316375,
+        "data/val-mpc-sparse": 0.487557386358579,
+        "data/val-mpc-challenge": 1.3349235157171886
+      }
+    },
+    {
+      "epoch": 14,
+      "train_loss": 0.2482651199584138,
+      "val_loss": 0.5160724379341391,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.2205252754299537,
+        "data/val-challenge-v2": 0.2987709885293787,
+        "data/val-mpc-sparse": 0.48422306527694065,
+        "data/val-mpc-challenge": 1.335100680589676
+      }
+    },
+    {
+      "epoch": 15,
+      "train_loss": 0.2449977485012246,
+      "val_loss": 0.5148251490557895,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.22426671146050745,
+        "data/val-challenge-v2": 0.30014497312632477,
+        "data/val-mpc-sparse": 0.4805052454272906,
+        "data/val-mpc-challenge": 1.3210676709810893
+      }
+    },
+    {
+      "epoch": 16,
+      "train_loss": 0.24186555735052448,
+      "val_loss": 0.5113991908729076,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.2141046167715736,
+        "data/val-challenge-v2": 0.29653321680697525,
+        "data/val-mpc-sparse": 0.48005011926094693,
+        "data/val-mpc-challenge": 1.3264343639214833
+      }
+    },
+    {
+      "epoch": 17,
+      "train_loss": 0.24098302553233492,
+      "val_loss": 0.5116368198000333,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.2130137131265972,
+        "data/val-challenge-v2": 0.29442737928845664,
+        "data/val-mpc-sparse": 0.47587693730990094,
+        "data/val-mpc-challenge": 1.3340166906515758
+      }
+    },
+    {
+      "epoch": 18,
+      "train_loss": 0.23692123081586133,
+      "val_loss": 0.5082477194202297,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.2101308836237244,
+        "data/val-challenge-v2": 0.2924580025401982,
+        "data/val-mpc-sparse": 0.4712040846546491,
+        "data/val-mpc-challenge": 1.3217230836550395
+      }
+    },
+    {
+      "epoch": 19,
+      "train_loss": 0.23491840241434367,
+      "val_loss": 0.5141033292474115,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.2195410206913948,
+        "data/val-challenge-v2": 0.30076814646070654,
+        "data/val-mpc-sparse": 0.47241635123888653,
+        "data/val-mpc-challenge": 1.3315855761369069
+      }
+    },
+    {
+      "epoch": 20,
+      "train_loss": 0.2330800973593372,
+      "val_loss": 0.5037624218008098,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.20775904441657272,
+        "data/val-challenge-v2": 0.2876691317016428,
+        "data/val-mpc-sparse": 0.46741146345933277,
+        "data/val-mpc-challenge": 1.3105079332987468
+      }
+    },
+    {
+      "epoch": 21,
+      "train_loss": 0.2304503502638917,
+      "val_loss": 0.51358097200008,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.20888340635144192,
+        "data/val-challenge-v2": 0.2889841131188653,
+        "data/val-mpc-sparse": 0.4728030512730281,
+        "data/val-mpc-challenge": 1.3541206618150075
+      }
+    },
+    {
+      "epoch": 22,
+      "train_loss": 0.22878019089840318,
+      "val_loss": 0.5028009386185337,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.20634546163289444,
+        "data/val-challenge-v2": 0.28607383234934375,
+        "data/val-mpc-sparse": 0.46228134880463284,
+        "data/val-mpc-challenge": 1.3153164982795715
+      }
+    },
+    {
+      "epoch": 23,
+      "train_loss": 0.22744123304271263,
+      "val_loss": 0.5133531398194677,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.2086222890926444,
+        "data/val-challenge-v2": 0.28957943753762677,
+        "data/val-mpc-sparse": 0.46348728984594345,
+        "data/val-mpc-challenge": 1.341182182232539
+      }
+    },
+    {
+      "epoch": 24,
+      "train_loss": 0.2258744420798402,
+      "val_loss": 0.5056682624580229,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.20799395636371945,
+        "data/val-challenge-v2": 0.28594678233970294,
+        "data/val-mpc-sparse": 0.46128640820582706,
+        "data/val-mpc-challenge": 1.3222159643967946
+      }
+    },
+    {
+      "epoch": 25,
+      "train_loss": 0.22412179907162985,
+      "val_loss": 0.5042325784178341,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.20548876666504404,
+        "data/val-challenge-v2": 0.2826177721673792,
+        "data/val-mpc-sparse": 0.46288817127545673,
+        "data/val-mpc-challenge": 1.319743424654007
+      }
+    },
+    {
+      "epoch": 26,
+      "train_loss": 0.22352070303540253,
+      "val_loss": 0.5109256061122698,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.20628065291954123,
+        "data/val-challenge-v2": 0.2854429239576513,
+        "data/val-mpc-sparse": 0.4587686012188594,
+        "data/val-mpc-challenge": 1.3502684632937114
+      }
+    },
+    {
+      "epoch": 27,
+      "train_loss": 0.22101323027589007,
+      "val_loss": 0.5038012792082394,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.20436206654362057,
+        "data/val-challenge-v2": 0.2818034379319711,
+        "data/val-mpc-sparse": 0.4605811536312103,
+        "data/val-mpc-challenge": 1.3430760502815247
+      }
+    },
+    {
+      "epoch": 28,
+      "train_loss": 0.2197689897801778,
+      "val_loss": 0.5019779459518545,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.2062877410131952,
+        "data/val-challenge-v2": 0.280155131762678,
+        "data/val-mpc-sparse": 0.4576631685098012,
+        "data/val-mpc-challenge": 1.3262771169344585
+      }
+    },
+    {
+      "epoch": 29,
+      "train_loss": 0.21934146301387109,
+      "val_loss": 0.5065554937019068,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.2015452449736388,
+        "data/val-challenge-v2": 0.28221969916061923,
+        "data/val-mpc-sparse": 0.4575510372718175,
+        "data/val-mpc-challenge": 1.342283656199773
+      }
+    },
+    {
+      "epoch": 30,
+      "train_loss": 0.21736399683097726,
+      "val_loss": 0.5131340038907879,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.2052150656995566,
+        "data/val-challenge-v2": 0.2875046736814759,
+        "data/val-mpc-sparse": 0.45604140559832257,
+        "data/val-mpc-challenge": 1.366480420033137
+      }
+    },
+    {
+      "epoch": 31,
+      "train_loss": 0.21596288633400992,
+      "val_loss": 0.5122485876302508,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.20335050737080368,
+        "data/val-challenge-v2": 0.2837265702811154,
+        "data/val-mpc-sparse": 0.46039466311534244,
+        "data/val-mpc-challenge": 1.3671129047870636
+      }
+    },
+    {
+      "epoch": 32,
+      "train_loss": 0.21583650693229345,
+      "val_loss": 0.5097574327579316,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.20138754760441574,
+        "data/val-challenge-v2": 0.280806494707411,
+        "data/val-mpc-sparse": 0.4533354192972183,
+        "data/val-mpc-challenge": 1.3594336211681366
+      }
+    },
+    {
+      "epoch": 33,
+      "train_loss": 0.21483284867789648,
+      "val_loss": 0.5172142911264125,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.21004782390335333,
+        "data/val-challenge-v2": 0.2850372621958906,
+        "data/val-mpc-sparse": 0.45751116921504337,
+        "data/val-mpc-challenge": 1.3786981999874115
+      }
+    },
+    {
+      "epoch": 34,
+      "train_loss": 0.21243522554363833,
+      "val_loss": 0.5044214396792299,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.20313583767932394,
+        "data/val-challenge-v2": 0.2808363830501383,
+        "data/val-mpc-sparse": 0.45502833276987076,
+        "data/val-mpc-challenge": 1.3364020983378093
+      }
+    },
+    {
+      "epoch": 35,
+      "train_loss": 0.2122722956007474,
+      "val_loss": 0.5105885523645317,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.20259761389182962,
+        "data/val-challenge-v2": 0.2813460176641291,
+        "data/val-mpc-sparse": 0.450899101793766,
+        "data/val-mpc-challenge": 1.360558311144511
+      }
+    },
+    {
+      "epoch": 36,
+      "train_loss": 0.21214466786956135,
+      "val_loss": 0.5101450551301241,
+      "val_loss_by_source": {
+        "data/val-sparse-v2": 0.2042993028526721,
+        "data/val-challenge-v2": 0.27881998907436023,
+        "data/val-mpc-sparse": 0.45809710770845413,
+        "data/val-mpc-challenge": 1.3516327043374379
+      }
+    }
+  ],
+  "seconds": 1325.4620391869976,
+  "train_transitions": 400264,
+  "validation_transitions": 60322,
+  "collision_positive_transitions": 982,
+  "positive_weight": 20.0,
+  "seed": 1,
+  "sequence_length": 32,
+  "rollout_training_steps": 5,
+  "best_val_loss": 0.5019779459518545,
+  "data_sources": [
+    {
+      "directory": "data/flights-local",
+      "scenario": "sparse",
+      "train_transitions_cap": null,
+      "train_episodes": 1529,
+      "train_transitions": 200068,
+      "val_episodes": 0,
+      "val_transitions": 0,
+      "train_layouts": 1529,
+      "val_layouts": 0
+    },
+    {
+      "directory": "data/flights-challenge",
+      "scenario": "challenge",
+      "train_transitions_cap": null,
+      "train_episodes": 1326,
+      "train_transitions": 200196,
+      "val_episodes": 0,
+      "val_transitions": 0,
+      "train_layouts": 1326,
+      "val_layouts": 0
+    }
+  ],
+  "patience": 8,
+  "best_epoch": 28,
+  "stopped_epoch": 36,
+  "val_sources": [
+    {
+      "directory": "data/val-sparse-v2",
+      "scenario": "sparse",
+      "val_episodes": 154,
+      "val_transitions": 20092,
+      "val_layouts": 154
+    },
+    {
+      "directory": "data/val-challenge-v2",
+      "scenario": "challenge",
+      "val_episodes": 141,
+      "val_transitions": 20075,
+      "val_layouts": 141
+    },
+    {
+      "directory": "data/val-mpc-sparse",
+      "scenario": "sparse",
+      "val_episodes": 109,
+      "val_transitions": 10024,
+      "val_layouts": 109
+    },
+    {
+      "directory": "data/val-mpc-challenge",
+      "scenario": "challenge",
+      "val_episodes": 180,
+      "val_transitions": 10131,
+      "val_layouts": 180
+    }
+  ]
+}

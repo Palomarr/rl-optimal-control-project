@@ -198,10 +198,20 @@ def segments(episode):
         yield start, len(end)
 
 
+def lead_labels(collisions, steps):
+    """For every flagged step T, steps max(0, T - steps + 1) ... T are true; all else false."""
+    labels = np.zeros(len(collisions), dtype=bool)
+    for t in np.flatnonzero(collisions):
+        labels[max(0, t - steps + 1):t + 1] = True
+    return labels
+
+
 class EpisodeWindows(Dataset):
-    def __init__(self, episodes, length=32):
+    def __init__(self, episodes, length=32, lead_steps=None):
         self.episodes = episodes
         self.length = length
+        if lead_steps is not None:
+            self.lead = [lead_labels(ep["collisions"], lead_steps) for ep in episodes]
         self.windows = []
         for ep_index, ep in enumerate(episodes):
             for begin, end in segments(ep):
@@ -224,6 +234,11 @@ class EpisodeWindows(Dataset):
         mask = torch.zeros(self.length)
         mask[:count] = 1
         result["mask"] = mask
+        if getattr(self, "lead", None) is not None:
+            source = self.lead[ep_index][start:end].astype(np.float32)
+            padded = np.zeros((self.length, *source.shape[1:]), dtype=np.float32)
+            padded[:count] = source
+            result["lead"] = torch.from_numpy(padded)
         return result
 
 

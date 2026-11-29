@@ -69,6 +69,21 @@ dreamnav evaluate --controllers mpc --world runs/world-matrix/mixed/seed0/world.
 
 Dataset scripts: `scripts/check_ranges.py data --retired data/flights` checks that the layout ranges of all manifests under `data/` stay in their split, are disjoint per scenario, avoid the reserved ids and avoid the ranges promised to a later stage in `data/planned-ranges.json`; `scripts/merge_episodes.py SRC... --output DST` merges split directories of the same pilot mix; `scripts/prescan_layouts.py --split S --start K --count N` finds the first span of N indices on which the challenge generator never fails. Ranges in use: [seed-ranges.md](docs/phases/04-data-and-world-model/seed-ranges.md); measured statistics: [phase 04 results](docs/phases/04-data-and-world-model/results.md).
 
+World-model calibration and ensembles (phase 04 stage W):
+
+```bash
+dreamnav calibrate --world runs/world-v2-matrix/mixed+mpc/seed0/world.pt \
+    --data data/val-mpc-sparse data/val-mpc-challenge --output /tmp/world-cal.pt
+dreamnav calibrate --ensemble runs/world-v2-matrix/mixed+mpc/seed{0,1,2}/world-cal.pt \
+    --data data/val-mpc-sparse data/val-mpc-challenge --output /tmp/ensemble.json
+dreamnav evaluate --controllers mpc --world runs/world-v2-matrix/mixed+mpc/seed{0,1,2}/world-cal.pt \
+    --ensemble-config runs/world-v2-matrix/mixed+mpc/ensemble.json --split train --layout-offset 900500 --episodes 1
+```
+
+`calibrate --world` Platt-fits the one-step collision logits of one uncalibrated checkpoint and writes a new checkpoint with `collision_a`, `collision_b` and `risk_threshold`; it refuses a checkpoint that is already calibrated. `calibrate --ensemble` takes two or more calibrated checkpoints and writes an ensemble risk threshold (quantile rule) to a JSON file. `evaluate` and `demo` take several `--world` checkpoints (an ensemble; several need `--ensemble-config`), `--uncalibrated` (ignore the stored calibration) and `--disagreement-weight W` (penalise member disagreement in the planner score; default 0). `train-world --patience N` stops after N epochs without validation improvement and keeps the best epoch; `--lead-steps K` adds a second head trained to predict a collision within K steps. `eval-world --split val|test` picks the split, `--max-windows 0` scores every window (default 256 sampled), and the output adds `one_step_collision_all_transitions` (Brier, base-rate Brier, ECE, reliability bins) and, for a calibrated checkpoint, `calibrated` with `recall_at_risk_threshold` / `precision_at_risk_threshold`.
+
+Stage W scripts: `scripts/lead_time.py` scores lead heads against the range rule and writes the V-L verdict; `scripts/braking.py --data DIR... --output FILE` measures stopping distance per direction on an empty course; `scripts/veto_gate_check.py --astar-data DIR --mpc-data DIR --output FILE` checks the velocity-veto trigger on logged validation episodes. Results: [phase 04 results](docs/phases/04-data-and-world-model/results.md).
+
 Repeat each `collect` with `--split val --transitions 20000` and `--split test --transitions 20000`. `check-data` writes `check.json` in the data directory and exits non-zero on any failure. The `challenge` scenario adds variable room width, gate walls and blockers; its collection pilot follows a stored A* path using the map and the true position, so it is a data collector, not a deployable controller. Measured outcomes: [data generation results](docs/phases/01-data-generation/results.md).
 
 On Windows, run everything in WSL: `pybullet==3.2.7` has no Windows wheel and needs MSVC Build Tools to build natively.

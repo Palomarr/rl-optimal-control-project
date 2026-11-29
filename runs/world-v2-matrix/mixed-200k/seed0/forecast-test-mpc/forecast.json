@@ -1,0 +1,241 @@
+{
+  "split": "test",
+  "data": [
+    "data/test-mpc-sparse",
+    "data/test-mpc-challenge"
+  ],
+  "windows": 701,
+  "horizons": {
+    "1": {
+      "samples": 701,
+      "collision_positives": 0,
+      "collision_brier_score": 0.0035211249787334364,
+      "collision_recall_at_0.5": null,
+      "collision_precision_at_0.5": 0.0,
+      "calibrated_collision_brier_score": 0.00043565829697242355,
+      "calibrated_collision_recall_at_0.5": null,
+      "calibrated_collision_precision_at_0.5": null,
+      "state_normalized_rmse": 0.6099830688916446,
+      "lidar_rmse": 0.397860169359667,
+      "persistence_state_normalized_rmse": 1.518172319685208,
+      "persistence_lidar_rmse": 0.4281950616911293,
+      "velocity_rmse": 0.04642031406300136,
+      "persistence_velocity_rmse": 0.14471207397251576,
+      "attitude_rmse": 0.044902615898531416,
+      "persistence_attitude_rmse": 0.10878926724541323,
+      "goal_offset_rmse": 0.013029031117343364,
+      "persistence_goal_offset_rmse": 0.03761958918058775
+    },
+    "5": {
+      "samples": 701,
+      "collision_positives": 0,
+      "collision_brier_score": 1.5159444631284568e-05,
+      "collision_recall_at_0.5": null,
+      "collision_precision_at_0.5": null,
+      "calibrated_collision_brier_score": 8.017026760149177e-06,
+      "calibrated_collision_recall_at_0.5": null,
+      "calibrated_collision_precision_at_0.5": null,
+      "state_normalized_rmse": 0.8121184370011135,
+      "lidar_rmse": 0.5948991476466059,
+      "persistence_state_normalized_rmse": 1.9748863165276807,
+      "persistence_lidar_rmse": 0.6502181703370664,
+      "velocity_rmse": 0.16602026717233384,
+      "persistence_velocity_rmse": 0.6266181001272217,
+      "attitude_rmse": 0.07622325469439115,
+      "persistence_attitude_rmse": 0.18267198600997236,
+      "goal_offset_rmse": 0.04980136184751561,
+      "persistence_goal_offset_rmse": 0.1723236006726604
+    },
+    "10": {
+      "samples": 701,
+      "collision_positives": 0,
+      "collision_brier_score": 0.00016599219004818097,
+      "collision_recall_at_0.5": null,
+      "collision_precision_at_0.5": null,
+      "calibrated_collision_brier_score": 1.9506644117740362e-05,
+      "calibrated_collision_recall_at_0.5": null,
+      "calibrated_collision_precision_at_0.5": null,
+      "state_normalized_rmse": 0.7407409048968712,
+      "lidar_rmse": 0.7393682817664218,
+      "persistence_state_normalized_rmse": 1.688576829714664,
+      "persistence_lidar_rmse": 0.834015755344384,
+      "velocity_rmse": 0.12377486871583736,
+      "persistence_velocity_rmse": 0.5045626974703464,
+      "attitude_rmse": 0.07447711755338031,
+      "persistence_attitude_rmse": 0.1569519974642173,
+      "goal_offset_rmse": 0.08573053278039501,
+      "persistence_goal_offset_rmse": 0.4048820275705587
+    },
+    "20": {
+      "samples": 701,
+      "collision_positives": 15,
+      "collision_brier_score": 0.023250038372757076,
+      "collision_recall_at_0.5": 0.0,
+      "collision_precision_at_0.5": 0.0,
+      "calibrated_collision_brier_score": 0.021792733466877306,
+      "calibrated_collision_recall_at_0.5": 0.0,
+      "calibrated_collision_precision_at_0.5": 0.0,
+      "state_normalized_rmse": 1.124788919730265,
+      "lidar_rmse": 0.9542273548611405,
+      "persistence_state_normalized_rmse": 1.9828946039906619,
+      "persistence_lidar_rmse": 1.1243877377513316,
+      "velocity_rmse": 0.1372759703004559,
+      "persistence_velocity_rmse": 0.49767931662798337,
+      "attitude_rmse": 0.09164186588897821,
+      "persistence_attitude_rmse": 0.22115464600876916,
+      "goal_offset_rmse": 0.13086059006169562,
+      "persistence_goal_offset_rmse": 0.7937655797282513
+    }
+  },
+  "sampling": "Fixed seed 0; same uniformly sampled 20-step windows at every horizon",
+  "one_step_collision_all_transitions": {
+    "transitions": 20078,
+    "positive_transitions": 212,
+    "brier_score": 0.010196545537767603,
+    "recall_at_0.5": 0.18867924528301888,
+    "precision_at_0.5": 0.37383177570093457,
+    "base_rate_brier_score": 0.010447331907205488,
+    "ece": 0.005701033654665606
+  },
+  "calibrated": {
+    "present": true,
+    "collision_a": 0.629680906712031,
+    "collision_b": -1.7480410894194658,
+    "risk_threshold": 0.34168463022667916,
+    "one_step_collision_all_transitions": {
+      "brier_score": 0.009545646965294018,
+      "recall_at_0.5": 0.05660377358490566,
+      "precision_at_0.5": 0.41379310344827586,
+      "ece": 0.005185826653010371,
+      "base_rate_brier_score": 0.010447331907205488,
+      "recall_at_risk_threshold": 0.07547169811320754,
+      "precision_at_risk_threshold": 0.37209302325581395
+    }
+  },
+  "reliability": {
+    "uncalibrated": [
+      {
+        "bin": 0,
+        "count": 19669,
+        "mean_probability": 0.003582452370110856,
+        "positive_fraction": 0.006100971071228837
+      },
+      {
+        "bin": 1,
+        "count": 165,
+        "mean_probability": 0.14009660681088765,
+        "positive_fraction": 0.09090909090909091
+      },
+      {
+        "bin": 2,
+        "count": 60,
+        "mean_probability": 0.24454882765809696,
+        "positive_fraction": 0.2833333333333333
+      },
+      {
+        "bin": 3,
+        "count": 44,
+        "mean_probability": 0.3457611311565746,
+        "positive_fraction": 0.2727272727272727
+      },
+      {
+        "bin": 4,
+        "count": 33,
+        "mean_probability": 0.4484608733292782,
+        "positive_fraction": 0.24242424242424243
+      },
+      {
+        "bin": 5,
+        "count": 19,
+        "mean_probability": 0.5481753412045931,
+        "positive_fraction": 0.2631578947368421
+      },
+      {
+        "bin": 6,
+        "count": 16,
+        "mean_probability": 0.6468418166041374,
+        "positive_fraction": 0.4375
+      },
+      {
+        "bin": 7,
+        "count": 20,
+        "mean_probability": 0.7583991169929505,
+        "positive_fraction": 0.45
+      },
+      {
+        "bin": 8,
+        "count": 13,
+        "mean_probability": 0.8378948752696698,
+        "positive_fraction": 0.3076923076923077
+      },
+      {
+        "bin": 9,
+        "count": 39,
+        "mean_probability": 0.965320104207748,
+        "positive_fraction": 0.38461538461538464
+      }
+    ],
+    "calibrated": [
+      {
+        "bin": 0,
+        "count": 19913,
+        "mean_probability": 0.004069426832771952,
+        "positive_fraction": 0.007884296690604128
+      },
+      {
+        "bin": 1,
+        "count": 85,
+        "mean_probability": 0.13889368088806378,
+        "positive_fraction": 0.2823529411764706
+      },
+      {
+        "bin": 2,
+        "count": 29,
+        "mean_probability": 0.25248308531169233,
+        "positive_fraction": 0.41379310344827586
+      },
+      {
+        "bin": 3,
+        "count": 12,
+        "mean_probability": 0.334829901655515,
+        "positive_fraction": 0.3333333333333333
+      },
+      {
+        "bin": 4,
+        "count": 10,
+        "mean_probability": 0.45757670104503634,
+        "positive_fraction": 0.3
+      },
+      {
+        "bin": 5,
+        "count": 6,
+        "mean_probability": 0.564427653948466,
+        "positive_fraction": 0.6666666666666666
+      },
+      {
+        "bin": 6,
+        "count": 12,
+        "mean_probability": 0.6449701438347498,
+        "positive_fraction": 0.25
+      },
+      {
+        "bin": 7,
+        "count": 4,
+        "mean_probability": 0.739059790968895,
+        "positive_fraction": 0.5
+      },
+      {
+        "bin": 8,
+        "count": 4,
+        "mean_probability": 0.8672870397567749,
+        "positive_fraction": 0.5
+      },
+      {
+        "bin": 9,
+        "count": 3,
+        "mean_probability": 0.9704358180363973,
+        "positive_fraction": 0.3333333333333333
+      }
+    ]
+  }
+}

@@ -1,0 +1,288 @@
+# Phase 04 stage W — pre-registered predictions
+
+Part 1 was written on 2026-11-27 on branch `wm/phase-04` and committed **before any `calibrate` run**
+(plan T8 step 1). Part 2 (the lead-time baseline and the required lead) is committed before any training
+(plan T8 step 5). Sources: `spec.md` §4.2 and §6, the mapping table of `plan-stage-w.md`, the user's
+approval of 2026-11-27, and the code as committed (`scripts/world_v2_table.py`, `scripts/lead_time.py`).
+A failed prediction is a result, not a blocker. Nothing in part 1 is edited after its commit; results are
+added on the `Result:` lines only.
+
+## Part 1
+
+### Predictions P1–P5 (verbatim from `spec.md` §6)
+
+- **P1** After Platt scaling, the baseline model's one-step Brier is below the base-rate Brier on the
+  planner-like validation set for both scenarios. Fails if either is at or above.
+
+  Reading: the "planner-like validation set" is the four directories `val-sparse-v2`, `val-challenge-v2`,
+  `val-mpc-sparse` and `val-mpc-challenge`. "Both scenarios" pools the two directories of each scenario
+  (sparse: `val-sparse-v2` + `val-mpc-sparse`; challenge: `val-challenge-v2` + `val-mpc-challenge`),
+  because `val-mpc-sparse` alone has no collision. Read from `eval-world --split val --max-windows 0` on
+  each pooled pair: `calibrated.one_step_collision_all_transitions.brier_score` against
+  `base_rate_brier_score` of the same block. The baseline model is the phase 02 mixed checkpoints
+  (`runs/world-matrix/mixed/seed<s>/world.pt`, s = 0, 1, 2) after `calibrate` on the four directories.
+
+  Result: **holds** on all three seeds and both scenarios (T8 step 3). Calibrated one-step Brier, seeds
+  0 / 1 / 2: sparse pair 0.00090 / 0.00092 / 0.00095 against a base-rate Brier of 0.00176; challenge pair
+  0.00593 / 0.00611 / 0.00597 against 0.00752. Before calibration seeds 1 and 2 were above the base rate
+  on the challenge pair (0.01513, 0.01047) and seed 1 on the sparse pair (0.00201). The two-parameter map
+  was fitted on these same four directories, so this is an in-sample reading, as registered.
+
+- **P2** Fitted `b` is negative for all three phase 02 mixed seeds (the weight of 20 inflates the logits).
+
+  Reading: `collision_b` of each of the three calibrated checkpoints `mixed-200k/seed<s>/world.pt`.
+
+  Result: **holds** (T8 step 3). `collision_b` = −1.7480 / −2.6683 / −2.1965 for seeds 0 / 1 / 2
+  (`collision_a` = 0.6297 / 0.5351 / 0.5464; `risk_threshold` = 0.3417 / 0.1493 / 0.2229).
+
+- **P3** `mixed-400k` is within 0.02 of `mixed-200k` or better on 10-step LiDAR skill on both v2 validation sets.
+
+  Reading: seed-mean `skill` (horizon 10, `1 − lidar_rmse / persistence_lidar_rmse`) of the
+  `world_v2_table.py` table on `val-sparse-v2` and on `val-challenge-v2`.
+
+  Result: **holds** (T11 step 2). `mixed-400k` 0.175 against `mixed-200k` 0.183 on `val-sparse-v2` (0.008
+  below, inside the 0.02) and 0.224 against 0.223 on `val-challenge-v2` (better). Twice the data did not
+  raise the skill; the `mixed-400k` runs stopped early at epochs 20–28, the reference ran 60.
+
+- **P4** `mixed+mpc` has a lower calibrated Brier on `val-mpc` than `mixed-400k`, by more than the seed range.
+
+  Reading: the table's `brier` column (calibrated one-step Brier over all transitions of the two `val-mpc`
+  directories, seed mean, minimum and maximum). "By more than the seed range" is not defined in the spec
+  or the plan; the reading fixed here, before any run (chosen at T8, not yet confirmed by the user): the
+  seed-mean Brier of `mixed-400k` minus that of `mixed+mpc` is larger than the larger of the two configs'
+  seed ranges (maximum − minimum over the three seeds).
+
+  Result: **holds** (T11 step 2). Seed-mean Brier 0.00465 for `mixed+mpc` against 0.00694 for `mixed-400k`:
+  a difference of 0.00229 against seed ranges of 0.00027 and 0.00022.
+
+- **P5** No new-data config loses more than 0.03 of 10-step LiDAR skill against `mixed-400k` on either v2 set.
+
+  Reading: seed-mean `skill` of `mixed+collision`, `mixed+mpc` and `mixed+collision+mpc` against
+  `mixed-400k`, on each of the two v2 validation sets.
+
+  Result: **holds** (T11 step 2). No config loses skill at all: against `mixed-400k` (0.175 / 0.224 on
+  `val-sparse-v2` / `val-challenge-v2`), `mixed+collision` has 0.187 / 0.237, `mixed+mpc` 0.193 / 0.227 and
+  `mixed+collision+mpc` 0.200 / 0.233.
+
+- Closed-loop predictions are written at gate 2, before any E1 flight.
+
+### Shortlist rule (as `shortlist()` in `scripts/world_v2_table.py` implements it)
+
+The table has one row per run-directory name with the seed mean, minimum and maximum of the 10-step LiDAR
+skill on `val-sparse-v2` and on `val-challenge-v2`, of the calibrated one-step Brier on `val-mpc`, and of
+the validation loss without the lead term.
+
+1. Candidates are the rows that are not a lead arm (`lead is None`) and are not `mixed-200k`.
+   `mixed-200k` is a reference only: it is never a candidate and never sets the bar.
+2. For each of the two v2 sets, the best skill is the highest seed-mean skill among the candidates.
+3. A candidate is excluded when its seed-mean skill is more than 0.03 below the best on either set
+   (strictly more: a candidate exactly 0.03 below is kept). Each failing set is listed.
+4. The remaining candidates are ranked by seed-mean calibrated Brier, ascending, ties by name.
+5. The shortlist is the first two of the ranking.
+6. Only seed means of skill and Brier are read. No validation loss enters any ranking or exclusion, and
+   no single seed's minimum or maximum does.
+7. The distinct `positive_weight` values over every run of every row are listed, with whether there is
+   exactly one.
+
+### Criterion V-L: thresholds and pass conditions (`spec.md` §4.2, as `scripts/lead_time.py` computes them)
+
+Protocol. For lead L the model is conditioned on the real history up to L steps before a reference step
+and rolled out exactly L steps along the logged actions with no real observation. The score of a window
+is the maximum predicted risk over the rollout, read from the lead head for a model that has one and from
+the one-step head otherwise, as a raw sigmoid with no Platt map. A window that cannot supply the L steps
+is dropped. A crash window has the collision step as its reference step. Controls are kept in two groups
+and never merged into one AUC: early controls (reference steps of crash episodes more than 20 steps
+before impact) and no-crash controls (every reference step of an episode without a crash). Data:
+`val-mpc-challenge` for the main metric, `val-mpc-sparse` for the false-alarm check, `val-challenge-v2`
+for the ungated transfer report. Leads 1, 3, 5 and 10 are reported; only the gated lead `L*` is gated.
+
+Alarm threshold. Per model and lead: the value that 5% of the challenge control windows exceed, both
+groups together, each window counted once (the ⌈0.95 · n⌉-th smallest control score); an alarm is a score
+strictly above it. `recall` is the fraction of crash windows that alarm; the false-alarm rate on each
+control group is printed.
+
+Required lead. `B` is the largest braking count of the measured directions, the required lead is `B + 1`,
+and the gated lead `L*` is the smallest of 3, 5, 10 that is at least `B + 1`. If the required lead is
+more than 10, W5-L stops and goes back to the user.
+
+Pass. Over the arm's 3 seeds, at `L*`, all of:
+
+1. the seed-mean AUC against early controls is at least 0.75 **and** the seed-mean recall is at least 0.40;
+2. the arm beats its same-data one-step-label comparison on that AUC: paired episode bootstrap, 2000
+   resamples, 95% interval on the AUC difference. One resample of the `val-mpc-challenge` episodes per
+   draw is applied to every model; the statistic is the arm's seed-mean AUC against early controls minus
+   the comparison's seed mean; "beats" means the 2.5th percentile of the difference is above zero;
+3. the arm beats the range rule on that AUC, by the same bootstrap and level (the statistic is the arm's
+   seed mean minus the rule's AUC);
+4. the arm's alarm rate on `val-mpc-sparse` windows, mean over its seeds, is no higher than the
+   baseline's plus 1 percentage point (0.01), **and** no seed's rate is above 5% (0.05). The baseline's
+   rate is measured under the same protocol with its own threshold from the challenge controls.
+
+Guard against buying lead time with one-step accuracy. `AUC_1` (the same protocol at L = 1, against early
+controls, seed mean) may not fall more than 0.03 below the comparison arm's; a larger drop is a failure
+of the arm. `lead_time.py` reports an arm as passed only when the four conditions and the guard all hold.
+
+Not gated. The AUC against no-crash controls is reported with its episode and window counts (11 no-crash
+episodes in `val-mpc-challenge` cannot carry a gate). The sparse episode alarm rate and the transfer AUCs
+on `val-challenge-v2` at `L*` (against its own early and no-crash controls, separately, with counts) are
+reported for every arm, the baseline and the range rule.
+
+What it does not show. Passing V-L means the model warns in time along flown actions; whether the planner
+then avoids the crash is measured only in stage E.
+
+### Readings from the mapping table (`plan-stage-w.md`, approved 2026-11-27)
+
+- Lead head: a second head beside the unchanged one-step head; one k per model; arms are 4 configs ×
+  k ∈ {5, 10} × 3 seeds.
+- An arm's training and validation loss add 0.2 × the lead-head loss. The lead term and the original
+  terms are logged separately, the total is used inside one run only, and no choice between arms or
+  configs reads it.
+- "If the required lead is more than 10" applies to the required lead `B + 1`.
+- Braking is measured on the two axes at `min(v90, max_speed_xy)` and on a diagonal at
+  `min(v90, √2 · max_speed_xy)`; `B` is the largest of the three counts.
+- The baseline reproduction check of `lead_time.py` compares the crash-window scores at the crash step
+  with the stage D replay (`n`, `p50`, `p90`) and the episode counts; AUCs are not compared, because the
+  replay scored a sample of controls and the script scores every control step.
+- Platt parameters are fitted on the four planner-like validation directories and early stopping uses all
+  four; the ensemble threshold is computed on the two `val-mpc` directories only.
+- `calibrate` refuses a checkpoint that is already calibrated, and a fit with `a <= 0`; a refusal is a
+  result, and that config is not a candidate.
+- W3 is reported at horizons 1, 5, 10 and 20, with no relabelling. On the real sets every collision flag
+  is on an episode's last step, so a 20-step window can hold a positive only at horizon 20.
+- Recall after calibration is reported at the checkpoint's remapped threshold
+  (`calibrated.risk_threshold`, the image of 0.85 under the fitted map, compared strictly above, as the
+  planner hovers) next to the value at 0.5. The 0.5 column is kept for continuity with phase 02 and
+  nothing is judged on it.
+
+### Statements fixed at approval (word for word from the plan)
+
+"Range rule (frozen before any training, no tuned constant): score = −min over valid rays i of (r_i − v_i · k / 10), where r_i is the range of ray i at the conditioning step, v_i the component of the world velocity along ray i's world direction (positive toward the ray, not clamped) and k the lead in 10 Hz steps. It is `predicted_clearance` in `scripts/lead_time.py` and is not changed after this commit."
+
+"The range rule is a stage E arm at gate 2: applied to the model's predicted LiDAR as a clearance cost and to the real observation as a hover trigger."
+
+"If no arm beats the rule, the rule arm goes forward and the lead head is dropped." ("Beats the rule" is V-L pass 3 at the gated lead, as `lead_time.py` computes it.)
+
+"In E1 the lead-head arm replaces the disagreement-weight run; the budget does not grow. The lead head gets its own calibration and its own hover threshold before it flies."
+
+"W3 is judged on the all-transition one-step block only. Horizon 20 is reported and not judged (21 positives); horizons 1, 5 and 10 hold no positive. After calibration, recall is read at the remapped threshold (`recall_at_risk_threshold`); a lower recall at 0.5 is expected."
+
+"The total validation loss of a lead arm (with the lead term) is never compared across arms or configs; the loss without the lead term is reported, and it ranks nothing."
+
+## Part 2 — lead-time baseline and required lead (to be filled in T8 step 5, before any training)
+
+Written on 2026-11-27 from `runs/world-v2-matrix/braking.json` and `runs/world-v2-matrix/lead-baseline.json`
+(T8 steps 2 and 4), before any stage W training run.
+
+### Required lead
+
+`v90` = 1.017 m/s. Braking counts: forward 2, sideways 2 (both at the 0.8 m/s axis limit), diagonal 2 (at
+1.017 m/s); stopping distances 0.150 / 0.149 / 0.157 m. **`B` = 2, required lead = 3, gated lead `L*` = 3.**
+
+### Baseline under the V-L protocol
+
+Baseline model: `runs/world-matrix/mixed/seed0/world.pt` (phase 02 mixed, seed 0, one-step head, raw
+sigmoid). `val-mpc-challenge`: 180 episodes, 169 with a crash, 11 without. `val-mpc-sparse`: 109 episodes,
+none with a crash. `val-challenge-v2`: 141 episodes, 60 with a crash, 81 without. No label violation in any
+of the three. Counts in the AUC columns are windows (crash / early controls, and no-crash controls) with
+the episodes they come from.
+
+| Scorer | Lead | AUC vs early controls (crash / early windows; episodes) | AUC vs no-crash controls (windows; episodes) | Recall | Threshold | False alarms, early | False alarms, no-crash | Sparse window alarm rate (windows) | Sparse episode alarm rate (episodes) |
+|---|---|---|---|---|---|---|---|---|---|
+| baseline head | 1 | 0.877 (169 / 5595; 169 / 129) | 0.951 (1212; 11) | 0.544 | 0.03961 | 0.0586 | 0.0099 | 0.0040 (10024) | 0.1009 (109) |
+| baseline head | **3** | **0.783** (169 / 5252; 169 / 124) | 0.914 (1146; 11) | **0.272** | 0.04430 | 0.0585 | 0.0105 | **0.0045** (9370) | 0.0826 (109) |
+| baseline head | 5 | 0.646 (169 / 4925; 169 / 119) | 0.827 (1080; 11) | 0.059 | 0.04924 | 0.0587 | 0.0102 | 0.0055 (8716) | 0.0917 (109) |
+| baseline head | 10 | 0.553 (167 / 4154; 167 / 113) | 0.706 (915; 11) | 0.072 | 0.05861 | 0.0578 | 0.0142 | 0.0079 (7081) | 0.0917 (109) |
+| range rule | 1 | 0.998 (169 / 5595; 169 / 129) | 1.000 (1212; 11) | 1.000 | −0.1320 | 0.0556 | 0.0239 | 0.0000 (10024) | 0.0000 (109) |
+| range rule | **3** | **0.943** (169 / 5252; 169 / 124) | 0.972 (1146; 11) | **0.633** | −0.0632 | 0.0546 | 0.0279 | 0.0006 (9370) | 0.0183 (109) |
+| range rule | 5 | 0.812 (169 / 4925; 169 / 119) | 0.891 (1080; 11) | 0.266 | 0.0333 | 0.0542 | 0.0306 | 0.0008 (8716) | 0.0183 (109) |
+| range rule | 10 | 0.694 (167 / 4154; 167 / 113) | 0.769 (915; 11) | 0.108 | 0.3642 | 0.0522 | 0.0393 | 0.0023 (7081) | 0.0734 (109) |
+
+Transfer on `val-challenge-v2` at `L*` = 3 (ungated; 60 crash windows from 60 episodes, 2977 early-control
+windows from 42 episodes, 15386 no-crash windows from 81 episodes; the threshold is taken from this set's
+own controls):
+
+| Scorer | AUC vs early controls | AUC vs no-crash controls | Recall | Threshold | False alarms, early | False alarms, no-crash |
+|---|---|---|---|---|---|---|
+| baseline head | 0.982 | 0.992 | 0.983 | 0.001565 | 0.1767 | 0.0255 |
+| range rule | 0.987 | 0.997 | 0.983 | −0.3250 | 0.1068 | 0.0390 |
+
+Paired episode bootstrap at `L*` = 3, baseline head minus range rule, AUC against early controls: −0.161,
+95% interval (−0.206, −0.122), 2000 resamples, all used. The rule is ahead of the baseline head.
+
+### What these numbers fix
+
+- Pass 1 at `L*` = 3 needs AUC ≥ 0.75 and recall ≥ 0.40. The baseline head has 0.783 and 0.272: it clears
+  the AUC and misses the recall. The range rule has 0.943 and 0.633.
+- Pass 3 means an arm's seed-mean AUC against early controls must exceed the rule's 0.943 with the
+  bootstrap interval above zero. It is the binding condition, as the dry run indicated.
+- Pass 4: the baseline's sparse window alarm rate at `L*` is 0.0045 (seed 0), so an arm's seed-mean rate
+  may be at most 0.0145, and no seed above 0.05.
+- These are the rule's numbers; `predicted_clearance` and `rule_scores` are not edited after this commit.
+- All eight AUCs against early controls equal the rev 3 dry-run values quoted in the plan.
+
+
+## Part 3 — rules fixed on 2026-11-27 at the user's instruction
+
+Written after part 2 was committed, while the six W2 runs (T9) were running, before any of their results
+was read and before any W5 or W5-L training run.
+
+- **Refused calibration.** `calibrate` refuses a fit with `a <= 0`. Any run-directory name (a config, or a
+  lead arm) with a refused calibration on at least one seed is excluded as a whole: it is not a shortlist
+  candidate, it does not set the best skill of shortlist step 2, and it is listed in `results.md` with the
+  refused seed(s) and the fitted `a`. Its other seeds are not used to stand in for it. `shortlist()` has no
+  code for this; the exclusion is applied by leaving the name out of the table's input and is reported.
+  A lead arm excluded this way still gets its V-L verdict reported (V-L reads raw scores), but it cannot
+  go forward to stage E.
+- **P4 reading confirmed.** The user confirmed the reading of "by more than the seed range" given under P4
+  in part 1 (seed-mean difference larger than the larger of the two configs' maximum − minimum).
+
+
+## Part 4 — early probe of the range rule as a hover trigger (2026-11-27, at the user's instruction)
+
+Written after the `mpc+rule` controller was committed (`Add the mpc+rule controller`) and before any
+flight with it: the only runs so far are the unit tests, which use an untrained model and a 10 m level.
+This is a probe. No gate, shortlist or stage E decision depends on it, and it does not replace the rule
+arm that the approval adds to stage E. Its result is reported whichever way it comes out.
+
+### Set-up (fixed here)
+
+- Pilot: the baseline checkpoint `runs/world-matrix/mixed/seed0/world.pt` with the default planner, the
+  same pilot that flew `val-mpc-challenge` (uncalibrated, hover threshold 0.85), controller seed 0.
+- Courses: challenge, validation ids 1340000–1340049 (`--split val --layout-offset 340000 --episodes 50`),
+  recorded in `seed-ranges.md`. The block is unused and was not pre-scanned. If an id cannot be generated
+  the run stops there; the ids flown by both arms are then the sample and the count is reported.
+- Two arms on the same 50 courses in one `evaluate` call: `mpc` and `mpc+rule`. The comparison is paired
+  by course.
+- Trigger (level confirmed by the user): lead 3, hover when the predicted clearance is below 0.063 m
+  (`--rule-lead 3 --rule-clearance 0.063`). 0.063 is the rule's threshold at `L*` = 3 in part 2
+  (−0.0632 as a score, 5% false alarms on early controls). The clearance is `predicted_clearance` on the
+  real observation with all 32 rays valid, unchanged from part 2 (`dreamnav/rule.py` is a copy that a test
+  holds identical to `scripts/lead_time.py`). A rule hover commands zero velocity for that step without
+  asking the planner and clears the planner's warm start, as the planner's own hover does. The planner
+  flies again as soon as the predicted clearance is back at or above the level.
+- Outcome per episode as `evaluate` reports it: success, collision or timeout (600 steps).
+
+### Predictions
+
+- **R1.** The `mpc` arm collides in at least 42 of the 50 courses (reference: 169 of 180 on
+  `val-mpc-challenge`, 94%).
+  Result: **holds** — 45 of 50.
+- **R2.** The `mpc+rule` arm collides in fewer courses than the `mpc` arm, and the paired difference is
+  clear: among the courses where exactly one arm collides, the `mpc` arm is the one colliding in enough of
+  them for a two-sided exact sign test to give p < 0.05.
+  Result: **fails**, in the opposite direction — `mpc+rule` collides in 48 of 50 against 45. No course has
+  only the `mpc` arm colliding; 3 have only the `mpc+rule` arm colliding (sign test p = 0.25).
+- **R3.** The rule does not remove the collisions. Expected `mpc+rule` collisions: between 15 and 35 of 50.
+  Reason: at lead 3 the rule flagged 63% of the crash windows in part 2, and after each hover the planner
+  flies at the obstacle again, so every new approach is another chance of an unflagged crash. Fewer than
+  15 or more than 35 means this reading is wrong.
+  Result: **fails** — 48 of 50, above the range. The reading is wrong: the rule removed no collision.
+- **R4.** Most collisions that the rule removes become timeouts, not successes: `mpc+rule` successes exceed
+  `mpc` successes by at most 5 courses, and `mpc+rule` timeouts are at least 10.
+  Result: **fails** — no timeouts (0 against at least 10). Successes fell from 5 to 2, so the first clause
+  holds only trivially.
+- **R5.** The rule fires in at least 45 of the 50 `mpc+rule` episodes (`rule_hovers` > 0).
+  Result: **holds** — 49 of 50 (264 hover steps in all; the one episode without a hover is a success).
+
+What the probe cannot show: whether the rule helps a better model (W5), or as a clearance cost on
+predicted LiDAR. Both stay with stage E.

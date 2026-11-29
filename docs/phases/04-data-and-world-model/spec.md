@@ -1,4 +1,4 @@
-# Phase 04 — Data and world model (spec, rev 2)
+# Phase 04 — Data and world model (spec, rev 3)
 
 Source task list: `../../../../DREAMNAV_DATA_WM_TASKS.md` (outside the repo, user-maintained; "TL" below).
 Branch `data/phase-04` off `main` @ `7b323e3`. Phase 03 (navigation evaluation) is halted on
@@ -177,6 +177,106 @@ helper replaces the three sigmoid sites (E14) and keeps the planner's existing N
 written to `predictions.md` before training. Each run's `pos_weight` is recorded; the configs are comparable
 on validation loss only if it is the same for all (it is clamped at 20 today, E12). A timing estimate from one
 run precedes the batch. **Review gate 2.** Test sets are read once, after the shortlist.
+
+**W5-L lead-time arm (rev 3, user change 1, 2026-11-27).** Evidence: the stage D replay of the baseline along
+the flown actions of all 1150 challenge crash episodes in `mpc-train-challenge` and `val-mpc-challenge`
+(numbers to be recorded in `results.md`): open-loop risk at the crash step has median 0.050 one step ahead
+and is indistinguishable from non-crash windows from four steps ahead (AUC 0.89, 0.86, 0.70, 0.55, 0.50 at
+1–5 steps, 0.45 at 10). Every crash episode has one positive label, on its final step, so the head was never
+asked to warn early.
+- **Target.** `collision within the next k steps`, k ∈ {5, 10}: for an episode whose collision flag is at step
+  T, steps T−k+1 … T are positive; every step of a non-collision episode is negative. Computed at training
+  time from the existing flags; no new data, no schema change. About k times more positives; `pos_weight` is
+  recomputed for the new label and recorded.
+- **Arm.** Added to the W5 configs on the same data, seeds, patience and cap as the config it is compared
+  with, so the label is the only difference.
+- **Open for the stage W plan (decided there, before training):** whether the lead-time output is a second
+  head next to the one-step head or replaces it. The planner's hover rule, its risk accumulation over the
+  horizon, W1 calibration and the W3 metrics all assume a per-step probability; a within-k probability
+  summed or compounded over 10 steps counts the same event repeatedly, and the 0.85 threshold has no meaning
+  for it until remapped.
+- **Disclosed approximation.** The label depends on what the pilot did after the step, so it is the risk
+  under the data's behaviour, not under the candidate plan the planner is scoring. It is reported as such.
+- **Criterion V-L (rev 3, user change 2 and the user's answers of 2026-11-27; all values confirmed by the
+  user).** Every threshold below, the required lead and the baseline numbers are written into
+  `predictions.md` before any W5 training.
+  - *Tool.* `scripts/lead_time.py`, the stage D replay made a tested script (it must reproduce the baseline
+    numbers above). Data: `val-mpc-challenge` (180 episodes: 169 crash, 11 without a crash) for the main
+    metric, `val-mpc-sparse` (109 episodes, no crash) for the false-alarm check and `val-challenge-v2`
+    (141 episodes flown by the scripted pilots: 60 crash, 81 without) for the ungated transfer report.
+    `test-mpc-*` is read once, after the shortlist, like every test set.
+  - *Window.* For lead L, the model is conditioned on the real history up to L steps before a reference step
+    and rolled out L steps along the logged actions with no real observations, as the planner does. A crash
+    window has the collision step as its reference step.
+  - *Score.* The maximum predicted risk over the rollout, read from the output the planner would use. At
+    lead k the rollout is exactly k steps along the logged actions for crash and control windows alike: a
+    maximum over a longer rollout is higher by construction, so a window that cannot supply k steps of
+    history and k logged actions is dropped, never scored on a shorter or longer rollout. The same rule for
+    every arm, so a one-step head and a within-k head are compared on ranks, never on raw probabilities
+    (their scales mean different things).
+  - *Main metric: challenge courses only, at L = 3, 5 and 10 steps before impact.* Crash windows are
+    compared with challenge control windows, and the controls are reported in two groups, never merged into
+    one AUC:
+    - *no-crash controls*: every reference step of a challenge episode that did not crash. There are 11 such
+      episodes in `val-mpc-challenge`, so the episode and window counts are printed next to every number
+      computed from them.
+    - *early controls*: reference steps of crash episodes more than 20 steps before impact.
+
+    The stage D replay drew 153 of its 1,570 control windows from episodes without a crash, so its AUCs are
+    in effect against early controls only. Reported per lead: `AUC_L` against each group, and `recall_L`,
+    the fraction of crash windows whose score exceeds the alarm threshold. The alarm threshold is set per
+    model and lead as the value that 5% of the challenge control windows exceed, both groups together, each
+    window counted once, with the false-alarm rate it gives on each group printed.
+  - *Required lead (replaces "primary lead L = 5").* A warning that arrives after the drone can no longer
+    stop does not count. Typical speed `v90` is the 90th percentile of per-step speed (position difference ×
+    10 Hz) over all steps of `mpc-train-challenge` and `val-mpc-challenge`. The stop is measured in the
+    simulator on an `empty` course, once flying forward and once sideways: fly straight at `v90` until the
+    speed is steady, command the zero action (the planner's hover fallback) and keep stepping until the
+    drone is at rest. The braking count is the number of navigation steps from the first zero action to the
+    first step at which the drone is within 5 cm of its final resting position; the stopping distance in
+    metres is recorded for both directions. `B` is the larger of the two counts and the required lead is
+    `B + 1`. The gated lead `L*` is the smallest of 3, 5, 10 that is ≥ `B + 1`; shorter leads are reported
+    and not gated. If the required lead is more than 10, no warning inside the planner's 10-step horizon
+    leaves room to stop: W5-L stops there and goes back to the user.
+  - *Range-and-closing-speed rule (the simple comparison every arm must beat).* It uses only the real LiDAR
+    at the step the window is conditioned on (k steps before the reference step) and the scan one step
+    earlier: `r` is the minimum valid range, `c` the decrease of that minimum over the last step × 10 Hz,
+    and the score is `−(r − c · k / 10)`, the negated range expected k steps ahead at the current closing
+    speed. It is scored on the same windows as the models. (The user named the rule; this formula is
+    Claude's reading of it and is open to correction before `predictions.md` is written.)
+  - *Sparse courses: a separate false-alarm check, not part of the metric.* With the alarm threshold fixed
+    on the challenge controls as above, the script reports how often it is exceeded on `val-mpc-sparse`: the
+    fraction of windows, and the fraction of episodes with at least one alarm. An alarm makes the planner
+    hover; the baseline succeeds on 760 of 761 logged sparse episodes, and a model that warns on challenge
+    courses but times out on sparse ones is not an improvement. The baseline model's sparse alarm rate is
+    measured under the same protocol (its own threshold from the challenge controls) and is the reference
+    for the gate below. The real test is the sparse success rate in stage E.
+  - *Transfer report on `val-challenge-v2` (ungated).* Nearly every `mpc-train-challenge` flight crashes at
+    about 49 steps, so a head trained on "crash within k steps" could score well by learning where in the
+    flight it is, without reading the LiDAR. `val-challenge-v2` is flown by other pilots with other episode
+    lengths, so that cue does not carry over. The `L*` AUC is reported there for crash windows against its
+    own early controls and no-crash controls (separately, with counts), for every arm, the baseline and the
+    range rule.
+  - *Why sparse windows are not pooled into the AUC.* Crashes are nearly all on challenge courses (1361 of
+    1419 logged challenge episodes) and sparse flights nearly all succeed. A pooled AUC would reward a model
+    for telling the two course types apart from LiDAR alone, with no ability to warn before a crash.
+  - *Baseline.* All of the above for `runs/world-matrix/mixed/seed0/world.pt` under exactly this protocol is
+    computed and written to `predictions.md` first (the stage D replay scored the crash step only, so its
+    0.70 / 0.50 / 0.45 are indicative, not the baseline of record).
+  - *Pass.* Over the arm's 3 seeds, at `L*`, all of:
+    1. mean `AUC` against early controls ≥ 0.75 and mean `recall` ≥ 0.40;
+    2. the arm beats its same-data one-step-label comparison on that AUC: paired episode bootstrap, 2000
+       resamples, the 95% interval on the AUC difference excludes zero;
+    3. the arm beats the range-and-closing-speed rule on that AUC, by the same bootstrap and level;
+    4. the arm's alarm rate on `val-mpc-sparse` windows is no higher than the baseline's plus 1 percentage
+       point, and never above 5%.
+
+    The AUC against no-crash controls is reported with its counts and not gated (11 episodes cannot carry a
+    gate).
+  - *Guard against buying lead time with one-step accuracy.* `AUC_1` (same protocol, L = 1) may
+    not fall more than 0.03 below the comparison arm's; a larger drop is reported as a failure of the arm.
+  - *What it does not show.* Passing V-L means the model warns in time along flown actions; whether the
+    planner then avoids the crash is measured only in stage E.
 
 ### 4.3 Stage E — closed loop
 
