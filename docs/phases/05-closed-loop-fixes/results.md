@@ -56,3 +56,11 @@ smallest keep-out at 0.062 + 0.057 = 0.119 m > 0.09 m. Suite 416 passed. Mutatio
 killed (the plan's 14 known-bads, heading rotation split forward / back). Adversarial review clean; noted
 below threshold: no guard on a scipy `nnls` maxiter error, and the stop table is flat above 1.116 m/s
 while c can reach about 1.2 m/s (margin covers it).
+
+## T3a — ranges
+
+`data/planned-ranges.json` and `seed-ranges.md` `e22e5fd` (Qwen run `20261129T161238-5a2b`, accepted first
+time; the test ran in the sandbox). G5 clean; suite 417 passed. The plan lists no known-bads for T3a;
+Claude's battery: 6 run / 6 killed. The review found that the test did not check the repurposed row's
+scenarios, so `b2ded7e` added that check before close. Claude also fixed `seed-ranges.md` saying "both
+spans" were pre-scanned: 1350050–1350074 was not pre-scanned.
