@@ -371,3 +371,11 @@ points are expected to be "not shown".
      and `changed_applied` columns of the per-step log.
    - Shadow firings, logged in A, B and on D's ungated steps, never count toward D1 or C5.
    - C4's firing fraction counts any firing ray, applied or shadow, in arm C. Every C step is applied.
+
+### Added 2026-11-29 at the user's instruction, before any arm flew (spec §8, A1 and A2)
+
+- **Report-only, no pass condition.** For each crash in A and in C: the peak step-average speed over the
+  last five steps before impact, and whether it exceeds 1.116 m/s (the stopping table's top measured speed).
+  The two arms' shares of overspeed crashes are reported side by side.
+- The veto's stopping table now continues its last segment's slope above 1.116 m/s instead of staying flat
+  (A1). Predictions C1–C5 are unchanged.

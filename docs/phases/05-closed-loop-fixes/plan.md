@@ -321,8 +321,9 @@ def veto(action, obs, table, config, margin=MARGIN)   # -> (np.float32 [4], {"fi
 1. `load_stop_table`: JSON object with all three `DIRECTIONS` keys (extra keys ignored); each a non-empty
    list of `[speed, distance]` pairs, speeds strictly increasing and > 0, distances ≥ 0; otherwise
    `ValueError` naming the file.
-2. `stopping_distance`: for each direction `np.interp(c, [0] + speeds, [0] + distances)` (flat above the
-   top point); the max over the three.
+2. `stopping_distance`: for each direction `np.interp(c, [0] + speeds, [0] + distances)`, plus above the
+   top point the last segment's slope (never negative) times the excess speed (spec amendment A1); the max
+   over the three.
 3. `world_rays`: the same formula as `dreamnav/rule.py:predicted_clearance` (float64).
 4. `veto`: if `obs` or `action` is not all finite → `(action as float32, {"firing": 0, "changed": False})`.
    Otherwise `scale = [max_speed_xy, max_speed_xy, max_speed_z]`, `H = heading_rotation(obs[37])`,
@@ -375,7 +376,7 @@ def test_load_stop_table_validates(tmp_path):
         V.load_stop_table(missing)
 
 
-def test_stopping_distance_is_max_over_directions_and_flat_above():
+def test_stopping_distance_is_max_over_directions_and_flat_above():  # superseded by amendment A1, see tests/test_veto.py
     assert V.stopping_distance(np.array([0.0, 0.4, 2.0]), TABLE) == pytest.approx([0.0, 0.064, 0.16])
     assert V.keep_out(np.array([0.4]), TABLE, 0.057) == pytest.approx([0.062 + 0.064 + 0.04 + 0.057])
 
@@ -474,7 +475,7 @@ def test_far_wall_and_non_finite_pass_through():
 1. Twelve tests pass; full suite passes.
 2. Known-bads: body-frame rays and command (no rotation anywhere); rays from yaw only (roll and
    pitch ignored); sequential half-space pass; `c = d @ v` only (velocity, not command); `c = d @ u` only;
-   `c > 0` dropped (zero-closing fires); min over directions; extrapolation above the top point; missing
+   `c > 0` dropped (zero-closing fires); min over directions; flat above the top point (flipped by spec amendment A1); missing
    heading rotation forward or back; yaw rate zeroed; per-axis clip instead of uniform rescale; margin
    ignored; `STEP_SECONDS · c` missing; validity of a non-finite obs not checked.
 
@@ -1785,3 +1786,10 @@ The T6b smoke already covered one D episode on train 900500.
    0 before the square root, because with b = c = 0 and a = d the radicand is exactly zero and rounds below
    it (`8e5b54a`, tests `f71ebe9`). Only inputs that used to raise are affected. `compare` also raises
    `ValueError` on no rows.
+9. Spec amendment A1 (user instruction 2026-11-29): the stopping table extends its last segment's slope
+   above the top point instead of staying flat; the T2 known-bad is flipped to "flat above the top point"
+   (test `e44747c`, code `03ad186`, Claude's change, not delegated). Amendment A2 adds a report-only line on
+   overspeed crashes in A and C to predictions part 5.
+10. `steps.csv` positions are the position before the step. T3d's `step_log_analysis.py` must read them
+    that way: the move made by step t is `position[t+1] − position[t]`, and the last step's move is not in
+    the log.

@@ -107,6 +107,14 @@ The user's stop test (A under about 1.1 m/s, C at 1.7 m/s on 900500) is met on t
 here for the user's decision. The evidence points at the flight controller under plain MPC commands, not at
 the veto: plain MPC exceeds the table's top speed in 46% of logged episodes.
 
+Decision (user, 2026-11-29): treated as flight-controller overshoot, not a veto bug. The burst came from the
+planner's own unchanged command, the veto had not altered an action for six steps, and plain MPC overspeeds
+in 467 of 1,021 logged episodes with no veto. Nothing in the veto is fixed before it flies. Recorded with it:
+spec amendments A1 (slope extension above 1.116 m/s; test `e44747c`, code `03ad186`; T2 battery now 18 run /
+18 killed; suite 438 passed) and A2 (report-only overspeed-crash line), the two limits arm C carries (spec
+§8), and a per-step command-change limit as a follow-up idea (spec §2.3). With A1 the table gives 0.345 m at
+1.75 m/s where the flat rule gave 0.205 m. Arm A smoke frozen at `~/dreamnav-golden/p05/smoke-A-900500/`.
+
 ## T3c — paired nav comparison
 
 `scripts/nav_compare.py` `00b9df4` (Qwen run `20261129T171816-f3f0`, accepted first time; the five tests ran

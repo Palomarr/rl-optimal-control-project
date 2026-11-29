@@ -81,7 +81,8 @@ closed-loop outcomes on the same courses, compared with plain MPC:
    < 0.01 over 5 steps) is untested at 0.2 m/s; the task checks it converges or stops for the user. Output: a
    stopping table `s(c)` over closing speed c. It is the **pointwise max over the three directions**, indexed by
    the `steady_speed` that `measure()` returns (not the commanded speed). It is piecewise linear between
-   measured points, with `s(0) = 0`, and held flat above the top measured speed. No linear-vs-squared choice is
+   measured points, with `s(0) = 0`, and above each direction's top measured speed its last segment's slope
+   continues (amendment A1, §8; originally held flat). No linear-vs-squared choice is
    made; the table is used as measured.
    *Disclosed:* vertical stopping (cap 0.4 m/s) is unmeasured, and the horizontal table is used for the
    vertical part of ±15°/±45° rays.
@@ -97,7 +98,7 @@ closed-loop outcomes on the same courses, compared with plain MPC:
 2. **Shared veto primitive.** `dreamnav/veto.py` (new) holds the keep-out and the ray projection used live
    (§3.2). `veto_gate_check.py` is not refactored onto it; one test checks that both give the same keep-out on
    a grid of speeds in [0, 0.794] m/s, using the old constant `STOP_DISTANCE` table. Above that range
-   `keep_out` extrapolates linearly while the table is held flat.
+   `keep_out` extrapolates linearly while the table was held flat (now extended, amendment A1, §8).
 3. **Infrastructure:** ranges registered (§2.1); per-step log with shadow veto (§2.1); `scripts/nav_compare.py`
    (named in phase 04 spec §4.3, never written): paired by `layout_id`, with Wilson intervals on success,
    collision and timeout, exact McNemar on discordant pairs, a paired 95% interval on success differences, and
@@ -145,6 +146,7 @@ closed-loop outcomes on the same courses, compared with plain MPC:
 | Combined arm B+C | — | User chose 4 arms; 200 held-back episodes could fly it later with approval |
 | PPO on challenge courses | user's team message draft | Team work, not this phase; nobody has a branch on `origin` (checked 2026-11-28) |
 | Veto margin sensitivity (0.165 m) | gate 2 point 1 | Margin fixed at the MPC near-surface p90 |
+| Limit on how much each planner command may change per step | T3b speed follow-up (results.md) | Planner change; it would curb the stop-to-full-speed bursts behind the overspeed. Follow-up idea only |
 | Vertical braking measurement | review rev 1 #13 | Horizontal table used, disclosed (task 0) |
 
 ## 3. Arm definitions
@@ -313,3 +315,23 @@ points are expected to be "not shown".
   The threshold is therefore matched on logged actions only.
 - **Budget:** 300 of 500. Any reflight (bug found after a flight) spends the held-back 200 and is recorded.
   A flight is never re-run silently.
+
+## 8. Amendments after approval
+
+**A1 (2026-11-29, at the user's instruction, before arm C flies).** The stopping table is no longer held flat
+above its top measured speed (1.116 m/s on the diagonal). Each direction's last segment's slope continues
+above its own top point (never negative), and `s(c)` stays the max over the three directions. Reason: logged
+plain-MPC flights exceed 1.116 m/s on 3.3% of pre-impact steps (results.md, T3b speed follow-up), and a flat
+table makes the veto trigger latest when the drone is fastest. Test `e44747c`, code `03ad186`.
+
+**A2 (2026-11-29, report-only).** For each crash in A and in C: the peak step-average speed over the last
+five steps before impact and whether it exceeds 1.116 m/s; the two arms' shares of overspeed crashes are
+reported side by side. No pass condition. Added to `predictions.md` part 5 before any arm flies.
+
+**Known limits arm C carries (recorded, not tuned):**
+
+- The stopping table was measured from steady flight. During a burst the drone is still tilted and
+  accelerating, and the roughly 0.25 s it takes to level out adds distance the table does not count. A1
+  helps at high speed but does not cover this.
+- The veto may make bursts more common: a near-stop at a wall followed by a large planner command is the
+  pattern seen in the T3b smoke. This is part of what arm C measures; A2 exists to show it.
