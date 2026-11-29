@@ -164,3 +164,52 @@ def test_main_writes_runs_crash_speeds_and_gate_vetoes(tmp_path, monkeypatch):
     plain = tmp_path / "plain.json"
     assert module.main(["--run", f"A={tmp_path / 'a'}", "--output", str(plain)]) == 0
     assert "gate_vetoes" not in json.loads(plain.read_text())
+
+
+def test_true_clearance_exact_in_an_empty_room(monkeypatch):
+    module = load("step_log_analysis")
+    empty = np.zeros((0, 3))
+    monkeypatch.setattr(module, "layout_episode", lambda layout_id: {
+        "room": np.array([4.0, 3.0, 3.0]), "obstacle_centers": empty, "obstacle_halves": empty, "gates": empty})
+    clearance = module.true_clearance(np.array([[0.0, 3.0 - 0.06 - 0.5, 1.5]]), 900_500)
+    assert clearance[0] == pytest.approx(0.5 - 0.062)
+
+
+def test_layout_episode_carries_the_layouts_own_boxes():
+    module = load("step_log_analysis")
+    layout = challenge_layout(900_500)
+    episode = module.layout_episode("900500")
+    assert len(layout["boxes"]) > 0 and episode["obstacle_centers"].shape == (len(layout["boxes"]), 3)
+    np.testing.assert_array_equal(episode["obstacle_centers"], np.array([c for c, _ in layout["boxes"]]))
+    np.testing.assert_array_equal(episode["obstacle_halves"], np.array([h for _, h in layout["boxes"]]))
+    np.testing.assert_array_equal(episode["gates"], layout["gates"])
+    np.testing.assert_array_equal(episode["room"], layout["room"])
+
+
+def test_gate_window_reaches_back_before_the_crossing(monkeypatch):
+    module = load("step_log_analysis")
+    monkeypatch.setattr(module, "layout_episode", lambda layout_id: {"gates": np.array([[0.0, 0.0, 0.6]])})
+    a_steps = [row(0, s, x=-1.25 + 0.1 * s) for s in range(26)]          # passes x = 0 in step 12
+    c_steps = [row(0, s, applied=s in (1, 2, 22, 23)) for s in range(26)]
+    result = module.cross_run_gate_vetoes(a_steps, c_steps, window=10)
+    assert result[900500] == {"a_crossings": [12], "c_applied_near": [2, 22]}
+
+
+def test_a_log_with_two_controllers_is_refused(monkeypatch):
+    module = load("step_log_analysis")
+    monkeypatch.setattr(module, "layout_episode", lambda layout_id: {"gates": np.zeros((0, 3))})
+    steps = [dict(row(0, s), controller=name) for name in ("mpc", "mpc+veto") for s in range(3)]
+    with pytest.raises(ValueError, match="controller"):
+        module.summarise(steps)
+    with pytest.raises(ValueError, match="controller"):
+        module.crash_speeds(steps, {900500})
+    assert module.summarise([dict(row(0, s), controller="mpc") for s in range(3)])["steps"] == 3
+
+
+def test_crash_speeds_refuses_missing_and_repeated_crashed_layouts():
+    module = load("step_log_analysis")
+    steps = flown(0, 900500, [1.0, 1.0])
+    with pytest.raises(ValueError, match="900501"):
+        module.crash_speeds(steps, {900500, 900501})          # a crash with no logged steps
+    with pytest.raises(ValueError, match="900500"):
+        module.crash_speeds(steps + flown(1, 900500, [1.0]), {900500})
