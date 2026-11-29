@@ -62,3 +62,32 @@ def test_main_writes_all_pairs(tmp_path):
     load("nav_compare").main(["--runs"] + [f"{n}={tmp_path / n}" for n in "ABC"] + ["--output", str(output)])
     pairs = json.loads(output.read_text())["pairs"]
     assert [(p["first"], p["second"]) for p in pairs] == [("A", "B"), ("A", "C"), ("B", "C")]
+
+
+def test_newcombe_concordant_tables_do_not_raise():
+    module = load("nav_compare")
+    for k in (1, 2, 13, 22, 41, 88):                          # radicand rounds below zero at a == d, b == c == 0
+        difference, lower, upper = module.newcombe(k, 0, 0, k)
+        assert difference == 0.0 and lower <= 0.0 <= upper
+
+
+def test_compare_block_orientation_and_statistics():
+    module = load("nav_compare")
+    first = rows([True, True, False, False], [False, False, True, True], "mpc")
+    second = rows([True, False, True, False], [False, True, False, False], "mpc+veto")
+    block = module.compare(first, second, "A", "C")["collision"]
+    assert block["cells"] == [0, 2, 1, 1]
+    assert block["difference"] == pytest.approx(-0.25)        # second rate minus first rate
+    assert block["newcombe"] == pytest.approx([-0.7468505803871266, 0.4613235336281478])
+    assert block["first_wilson"] == pytest.approx([0.15003898915214947, 0.8499610108478506])
+    assert block["second_wilson"] == pytest.approx([0.04558726080970055, 0.6993581574175981])
+    assert block["mcnemar_p"] == 1.0
+
+
+def test_compare_rejects_repeated_and_empty_layouts():
+    module = load("nav_compare")
+    first = rows([True, False], [False, True], "mpc")
+    with pytest.raises(ValueError, match="layout"):
+        module.compare(first + first[:1], first, "A", "C")
+    with pytest.raises(ValueError, match="layout"):
+        module.compare([], [], "A", "C")
