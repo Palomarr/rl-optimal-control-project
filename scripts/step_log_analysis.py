@@ -43,6 +43,9 @@ def true_clearance(points, layout_id):
 
 
 def episodes(steps):
+    controllers = sorted({str(row.get("controller")) for row in steps})
+    if len(controllers) > 1:
+        raise ValueError(f"one controller per steps.csv, got {controllers}")
     groups = {}
     for row in steps:
         groups.setdefault((int(row["layout_id"]), int(row["episode"])), []).append(row)
@@ -125,8 +128,13 @@ def crash_speeds(steps, crashed):
         layout_id = int(rows[0]["layout_id"])
         if layout_id not in crashed:
             continue
+        if layout_id in peaks:
+            raise ValueError(f"more than one episode for layout_id {layout_id}")
         speeds = step_speeds(rows)
         peaks[layout_id] = float(speeds[-PRE_IMPACT:].max()) if len(speeds) else 0.0
+    missing = sorted(set(crashed) - set(peaks))
+    if missing:
+        raise ValueError(f"crashed layouts with no logged steps: {missing}")
     overspeed = sum(peak > OVERSPEED for peak in peaks.values())
     return {"crashes": len(peaks), "peaks": peaks, "overspeed": int(overspeed),
             "overspeed_share": overspeed / len(peaks) if peaks else None}
