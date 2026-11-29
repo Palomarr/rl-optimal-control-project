@@ -82,3 +82,19 @@ Live smoke (`mpc+veto`, L5 `world-cal.pt`, train 900500, 1 episode): **collision
 logged position moved about 0.15–0.17 m per step on steps 37–39 (about 1.7 m/s), above `max_speed_xy` 0.8
 and above the stop table's top row 1.116 m/s. Wiring works; whether the veto works at this speed is an open
 question for T5, not a T3b defect. Log frozen at `~/dreamnav-golden/p05/smoke-C-steps.csv`.
+
+## T3c — paired nav comparison
+
+`scripts/nav_compare.py` `00b9df4` (Qwen run `20261129T171816-f3f0`, accepted first time; the five tests ran
+in the sandbox, standard library only). Tests `cd6d4c1`. Mutation battery on the plan's 9 known-bads: 9 run /
+9 killed. The adversarial review found one blocker the plan's formula carries: with b = c = 0 and a = d the
+Newcombe radicand is exactly zero and rounds below it, so `newcombe(k, 0, 0, k)` raised a math domain error
+for 15 of k = 1..199 (1, 2, 13, 22, 41, 88, ...). Two arms with identical per-course outcomes at a 50% rate
+would have stopped `main` with nothing written. It also found that no test pinned the argument order of the
+`newcombe` and `wilson` calls inside `compare`, and that empty input divided by zero. Claude added 3 tests
+(`f71ebe9`) and the fix (`8e5b54a`): both radicands are clamped at 0 and `compare` raises `ValueError` on no
+rows. This is a deviation from the plan's literal formula; values are unchanged wherever the old code
+returned. Final battery: 16 run / 16 killed (the 9, plus swapped `newcombe` arguments, swapped Wilson
+blocks, swapped rates, each clamp removed, empty rows accepted, repeated layout accepted). Suite 438 passed.
+`evaluate` writes every controller of a run into one `episodes.csv`, and `nav_compare` requires one
+controller per file, so each arm must be flown to its own directory (T4b/T5/T7).
