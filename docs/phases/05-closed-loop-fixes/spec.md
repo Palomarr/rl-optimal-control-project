@@ -1,5 +1,8 @@
 # Phase 05 — closed-loop collision fixes: spec (rev 2, 2026-11-28)
 
+**Approved by the user 2026-11-29**, including the commanded-closing-speed extension of amendment 3 (§3.2
+step 3).
+
 Branch `yikai-closed-loop-fixes` off local `main` `55e7a21` (phase 04 stage W merged). Pushed to the fork
 remote `yikai` only. This phase is the closed-loop half that phase 04's spec called stage E. Its decisions are
 phase 04 gate 2 as decided by the user on 2026-11-28 (approval amendments 1–5, `Project/.claude/stage-w-approval.md`;
