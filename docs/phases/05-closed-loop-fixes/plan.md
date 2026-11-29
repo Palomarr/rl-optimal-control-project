@@ -1227,8 +1227,18 @@ Commits: `Add failing route subgoal tests`, `Add the route-subgoal arm`.
 
 ## T5 — fly C (Claude; dropped second)
 
-`--controllers mpc+veto --output runs/phase05/C`, otherwise as T4b step 3. No parameter changes after A
-or B have been seen (margin 0.057, stop table from T0).
+No parameter changes after A or B have been seen (margin 0.057, stop table from T0).
+
+1. Smoke (one train episode, not the flight): `$PY -m dreamnav evaluate --scenario challenge --controllers
+   mpc+veto --world $L5/world-cal.pt --stop-table $ST --step-log --split train --layout-offset 900500
+   --episodes 1 --output /tmp/p05-smoke-C`. Apply T4b step 3's checks, except that `vetoed_steps` may be > 0.
+2. Flight (the 75 validation courses): `$PY -m dreamnav evaluate --scenario challenge --controllers mpc+veto
+   --world $L5/world-cal.pt --stop-table $ST --step-log --split val --layout-offset 350000 --episodes 75
+   --seed 0 --output runs/phase05/C`.
+3. Apply T4b step 5's checks to `runs/phase05/C`: 75 rows, `layout_id` 1350000–1350074, and `arm` matches.
+   Then run `$PY scripts/nav_compare.py --runs A=runs/phase05/A C=runs/phase05/C --output
+   runs/phase05/compare-AC.json`. A flight with `--split train` or `--episodes 1` under `runs/phase05/C` is a
+   failed task, not a result.
 
 ## T6a — lead calibration
 
@@ -1705,9 +1715,15 @@ Commits: `Add failing lead threshold tests`, `Add the D0 threshold script`.
 
 ## T7 — fly D (Claude; dropped first)
 
-`--controllers mpc+lead-veto --world $L5/world-cal-lead.pt --stop-table $ST --lead-threshold <τ from
-runs/phase05/lead-threshold.json> --output runs/phase05/D`, otherwise as T4b step 3. τ is copied from the
-json, not retyped by hand (`$(jq -r .threshold runs/phase05/lead-threshold.json)`).
+τ is copied from the json and never retyped by hand: `TAU=$(jq -r .threshold runs/phase05/lead-threshold.json)`.
+The T6b smoke already covered one D episode on train 900500.
+
+1. Flight (the 75 validation courses): `$PY -m dreamnav evaluate --scenario challenge --controllers
+   mpc+lead-veto --world $L5/world-cal-lead.pt --stop-table $ST --lead-threshold $TAU --step-log --split val
+   --layout-offset 350000 --episodes 75 --seed 0 --output runs/phase05/D`.
+2. Apply T4b step 5's checks to `runs/phase05/D`: 75 rows, `layout_id` 1350000–1350074, `arm` matches, and
+   `summary.json["checkpoint_sha256"]` equals `sha256sum $L5/world-cal-lead.pt`. A run with `--split train`
+   or `--episodes 1` under `runs/phase05/D` is a failed task, not a result.
 
 ## T8 — results, figure, docs, gates, merge (Claude)
 
@@ -1733,7 +1749,15 @@ json, not retyped by hand (`$(jq -r .threshold runs/phase05/lead-threshold.json)
    scenarios; G3 (`compare_training`, `compare_forecast` against `$G`); G5; G6 (`git check-ignore` on
    `runs/phase05/A/episodes.csv` and one `.npz`; `git status --porcelain -- data runs` shows only intended
    files).
-6. Merge `yikai-closed-loop-fixes` into local `main` (no push of main without the user), push the branch
+6. Pre-merge check. Stage W is already in local `main`: `dbdf14b` is an ancestor of the merge `55e7a21`,
+   which is the branch's base. Verify this before merging:
+   - `git merge-base --is-ancestor dbdf14b main` exits 0;
+   - `git merge-base main yikai-closed-loop-fixes` equals `git rev-parse main`;
+   - every commit in `git log --oneline main..yikai-closed-loop-fixes` is a phase 05 commit (ea59923's parent
+     ef6f957 onward).
+
+   If any check fails, stop for the user.
+   Then merge `yikai-closed-loop-fixes` into local `main` (no push of main without the user), push the branch
    to `yikai`. Update the phase memory and the continuation note; delete `.claude/continuation.md`,
    `gate-check-notes.md`, `stage-w-design.md` once this ships.
 
