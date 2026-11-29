@@ -130,3 +130,27 @@ returned. Final battery: 16 run / 16 killed (the 9, plus swapped `newcombe` argu
 blocks, swapped rates, each clamp removed, empty rows accepted, repeated layout accepted). Suite 438 passed.
 `evaluate` writes every controller of a run into one `episodes.csv`, and `nav_compare` requires one
 controller per file, so each arm must be flown to its own directory (T4b/T5/T7).
+
+## T3d — step log analysis
+
+`scripts/step_log_analysis.py` `0b3acc9` (Qwen run `20261129T182335-2106`, accepted first time, identical to the
+block; only a syntax check ran in the sandbox, which has no pybullet). Tests `5a78feb`. Two things were added
+to the plan's T3d before delegation (plan `111a559`, Resolutions 10 and 11): positions in `steps.csv` are
+read as the position before the step, and the script now computes spec §8 A2 (`crash_speeds`: per crashed
+episode the peak speed over the last five logged moves and whether it is above 1.116 m/s), which no task
+covered. The crash flag comes from each run's `episodes.csv`. The plan's 4 tests became 11.
+
+The adversarial review found no blocker. It confirmed from `evaluate.py` and `env.py` that the logged
+position is the one before the step, that a crashed episode's last row is the impact step, and that
+`layout_episode` rebuilds the same room and obstacles the simulator used. Two silent-wrong-answer cases were
+closed by Claude (tests `7a00ced`, code `c44d594`, not delegated): a `steps.csv` holding two controllers was merged
+into one episode, and a crashed layout with no logged steps was dropped from the count; both now raise.
+Three pinning tests were added with them (exact clearance in an empty room, `layout_episode` against the
+layout's own boxes, the gate window reaching back before the crossing). Left as is: the scenario is not
+checked (the script assumes a challenge run), and a position exactly on a gate plane is not a crossing
+(`veto_gate_check.gate_crossings`, unchanged).
+
+Mutation battery: 29 run / 29 killed (the plan's 8 known-bads, the 6 added with A2, and 15 more). T3d tests
+16 passed; suite 454 passed. On the frozen arm A smoke (`~/dreamnav-golden/p05/smoke-A-900500/`): 70 steps,
+firing fraction 0.214, 10 shadow changes, 0 applied, 1 crash with peak 1.014 m/s over the last five moves
+(not overspeed), no gate crossing.
