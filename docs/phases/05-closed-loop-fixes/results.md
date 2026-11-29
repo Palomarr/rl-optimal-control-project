@@ -46,3 +46,13 @@ T2 pins that with a test.
 `tests/test_veto_gate_check.py`, 6 tests, all pass against the unchanged script. Suite 404 passed.
 Mutation battery: 7 run / 7 killed. `gap_statistics` with `<=` first survived. A case exactly at the
 limit was added (`gap_statistics([table], 0.4)["n"] == 1`), which kills it.
+
+## T2 — cone-projection veto
+
+`dreamnav/veto.py` `fcc8331` (Qwen run `20261129T154927-5288`, accepted first time; the sandbox has no
+scipy/pybullet, so it was graded on py_compile only and tested in WSL). `tests/test_veto.py` has 12 tests:
+the plan's literal block holds 11 (its text says "twelve") plus one added for the blind zone, which pins the
+smallest keep-out at 0.062 + 0.057 = 0.119 m > 0.09 m. Suite 416 passed. Mutation battery: 15 run / 15
+killed (the plan's 14 known-bads, heading rotation split forward / back). Adversarial review clean; noted
+below threshold: no guard on a scipy `nnls` maxiter error, and the stop table is flat above 1.116 m/s
+while c can reach about 1.2 m/s (margin covers it).
