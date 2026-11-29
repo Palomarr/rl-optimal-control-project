@@ -18,10 +18,11 @@ different course in each scenario, so overlap is judged per (scenario, id). `scr
 
 | Ids | Split | Scenarios | Purpose |
 |---|---|---|---|
-| 1350000–1350049 | val | sparse, challenge | E1 selection courses (stage E) |
+| 1350000–1350049 | val | sparse, challenge | phase 05 fix-arm courses (repurposed E1 selection courses) |
 | 2450000–2450099 | test | sparse, challenge | E1 final courses (stage E) |
+| 1350050–1350074 | val | challenge | phase 05 fix-arm courses |
 
-The challenge pre-scan (2026-11-26, `prescan_layouts.py`) found both spans generable from their nominal starts.
+The challenge pre-scan (2026-11-26, `prescan_layouts.py`) found both stage E spans (1350000–1350049, 2450000–2450099) generable from their nominal starts; 1350050–1350074 was not pre-scanned.
 
 ## Used before phase 04
 
@@ -74,6 +75,8 @@ No set was topped up or merged, so every used range is one contiguous span.
 Smokes and timing runs never use the test split.
 
 ## Probe ranges (nothing kept under `data/`)
+
+1350000–1350074 (val) are the phase 05 courses: flown by all four arms (A, B, C, D) on the same courses, never logged to `data/`.
 
 | Ids | Split | Scenario | Use |
 |---|---|---|---|
