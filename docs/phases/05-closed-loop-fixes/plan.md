@@ -1,7 +1,19 @@
-# Phase 05 — closed-loop collision fixes: task plan (rev 1)
+# Phase 05 — closed-loop collision fixes: task plan (rev 2)
 
 Implements `spec.md` rev 2 (approved 2026-11-29, HEAD `ea59923`). Branch `yikai-closed-loop-fixes`; push
 every commit to the fork remote `yikai` (never `origin`). Nothing in this file has been implemented or flown.
+
+**Rev 2 changes** (adversarial plan review folded, 18 findings): applied vs shadow veto separated
+(`applied` column, `step_row` helper; D1/C5 read applied); `nav_compare` gains a timeout block and a
+shuffled-pairing test; veto tests pin the world-frame rays against `rule.py`, a yawed velocity-only case
+and the uniform rescale; route-subgoal tests cover `observe_transition`, mid-path lookahead, a stored
+arc and the position copy; the lead alarm is checked against a real rollout and the risk fallback; lead
+calibration checks the logits, `collision_b` and the CLI; T6c names its data; C4/C5 quantities are
+computed in T3d (`firing_fraction`, `episode_median_firing_fraction`, `cross_run_gate_vetoes`); new
+turn-order, start-position, NaN-alarm, stale-hover-record and privileged-summary tests; guard 2 also
+catches `.paths` and `.get("position")`; D identities (τ = +∞ → A, τ = 0 → C) on a real planner; B/C
+smoke step logs are frozen and re-diffed after T6b; arm A gets a smoke; the T8 figure follows spec §5;
+`performCollisionDetection` before contact checks. All fixtures are now pinned from the code.
 
 | Task | What | Executor | Status |
 |------|------|----------|--------|
@@ -123,7 +135,9 @@ def main(argv=None)                                # --distances D [D ...] (defa
 2. `facing_ranges(d)`: `env = DreamNavEnv(EnvConfig(scenario="empty"))`, `env.reset(seed=900_601)`, then
    `p.resetBasePositionAndOrientation(env.drone, [WALL_FACE - d, 0.0, 1.2], [0, 0, 0, 1],
    physicsClientId=env.client)`, `env.aviary._updateAndStoreKinematicInformation()`, `obs = env._observation()`;
-   `collision = bool(p.getContactPoints(bodyA=env.drone, physicsClientId=env.client))`; ranges are
+   `p.performCollisionDetection(physicsClientId=env.client)`, then
+   `collision = bool(p.getContactPoints(bodyA=env.drone, physicsClientId=env.client))` (without the
+   collision pass, contact points are stale from before the teleport); ranges are
    `obs[list(FACING)]` as floats. Closed in `finally`.
 
 ### Tests (literal; Claude commits these red)
@@ -191,7 +205,9 @@ def test_blind_zone_control_distance_reads_the_wall():
 1. The five tests pass; full suite 393 + 5.
 2. Known-bads: diagonal speeds without `sqrt(2)`; commanded speed stored instead of `steady_speed`;
    speeds in decreasing order; `RuntimeError` swallowed; existing output overwritten; teleport without
-   `_updateAndStoreKinematicInformation` (stale ranges read 5 m); `FACING` with azimuth 4 rays.
+   `_updateAndStoreKinematicInformation` (stale ranges read 5 m); `FACING` with azimuth 4 rays;
+   `performCollisionDetection` missing (checked in the run, not a test: at d = 0.05 m, inside contact
+   distance 0.062, `collision` must be True; recorded).
 3. Runs (Claude): `$PY scripts/stopping_table.py --output $ST` and `$PY scripts/blind_zone.py`. A
    `RuntimeError` at 0.2 m/s (no steady speed) → stop and ask the user (the table cannot be built as
    specified). Blind zone: at d = 0.075 the el ±15° facing rays must read ≤ 0.15 m (wall reported); if they
@@ -405,6 +421,32 @@ def test_heading_rotation_both_ways():
     assert record["changed"]
 
 
+def test_world_rays_match_rule_py_at_roll_and_pitch():
+    import pybullet as p
+    o = obs()
+    o[35:38] = [0.2, -0.1, 0.7]
+    rotation = np.asarray(p.getMatrixFromQuaternion(p.getQuaternionFromEuler([0.2, -0.1, 0.7]))).reshape(3, 3)
+    assert V.world_rays(o) == pytest.approx(lidar_directions() @ rotation.T, abs=1e-6)
+
+
+def test_yawed_measured_velocity_fires_in_the_world_frame():
+    config = EnvConfig(scenario="challenge")
+    moving = obs(yaw=math.pi / 2, velocity=(0.0, 0.8, 0.0), near=FACING)
+    moving[35:38] = [0.0, 0.0, math.pi / 2]
+    action, record = V.veto(np.array([-1.0, 0.0, 0.0, 0.0], dtype=np.float32), moving, TABLE, config)
+    assert record["firing"] == 4 and not record["changed"]
+
+
+def test_uniform_rescale_after_projection():
+    config = EnvConfig(scenario="challenge")
+    near = obs(near=[0], value=0.1)
+    action, record = V.veto(np.array([1.0, 0.0, 1.0, 0.0], dtype=np.float32), near, TABLE, config)
+    assert record["firing"] == 1
+    assert action == pytest.approx([0.5, 0.0, 1.0, 0.0], abs=1e-5)
+    world = np.array([action[0] * 0.8, action[1] * 0.8, action[2] * 0.4])
+    assert lidar_directions()[0] @ world <= 1e-6    # float32 action: 1e-9 is below its precision
+
+
 def test_zero_closing_does_not_fire_and_velocity_alone_fires_without_change():
     config = EnvConfig(scenario="challenge")
     behind = obs(near=[4, 12, 20, 28], value=0.1)
@@ -429,8 +471,9 @@ def test_far_wall_and_non_finite_pass_through():
 
 ### Acceptance
 
-1. Nine tests pass; full suite passes.
-2. Known-bads: sequential half-space pass; `c = d @ v` only (velocity, not command); `c = d @ u` only;
+1. Twelve tests pass; full suite passes.
+2. Known-bads: body-frame rays and command (no rotation anywhere); rays from yaw only (roll and
+   pitch ignored); sequential half-space pass; `c = d @ v` only (velocity, not command); `c = d @ u` only;
    `c > 0` dropped (zero-closing fires); min over directions; extrapolation above the top point; missing
    heading rotation forward or back; yaw rate zeroed; per-axis clip instead of uniform rescale; margin
    ignored; `STEP_SECONDS · c` missing; validity of a non-finite obs not checked.
@@ -483,7 +526,7 @@ Files (Qwen): `dreamnav/evaluate.py`, `dreamnav/cli.py`. Tests (Claude): `tests/
 # dreamnav/evaluate.py
 MPC_CONTROLLERS = {"mpc", "mpc+rule", "mpc+subgoal", "mpc+veto", "mpc+lead-veto"}
 STEP_COLUMNS = ["controller", "episode", "layout_id", "step", "raw_a0", "raw_a1", "raw_a2", "raw_a3",
-                "a0", "a1", "a2", "a3", "firing", "changed", "lead_alarm", "subgoal_x", "subgoal_y",
+                "a0", "a1", "a2", "a3", "firing", "changed", "applied", "lead_alarm", "subgoal_x", "subgoal_y",
                 "subgoal_z", "min_range", "x", "y", "z"]
 class Controller:
     uses_route = False
@@ -492,6 +535,7 @@ class Controller:
                  ensemble_config=None, disagreement_weight=0.0, rule_lead=None, rule_clearance=None,
                  stop_table=None, lead_threshold=None)
     # new attributes: stop_table (dict or None), stop_table_path, lead_threshold, vetoed_steps, last_record
+def step_row(controller, episode, layout_id, step, obs, position)   # -> dict keyed by STEP_COLUMNS
 def run_episode(env, controller, seed, video=None, realtime=False, steps=None, step_rows=None, episode=0)
 def evaluate(..., stop_table=None, lead_threshold=None, step_log=False)
 ```
@@ -505,23 +549,29 @@ def evaluate(..., stop_table=None, lead_threshold=None, step_log=False)
    `calibrate --lead`); it builds the planner with `lead_calibration=(lead_a, lead_b)` (T6b adds that
    keyword; until T6b, `mpc+lead-veto` raises `NotImplementedError("T6b")` after these checks).
 2. `reset()` also zeroes `vetoed_steps` and sets `last_record = None`.
-3. `act(obs)`: the rule branch unchanged (it returns before the veto). `raw = planner.act(obs)` for MPC
+3. `act(obs)`: the rule branch keeps its behaviour, but before returning its hover it sets
+   `last_record = {"raw_action": zeros(4), "action": zeros(4), "firing": -1, "changed": False,
+   "applied": False, "lead_alarm": nan, "subgoal": getattr(self, "current_subgoal", None)}` (a stale record
+   from the previous step must never be logged). `raw = planner.act(obs)` for MPC
    names (existing branches for the others). Then, for MPC names only:
    `alarm = getattr(self.planner, "last_lead_alarm", float("nan"))`; if `self.stop_table` is set,
    `vetoed, record = veto(raw, obs, self.stop_table, self.config)`, else `vetoed, record = raw,
    {"firing": -1, "changed": False}`; `apply = name == "mpc+veto" or (name == "mpc+lead-veto" and
    np.isfinite(alarm) and alarm >= self.lead_threshold)`; `final = vetoed if apply else raw`;
-   `vetoed_steps += int(apply and record["changed"])`; `last_record = {"raw_action": raw copy,
-   "action": final copy, "firing": record["firing"], "changed": record["changed"], "lead_alarm": alarm,
+   `applied = bool(np.max(np.abs(final - raw)) > 1e-6)`; `vetoed_steps += int(applied)`;
+   `last_record = {"raw_action": raw copy, "action": final copy, "firing": record["firing"],
+   "changed": record["changed"]` (the shadow would-change), `"applied": applied, "lead_alarm": alarm,
    "subgoal": getattr(self, "current_subgoal", None)}`; return `final`. The controller does not reset the
    planner warm start on a veto (the planner's mean stays its own plan; spec §2.2 task 3).
 4. `run_episode`: the label dict gains `"mpc+subgoal": "Learned GRU + MPC + route subgoals"`,
    `"mpc+veto": "Learned GRU + MPC + veto"`, `"mpc+lead-veto": "Learned GRU + MPC + lead-gated veto"`.
    Right after `tick = time.perf_counter()`: `if hasattr(controller, "set_context"):
    controller.set_context(env, info)` (inside the latency window). After `env.step`, when `step_rows` is
-   not None and `controller.last_record` is not None, append one dict keyed by `STEP_COLUMNS`
-   (`step` = 0-based loop index, `x, y, z` = `info["position"]` from before the step, `min_range` =
-   `float(obs[:32].min())`, subgoal columns NaN when `subgoal` is None). Row gains
+   not None and `controller.last_record` is not None, append
+   `step_row(controller, episode, seed, step, obs, position)` where `position` is a copy of
+   `info["position"]` taken before `env.step` and `step` is the 0-based loop index. `step_row` fills
+   `raw_a*`/`a*` from the record, `firing`, `changed`, `applied`, `lead_alarm`, `min_range =
+   float(obs[:32].min())`, `x, y, z` from `position`, subgoal columns NaN when `subgoal` is None. Row gains
    `"vetoed_steps": getattr(controller, "vetoed_steps", 0)` (after `rule_hovers`).
 5. `evaluate`: `if name in MPC_CONTROLLERS:` builds `RouteSubgoalController` (local import from
    `.route_subgoals`, T4a) for `mpc+subgoal`, else `Controller(...)`, passing `stop_table`,
@@ -549,7 +599,8 @@ import torch
 
 from dreamnav.config import EnvConfig, MPCConfig
 from dreamnav.env import DreamNavEnv
-from dreamnav.evaluate import STEP_COLUMNS, Controller, evaluate, run_episode
+from dreamnav.evaluate import STEP_COLUMNS, Controller, evaluate, run_episode, step_row
+from dreamnav.layouts import challenge_layout
 from dreamnav.model import GRUWorldModel
 
 SMALL = dict(horizon=2, candidates=4, elites=2, iterations=1)
@@ -628,6 +679,68 @@ def test_lead_veto_arm_needs_threshold_and_lead_keys(tmp_path):
                    stop_table=table(tmp_path), lead_threshold=0.5)
 
 
+def test_step_row_separates_applied_from_shadow(tmp_path):
+    shadow = spied(Controller("mpc", EnvConfig(), world(tmp_path), MPCConfig(**SMALL), stop_table=table(tmp_path)))
+    shadow.reset()
+    shadow.act(wall_obs())
+    row = step_row(shadow, 0, 900_500, 0, wall_obs(), np.array([1.0, 2.0, 3.0]))
+    assert row["changed"] and not row["applied"]
+    assert [row["raw_a0"], row["a0"]] == [1.0, 1.0] and [row["x"], row["y"], row["z"]] == [1.0, 2.0, 3.0]
+    assert row["min_range"] == pytest.approx(0.2) and list(row) == STEP_COLUMNS
+    applied = spied(Controller("mpc+veto", EnvConfig(), world(tmp_path), MPCConfig(**SMALL), stop_table=table(tmp_path)))
+    applied.reset()
+    applied.act(wall_obs())
+    row = step_row(applied, 0, 900_500, 0, wall_obs(), np.zeros(3))
+    assert row["changed"] and row["applied"] and row["a0"] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_rule_hover_replaces_the_record(tmp_path):
+    controller = spied(Controller("mpc+rule", EnvConfig(), world(tmp_path), MPCConfig(**SMALL),
+                                  rule_lead=3, rule_clearance=0.3, stop_table=table(tmp_path)))
+    controller.reset()
+    far = wall_obs()
+    far[:32] = 5.0
+    controller.act(far)
+    assert controller.last_record["action"].tolist() == FORWARD.tolist()
+    near = wall_obs()
+    near[0] = 0.1
+    assert controller.act(near).tolist() == [0.0, 0.0, 0.0, 0.0]
+    assert controller.last_record["action"].tolist() == [0.0, 0.0, 0.0, 0.0]
+    assert controller.last_record["raw_action"].tolist() == [0.0, 0.0, 0.0, 0.0]
+    assert not controller.last_record["applied"]
+
+
+class OrderStub:
+    name, planner, training_transitions, last_record = "guided", None, None, None
+
+    def __init__(self):
+        self.calls = []
+
+    def reset(self):
+        pass
+
+    def set_context(self, env, info):
+        self.calls.append(("set_context", info["waypoints_reached"], env.goal_index))
+
+    def act(self, obs):
+        self.calls.append(("act",))
+        return np.zeros(4, dtype=np.float32)
+
+    def update(self, obs, action, info):
+        pass
+
+
+def test_set_context_runs_before_act_every_step():
+    env = DreamNavEnv(EnvConfig(scenario="challenge", max_steps=3))
+    stub = OrderStub()
+    try:
+        run_episode(env, stub, 900_500)
+    finally:
+        env.close()
+    assert [call[0] for call in stub.calls] == ["set_context", "act"] * 3
+    assert all(call[1] == call[2] for call in stub.calls if call[0] == "set_context")
+
+
 def test_step_log_rows_and_new_columns(tmp_path):
     config = EnvConfig(scenario="challenge", max_steps=3)
     controller = Controller("mpc", config, world(tmp_path), MPCConfig(**SMALL), stop_table=table(tmp_path))
@@ -642,6 +755,8 @@ def test_step_log_rows_and_new_columns(tmp_path):
     assert len(rows) == 3 and list(rows[0]) == STEP_COLUMNS
     assert [r["step"] for r in rows] == [0, 1, 2] and {r["episode"] for r in rows} == {7}
     assert np.isnan(rows[0]["subgoal_x"]) and rows[0]["layout_id"] == 900_500
+    start = challenge_layout(900_500)["start"]
+    assert [rows[0]["x"], rows[0]["y"], rows[0]["z"]] == pytest.approx(start.tolist(), abs=1e-3)
 
 
 def test_evaluate_summary_and_steps_csv(tmp_path):
@@ -661,20 +776,22 @@ def test_evaluate_summary_and_steps_csv(tmp_path):
 
 ### Acceptance
 
-1. Six tests pass; full suite passes; `tests/test_no_privileged_access.py` still passes.
+1. Nine tests pass; full suite passes; `tests/test_no_privileged_access.py` still passes.
 2. G2 on both scenarios equals the goldens (the off path is bit-identical):
    `for s in sparse challenge; do $PY -m dreamnav evaluate --scenario $s --controllers guided mpc --world $W
    --episodes 3 --output /tmp/p05-g2-$s; $PY scripts/compare_nav_episodes.py $G/nav-$s-a/episodes.csv
    /tmp/p05-g2-$s/episodes.csv; done` (the new `vetoed_steps` column is ignored by the comparer).
-3. Known-bads: veto applied for plain `mpc`; shadow skipped when not applied; `vetoed_steps` counting
-   firing instead of change; `set_context` after `controller.act` (B would steer by a stale leg);
+3. Known-bads: veto applied for plain `mpc`; shadow skipped when not applied; `applied` copied from
+   `changed`; `vetoed_steps` counting firing or shadow changes; hover leaving the previous record; `set_context` after `controller.act` (B would steer by a stale leg);
    `set_context` outside the latency window; step position taken after the step; `step_log` without
    `stop_table` accepted; `privileged` hard-coded; `lead_threshold` compared with `>`; NaN alarm applying
    the veto.
 4. Live smoke (Claude, after T2):
    `$PY -m dreamnav evaluate --scenario challenge --controllers mpc+veto --world $L5/world-cal.pt
    --stop-table $ST --step-log --split train --layout-offset 900500 --episodes 1 --output /tmp/p05-smoke-veto`;
-   record outcome, `vetoed_steps`, latency p95, `steps.csv` row count = steps flown.
+   record outcome, `vetoed_steps`, latency p95, `steps.csv` row count = steps flown. Freeze the log:
+   `mkdir -p ~/dreamnav-golden/p05 && cp /tmp/p05-smoke-veto/steps.csv ~/dreamnav-golden/p05/smoke-C-steps.csv`
+   (re-diffed after T6b).
 
 Commits: `Add failing fix-arm controller tests`, `Wire veto arms, shadow veto and step log into evaluate`.
 
@@ -701,7 +818,7 @@ L = D − sqrt((p1−l1)² − 2φ(p1−l1)(u2−p2) + (u2−p2)²); U = D + sqr
 `compare` pairs rows by `layout_id` (ValueError containing `layout` if the id sets differ or repeat) and
 returns `{"first", "second", "n", "success": {"cells": [a, b, c, d], "first_rate", "second_rate",
 "first_wilson", "second_wilson", "difference", "newcombe": [L, U], "mcnemar_p"}, "collision": {same keys,
-with collision in place of success}, "lost": sorted ids first-success & second-fail, "prevented": sorted ids
+with collision in place of success}, "timeout": {same keys, with timeout}, "lost": sorted ids first-success & second-fail, "prevented": sorted ids
 first-collision & second-no-collision}`. `main` reads `DIR/episodes.csv` (each must hold one controller),
 compares every pair in `itertools.combinations` order of `--runs`, writes `{"runs": {name: dir},
 "pairs": [...]}`.
@@ -724,9 +841,10 @@ def load(name):
     return module
 
 
-def rows(successes, collisions, name):
-    return [{"controller": name, "layout_id": str(1350000 + i), "success": str(s), "collision": str(c)}
-            for i, (s, c) in enumerate(zip(successes, collisions))]
+def rows(successes, collisions, name, timeouts=None):
+    timeouts = timeouts or [False] * len(successes)
+    return [{"controller": name, "layout_id": str(1350000 + i), "success": str(s), "collision": str(c),
+             "timeout": str(t)} for i, (s, c, t) in enumerate(zip(successes, collisions, timeouts))]
 
 
 def test_wilson_reference():
@@ -749,11 +867,14 @@ def test_newcombe_reference():
 def test_compare_cells_lost_and_prevented():
     module = load("nav_compare")
     first = rows([True, True, False, False], [False, False, True, True], "mpc")
-    second = rows([True, False, True, False], [False, True, False, False], "mpc+veto")
+    second = rows([True, False, True, False], [False, True, False, False], "mpc+veto",
+                  [False, False, False, True])[::-1]          # reversed: pairing by row order fails
     result = module.compare(first, second, "A", "C")
     assert result["success"]["cells"] == [1, 1, 1, 1]
     assert result["lost"] == [1350001] and result["prevented"] == [1350002, 1350003]
     assert result["collision"]["cells"] == [0, 2, 1, 1]
+    assert result["timeout"]["cells"] == [0, 0, 1, 3]
+    assert result["timeout"]["first_rate"] == 0.0 and result["timeout"]["second_rate"] == 0.25
     with pytest.raises(ValueError, match="layout"):
         module.compare(first, second[:3], "A", "C")
 
@@ -762,7 +883,7 @@ def test_main_writes_all_pairs(tmp_path):
     for name, values in {"A": [True, False], "B": [True, True], "C": [False, False]}.items():
         (tmp_path / name).mkdir()
         with (tmp_path / name / "episodes.csv").open("w", newline="") as stream:
-            writer = csv.DictWriter(stream, fieldnames=["controller", "layout_id", "success", "collision"])
+            writer = csv.DictWriter(stream, fieldnames=["controller", "layout_id", "success", "collision", "timeout"])
             writer.writeheader()
             writer.writerows(rows(values, [not v for v in values], name))
     output = tmp_path / "compare.json"
@@ -773,7 +894,7 @@ def test_main_writes_all_pairs(tmp_path):
 
 Acceptance: five tests pass. Known-bads: Wald interval; McNemar with `<` instead of `≤ min(b, c)`; p not
 doubled; φ sign flipped; L and U formulas swapped; D = p2 − p1; pairing by row order; booleans parsed with
-`bool("False")`. Commits: `Add failing nav compare tests`, `Add the paired nav comparison script`.
+`bool("False")`; timeout block copied from collision. Commits: `Add failing nav compare tests`, `Add the paired nav comparison script`.
 
 ## T3d — `scripts/step_log_analysis.py`
 
@@ -782,22 +903,37 @@ Files (Qwen): `scripts/step_log_analysis.py` (new). Tests (Claude): `tests/test_
 ### Interfaces
 
 ```python
-NUISANCE = 0.5                               # true clearance (m) above which a changed step is a nuisance veto
+NUISANCE = 0.5                               # true clearance (m) at or above which an applied change is a nuisance veto
+GATE_WINDOW = 10                             # C5: steps either side of A's gate pass
 def layout_episode(layout_id)                # -> {"room", "obstacle_centers", "obstacle_halves", "gates"} from challenge_layout
 def true_clearance(points, layout_id)        # min over veto_gate_check.boxes(...) of box_distances, minus CONTACT
-def summarise(steps)                         # steps: list of STEP_COLUMNS dicts for one run -> dict below
-def main(argv=None)                          # --run DIR [DIR ...] --output FILE; reads DIR/steps.csv
+def episodes(steps)                          # group rows by (layout_id, episode) in step order -> list of lists
+def summarise(steps)                         # rows of one run's steps.csv (strings) -> dict below
+def cross_run_gate_vetoes(a_steps, c_steps, window=GATE_WINDOW)   # -> {layout_id: {"a_crossings", "c_applied_near"}}
+def main(argv=None)   # --run NAME=DIR [NAME=DIR ...] [--gate-pair A C] --output FILE; reads DIR/steps.csv
 ```
 
-`summarise` returns `{"steps", "changed", "changed_fraction", "changed_clearance": {"median", "p10", "p90"}
-(None when no change), "nuisance_fraction" (changed steps with true clearance ≥ NUISANCE / changed; None
-when none), "gate_crossings", "gate_crossings_changed" (crossings with a changed step within ±HALF_WINDOW
-steps of the crossing step, using `veto_gate_check.gate_crossings` per episode)}`. It imports
-`veto_gate_check` with the `load` helper pattern (`importlib`, same directory). These are the quantities
-C4/C5 are read from in T8; Claude checks them against the spec's wording of C4/C5 before T4b, and any
-missing quantity is added here (TDD) before anything flies.
+Booleans are parsed as `value == "True"`; `firing`, `step`, `episode`, `layout_id` as int; floats as float.
 
-### Tests (literal)
+`summarise` returns:
+- `"steps"`; `"firing_fraction"` (C4: pooled fraction of steps with `firing > 0`);
+  `"episode_median_firing_fraction"` (median over episodes of each episode's `firing > 0` fraction);
+- `"shadow_changed"`, `"shadow_changed_fraction"` (rows with `changed`);
+- `"applied"`, `"applied_fraction"` (rows with `applied`; D1 compares D's and C's `applied_fraction`);
+- `"applied_clearance": {"median", "p10", "p90"}` (true clearance of applied rows; None when none);
+- `"nuisance_fraction"`: applied rows with true clearance ≥ NUISANCE divided by applied rows (None when
+  none);
+- `"gate_crossings"`: total of `veto_gate_check.gate_crossings({"positions": xyz of the episode, "gates":
+  layout_episode(id)["gates"]})` over episodes.
+
+`cross_run_gate_vetoes`: for every layout present in both runs (one episode each), `a_crossings` =
+`gate_crossings` of A's positions (step indices k, where the pass is between steps k and k + 1);
+`c_applied_near` = sorted C step indices s with `applied` and `|s − k| <= window` for some k in
+`a_crossings`. C5 (T8) holds if some course A succeeds on and C loses (`nav_compare` `lost`) has a
+non-empty `c_applied_near`. `main` writes `{"runs": {name: summarise(...)}, "gate_vetoes": {...}}`, the
+second only with `--gate-pair`. The module imports `veto_gate_check` with the `load` helper pattern.
+
+### Tests (literal; Claude commits these red)
 
 ```python
 import importlib.util
@@ -816,29 +952,60 @@ def load(name):
     return module
 
 
+def row(episode, step, firing=0, changed=False, applied=False, x=0.0, y=0.0, layout=900500):
+    return {"episode": str(episode), "layout_id": str(layout), "step": str(step), "firing": str(firing),
+            "changed": str(changed), "applied": str(applied), "x": str(x), "y": str(y), "z": "1.0"}
+
+
 def test_true_clearance_against_the_side_wall():
     module = load("step_log_analysis")
-    layout = challenge_layout(900_500)
-    width = float(layout["room"][1])
+    width = float(challenge_layout(900_500)["room"][1])
     clearance = module.true_clearance(np.array([[0.0, width - 0.06 - 0.5, 1.5]]), 900_500)
     assert clearance[0] <= 0.5 - 0.062 + 1e-9
 
 
-def test_summarise_counts_changes_and_nuisance(monkeypatch):
+def test_summarise_separates_firing_shadow_and_applied(monkeypatch):
     module = load("step_log_analysis")
-    monkeypatch.setattr(module, "true_clearance", lambda points, layout_id: np.array([0.1, 0.9, 2.0, 0.2]))
+    monkeypatch.setattr(module, "true_clearance", lambda points, layout_id: np.array([0.1, 0.9, 2.0, 3.0][:len(points)]))
     monkeypatch.setattr(module, "layout_episode", lambda layout_id: {"gates": np.zeros((0, 3))})
-    steps = [{"episode": "0", "layout_id": "900500", "step": str(i), "changed": str(c), "x": "0", "y": "0", "z": "1"}
-             for i, c in enumerate([True, True, False, False])]
+    steps = [row(0, 0, 2, True, True), row(0, 1, 1, True, True), row(0, 2, 0, True, False), row(0, 3)]
     result = module.summarise(steps)
-    assert result["steps"] == 4 and result["changed"] == 2 and result["changed_fraction"] == 0.5
-    assert result["nuisance_fraction"] == 0.5
+    assert result["steps"] == 4
+    assert result["firing_fraction"] == 0.5 and result["episode_median_firing_fraction"] == 0.5
+    assert result["shadow_changed"] == 3 and result["applied"] == 2 and result["applied_fraction"] == 0.5
+    assert result["nuisance_fraction"] == 0.5          # all steps / all steps would give 0.75
     assert result["gate_crossings"] == 0
+
+
+def test_episode_median_differs_from_pooled(monkeypatch):
+    module = load("step_log_analysis")
+    monkeypatch.setattr(module, "true_clearance", lambda points, layout_id: np.full(len(points), 1.0))
+    monkeypatch.setattr(module, "layout_episode", lambda layout_id: {"gates": np.zeros((0, 3))})
+    steps = [row(0, 0, 1)] + [row(1, s, int(s == 0)) for s in range(4)] + [row(2, s) for s in range(4)]
+    result = module.summarise(steps)
+    assert result["firing_fraction"] == pytest.approx(2 / 9)
+    assert result["episode_median_firing_fraction"] == pytest.approx(0.25)
+
+
+def test_cross_run_gate_vetoes(monkeypatch):
+    module = load("step_log_analysis")
+    monkeypatch.setattr(module, "layout_episode", lambda layout_id: {"gates": np.array([[0.0, 0.0, 0.6]])})
+    xs = np.linspace(-1.0, 1.0, 21)                    # crosses x = 0 between steps 9 and 10 (x[10] = 0 exactly)
+    xs[10] = 0.05
+    a_steps = [row(0, s, x=float(x)) for s, x in enumerate(xs)]
+    c_steps = [row(0, s, applied=s in (19, 20, 25)) for s in range(26)]   # 19: |19 - 9| = 10; 20: 11
+    result = module.cross_run_gate_vetoes(a_steps, c_steps, window=10)
+    assert result[900500]["a_crossings"] == [9]
+    assert result[900500]["c_applied_near"] == [19]
 ```
 
-Acceptance: both pass. Known-bads: clearance without `CONTACT`; nuisance over all steps instead of changed
-ones; `changed` parsed with `bool(str)`; window ±HALF_WINDOW off by one (Claude adds a crossing test if it
-survives). Commits: `Add failing step log analysis tests`, `Add the step log analysis script`.
+### Acceptance
+
+All four pass. Known-bads: clearance without `CONTACT`; nuisance over all steps (fixture gives 0.75);
+`applied` read from `changed`; booleans via `bool(str)`; median over steps instead of episodes; pooled
+firing over episodes' fractions; window `<` instead of `<=` (step 19 is |19 − 9| = 10); crossings taken
+from C's positions instead of A's. Commits: `Add failing step log analysis tests`,
+`Add the step log analysis script`.
 
 ## T4a — arm B: route subgoals
 
@@ -877,6 +1044,7 @@ by design: its privilege is declared in `summary.json["privileged"]`.
 
 ```python
 from dataclasses import asdict
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -885,6 +1053,7 @@ import torch
 from dreamnav import route_subgoals as R
 from dreamnav.config import EnvConfig, MPCConfig
 from dreamnav.env import DreamNavEnv
+from dreamnav.evaluate import evaluate
 from dreamnav.model import GRUWorldModel
 
 PATH = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]])
@@ -909,16 +1078,48 @@ def test_project_forward_is_monotone():
 def test_subgoal_lookahead_and_end():
     point, arc = R.subgoal(PATH, np.array([1.0, 1.0, 1.4]), np.array([0.0, 0.0, 1.0]), 0.0, 0.8)
     assert point == pytest.approx([0.8, 0.0, 1.4]) and arc == pytest.approx(0.0)
+    point, arc = R.subgoal(PATH, np.array([1.0, 1.0, 1.4]), np.array([0.5, 0.0, 1.0]), 0.0, 0.8)
+    assert point == pytest.approx([1.0, 0.3, 1.4]) and arc == pytest.approx(0.5)
     point, arc = R.subgoal(PATH, np.array([1.0, 1.0, 1.4]), np.array([1.0, 0.5, 1.0]), 0.0, 0.8)
     assert point == pytest.approx([1.0, 1.0, 1.4]) and arc == pytest.approx(1.5)
 
 
-def test_controller_substitutes_goal_and_resets_arc_on_leg_change(tmp_path):
+def checkpoint_file(tmp_path):
     torch.manual_seed(0)
     checkpoint = tmp_path / "world.pt"
     torch.save({"model": GRUWorldModel().state_dict(), "env_config": asdict(EnvConfig()), "train_transitions": 0}, checkpoint)
+    return checkpoint
+
+
+def test_arc_is_carried_position_is_copied_and_update_sees_the_substituted_obs(tmp_path):
+    controller = R.RouteSubgoalController("mpc+subgoal", EnvConfig(scenario="challenge"), checkpoint_file(tmp_path),
+                                          MPCConfig(**SMALL))
+    acted, observed = [], []
+    controller.planner.act = lambda obs: acted.append(obs.copy()) or np.zeros(4, dtype=np.float32)
+    controller.planner.observe_transition = lambda obs, action, goal_changed=False: observed.append(obs.copy())
+    env = SimpleNamespace(paths=[PATH], goals=np.array([[1.0, 1.0, 1.4]]))
+    obs = np.zeros(44, dtype=np.float32)
+    obs[:32] = 5.0
+    controller.reset()
+    info = {"position": np.array([0.0, 0.0, 1.0]), "waypoints_reached": 0, "goal_changed": False}
+    controller.set_context(env, info)
+    info["position"][:] = [1.0, 0.5, 1.0]               # a stored reference would see this; the copy must not
+    action = controller.act(obs)
+    assert acted[-1][41:44] == pytest.approx([0.8, 0.0, 0.4], abs=1e-6)
+    controller.update(obs, action, info)
+    assert observed[-1][41:44] == pytest.approx(acted[-1][41:44])
+    controller.set_context(env, {"position": np.array([1.0, 0.5, 1.0]), "waypoints_reached": 0})
+    controller.act(obs)
+    assert controller.arc == pytest.approx(1.5)
+    controller.set_context(env, {"position": np.array([0.0, 0.0, 1.0]), "waypoints_reached": 0})
+    controller.act(obs)                                 # same leg: the stored arc 1.5 is the floor
+    assert controller.arc == pytest.approx(1.5)
+    assert acted[-1][41:44] == pytest.approx([1.0, 1.0, 0.4], abs=1e-6)
+
+
+def test_controller_substitutes_goal_and_resets_arc_on_leg_change(tmp_path):
     config = EnvConfig(scenario="challenge")
-    controller = R.RouteSubgoalController("mpc+subgoal", config, checkpoint, MPCConfig(**SMALL))
+    controller = R.RouteSubgoalController("mpc+subgoal", config, checkpoint_file(tmp_path), MPCConfig(**SMALL))
     seen = []
     controller.planner.act = lambda obs: seen.append(obs.copy()) or np.zeros(4, dtype=np.float32)
     env = DreamNavEnv(config)
@@ -937,6 +1138,13 @@ def test_controller_substitutes_goal_and_resets_arc_on_leg_change(tmp_path):
     finally:
         env.close()
     assert R.RouteSubgoalController.privileged == ("map A* path", "true position")
+
+
+def test_summary_declares_the_privilege(tmp_path):
+    result = evaluate(EnvConfig(scenario="challenge", max_steps=3), tmp_path / "out", ["mpc+subgoal"],
+                      checkpoint_file(tmp_path), mpc_config=MPCConfig(**SMALL), episodes=1, split="train",
+                      layout_offset=900_500)
+    assert result["privileged"] == ["map A* path", "true position"] and result["arm"] == "mpc+subgoal"
 ```
 
 Added to `tests/test_no_privileged_access.py` (guard 2, validated on both fixtures):
@@ -951,14 +1159,24 @@ def position_subscripts(source, class_name):
                 if (isinstance(inner, ast.Subscript) and isinstance(inner.slice, ast.Constant)
                         and inner.slice.value == "position"):
                     found.append(inner.lineno)
+                elif isinstance(inner, ast.Attribute) and inner.attr == "paths":
+                    found.append(inner.lineno)
+                elif (isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute)
+                      and inner.func.attr == "get" and inner.args and isinstance(inner.args[0], ast.Constant)
+                      and inner.args[0].value == "position"):
+                    found.append(inner.lineno)
     return found
 
 
 def test_position_guard_known_good_and_known_bad():
-    bad = "class Controller:\n    def act(self, obs, info):\n        return info['position']\n"
     good = "class Controller:\n    def act(self, obs, info):\n        return obs\n"
-    assert position_subscripts(bad, "Controller") == [3]
+    bads = ["class Controller:\n    def act(self, obs, info):\n        return info['position']\n",
+            "class Controller:\n    def act(self, obs, info):\n        return info.get('position')\n",
+            "class Controller:\n    def act(self, obs, env):\n        return env.paths\n"]
     assert position_subscripts(good, "Controller") == []
+    for bad in bads:
+        assert position_subscripts(bad, "Controller") == [3]
+    assert position_subscripts(bads[0], "Other") == []
 
 
 def test_controllers_do_not_read_true_position():
@@ -967,21 +1185,26 @@ def test_controllers_do_not_read_true_position():
     assert position_subscripts((root / "planner.py").read_text(), "CEMPlanner") == []
 ```
 
-(`ast` and `Path` are already imported in that file; if not, Claude adds the imports when committing.)
+(`ast` and `Path` are already imported there: `tests/test_no_privileged_access.py:1-2`.)
 The guard is class-scoped on purpose: `run_episode`'s existing visualization read of `info["position"]`
 (outside the classes) is allowed.
 
 ### Acceptance
 
 1. All new tests pass; full suite passes.
-2. Known-bads: arc not monotone (projection over the whole path); lookahead measured from the start of the
-   path; subgoal z from the drone; leg change not resetting the arc; `update` passing the raw obs;
-   `set_context` storing a reference to `info["position"]` instead of a copy; the substitution also
-   overwriting `obs[:41]`; `Controller.act` reading `info['position']` (guard 2 must go red — run this
-   one for real in the scratch tree).
+2. Known-bads, each killed by a named test: arc not monotone (projection over the whole path,
+   `test_project_forward_is_monotone`); lookahead measured from the path start (mid-path case
+   (0.5, 0, 1) → (1.0, 0.3, z)); arc not carried across steps (third `act` of
+   `test_arc_is_carried_…`); subgoal z from the drone; leg change not resetting the arc; `update` passing
+   the raw obs (`observed` spy); `set_context` storing a reference to `info["position"]` (in-place
+   mutation in `test_arc_is_carried_…`); the substitution also overwriting `obs[:41]`; `privileged` not
+   written to the summary; `Controller.act` reading `info['position']`, `info.get('position')` or
+   `env.paths` (guard 2 must go red; run these for real in the scratch tree).
 3. Live smoke: `--controllers mpc+subgoal --world $L5/world-cal.pt --stop-table $ST --step-log` on the
    standard smoke course; record outcome, waypoints, latency p95, and that `subgoal_*` columns are finite
-   and `summary.json["privileged"] == ["map A* path", "true position"]`.
+   and `summary.json["privileged"] == ["map A* path", "true position"]`. Output `/tmp/p05-smoke-subgoal`;
+   freeze the log: `cp /tmp/p05-smoke-subgoal/steps.csv ~/dreamnav-golden/p05/smoke-B-steps.csv`
+   (re-diffed after T6b).
 
 Commits: `Add failing route subgoal tests`, `Add the route-subgoal arm`.
 
@@ -990,10 +1213,15 @@ Commits: `Add failing route subgoal tests`, `Add the route-subgoal arm`.
 1. Prescan: `$PY scripts/prescan_layouts.py --split val --start 350000 --count 75 --search 0` must print
    `"span_start": 350000` and no failures; otherwise stop for the user.
 2. Confirm spec §2's checkpoint for A/B/C is `$L5/world-cal.pt` and record its sha256.
-3. A: `$PY -m dreamnav evaluate --scenario challenge --controllers mpc --world $L5/world-cal.pt
+3. Smoke arm A first: `$PY -m dreamnav evaluate --scenario challenge --controllers mpc --world $L5/world-cal.pt
+   --stop-table $ST --step-log --split train --layout-offset 900500 --episodes 1 --output /tmp/p05-smoke-A`;
+   check `summary.json["checkpoint_sha256"]` equals step 2's sha256, `summary.json["veto"]["stop_table_sha256"]`
+   equals `sha256sum $ST`, and `steps.csv` has exactly as many rows as `duration_s × 10` (steps flown);
+   `vetoed_steps` is 0. Record in `results.md`.
+4. A: `$PY -m dreamnav evaluate --scenario challenge --controllers mpc --world $L5/world-cal.pt
    --stop-table $ST --step-log --split val --layout-offset 350000 --episodes 75 --seed 0 --output runs/phase05/A`.
    B: the same with `--controllers mpc+subgoal --output runs/phase05/B`.
-4. Check: each `episodes.csv` has 75 rows, `layout_id` 1350000–1350074; `summary.json["arm"]` matches.
+5. Check: each `episodes.csv` has 75 rows, `layout_id` 1350000–1350074; `summary.json["arm"]` matches.
    `$PY scripts/nav_compare.py --runs A=runs/phase05/A B=runs/phase05/B --output runs/phase05/compare-AB.json`.
    B1/B2 results are written to predictions part 5 only in T8 (no tuning between arms).
 
@@ -1022,12 +1250,77 @@ plus `lead_a`, `lead_b`, `lead_calibration = {"data": [str], "windows": N, "posi
 "lead_steps": int}`. CLI: `dreamnav calibrate --lead --world X --data DIR [DIR ...] --output Y` (`--lead`
 with `--ensemble` → argparse error).
 
+`cli.py`: the calibrate subparser gains `--lead` (store_true). Dispatch: `if args.lead:` — `args.ensemble`
+set → `parser.error("--lead needs --world")`; else `result = calibrate_lead(args.world, args.data,
+args.output)` imported inside the branch as `from .calibrate import calibrate_lead`.
+
 ### Tests (literal; Claude commits these red)
 
-The file copies `save_world` and `write_val` from `tests/test_calibrate.py` verbatim, with `save_world`
-forwarding `lead_steps` to `GRUWorldModel(lead_steps=...)` and the checkpoint dict. Then:
+`tests/test_calibrate_lead.py` (fixtures pinned from `tests/test_calibrate.py:21-59`: `write_val(root,
+world=None, slope=3.0, lengths=(80,) * 6, first_id=1_000_100, manifest=None, **override)` writes
+`root/val` and returns `root`; `save_world` is adapted below to build a lead head):
 
 ```python
+import json
+import sys
+from dataclasses import asdict
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+
+import dreamnav.calibrate as calibrate_module
+import dreamnav.cli
+from dreamnav.calibrate import calibrate_lead, one_step_logits
+from dreamnav.config import EnvConfig
+from dreamnav.data import lead_labels, read_episodes, segments
+from dreamnav.model import GRUWorldModel, load_world_model
+
+
+def save_world(path, seed=0, lead_steps=5, **extra):
+    torch.manual_seed(seed)
+    model = GRUWorldModel(lead_steps=lead_steps)
+    with torch.no_grad():
+        model.collision.weight.mul_(8)
+        if lead_steps is not None:
+            model.lead.weight.mul_(8)
+    torch.save({"model": model.state_dict(), "env_config": asdict(EnvConfig()), "train_layout_ids": [0, 1],
+                "val_layout_ids": [1_000_000], "train_transitions": 100, "seed": seed, "lead_steps": lead_steps}
+               | extra, path)
+    return path
+
+
+def write_val(root, world=None, slope=3.0, lengths=(80,) * 6, first_id=1_000_100, manifest=None, **override):
+    directory = root / "val"
+    directory.mkdir(parents=True)
+    rng = np.random.default_rng(first_id)
+    episodes = []
+    for length in lengths:
+        obs = rng.normal(size=(length + 1, 44)).astype(np.float32)
+        ended = np.zeros(length, dtype=bool)
+        ended[-1] = True
+        changed = np.zeros(length, dtype=bool)
+        changed[length // 2] = True
+        episodes.append({"observations": obs[:-1], "next_observations": obs[1:],
+                         "actions": rng.uniform(-1, 1, (length, 4)).astype(np.float32),
+                         "collisions": np.zeros(length, dtype=bool), "goal_changed": changed,
+                         "terminated": ended, "truncated": np.zeros(length, dtype=bool),
+                         "sensor_validity": np.ones((length, 32), dtype=bool)})
+    if world is not None:
+        z = one_step_logits(load_world_model(world)[0], episodes)[0].double().numpy()
+        flags = rng.random(len(z)) < 1 / (1 + np.exp(-slope * (z - np.median(z))))
+        offset = 0
+        for ep in episodes:
+            ep["collisions"] = flags[offset:offset + len(ep["actions"])]
+            offset += len(ep["actions"])
+    for index, ep in enumerate(episodes):
+        np.savez(directory / f"episode-{index:06d}.npz", layout_id=np.array(first_id + index), **ep)
+    config = asdict(EnvConfig()) | override
+    (directory / "manifest.json").write_text(json.dumps({"env_config": config, "split": "val"} | (manifest or {})))
+    return root
+
+
 def calibrated(tmp_path, lead_steps=5):
     path = tmp_path / "world-cal.pt"
     save_world(path, 0, lead_steps=lead_steps, collision_a=1.0, collision_b=0.0, risk_threshold=0.5)
@@ -1055,6 +1348,7 @@ def test_writes_lead_keys_and_keeps_collision_keys(tmp_path, monkeypatch):
     captured = {}
 
     def fake_fit(logits, labels):
+        captured["logits"] = torch.as_tensor(logits).flatten()
         captured["labels"] = np.asarray(labels)
         return 2.0, -1.0
     monkeypatch.setattr(calibrate_module, "fit_platt", fake_fit)
@@ -1063,10 +1357,16 @@ def test_writes_lead_keys_and_keeps_collision_keys(tmp_path, monkeypatch):
     original = torch.load(world, weights_only=False)
     assert (saved["lead_a"], saved["lead_b"]) == (2.0, -1.0)
     assert saved["collision_a"] == original["collision_a"] and saved["risk_threshold"] == original["risk_threshold"]
+    assert saved["collision_b"] == original["collision_b"]
     assert all(torch.equal(saved["model"][k], original["model"][k]) for k in original["model"])
     episodes = read_episodes(Path(data) / "val")
     expected = sum(int(lead_labels(ep["collisions"], 5)[b:e].sum()) for ep in episodes for b, e in segments(ep))
     assert int(captured["labels"].sum()) == expected == saved["lead_calibration"]["positives"]
+    model = load_world_model(world)[0]
+    with torch.inference_mode():
+        reference = torch.cat([model(torch.tensor(ep["observations"][None, b:e]), torch.tensor(ep["actions"][None, b:e]),
+                                     return_lead=True)[3].flatten() for ep in episodes for b, e in segments(ep)])
+    torch.testing.assert_close(captured["logits"].float(), reference.float())
     with pytest.raises(ValueError, match="lead_a"):
         calibrate_lead(tmp_path / "out.pt", [data], tmp_path / "again.pt")
 
@@ -1077,17 +1377,28 @@ def test_negative_slope_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(calibrate_module, "fit_platt", lambda logits, labels: (-1.0, 0.0))
     with pytest.raises(ValueError, match="slope"):
         calibrate_lead(world, [data], tmp_path / "out.pt")
+
+
+def test_cli_lead_dispatch_and_ensemble_refusal(tmp_path, monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(calibrate_module, "calibrate_lead", lambda world, data, output: calls.append((world, data, output)) or {})
+    monkeypatch.setattr(sys, "argv", ["dreamnav", "calibrate", "--lead", "--world", "w.pt", "--data", "d1", "d2",
+                                      "--output", "o.pt"])
+    dreamnav.cli.main()
+    assert calls == [("w.pt", ["d1", "d2"], "o.pt")]
+    monkeypatch.setattr(sys, "argv", ["dreamnav", "calibrate", "--lead", "--ensemble", "a.pt", "b.pt", "--data", "d",
+                                      "--output", "o.pt"])
+    with pytest.raises(SystemExit) as stop:
+        dreamnav.cli.main()
+    assert stop.value.code == 2 and len(calls) == 1
 ```
 
-(Imports: `numpy as np`, `pytest`, `torch`, `Path`, `dreamnav.calibrate as calibrate_module`,
-`from dreamnav.calibrate import calibrate_lead`, `from dreamnav.data import lead_labels, read_episodes,
-segments`. `write_val`'s argument list is copied from `tests/test_calibrate.py`; Claude adjusts the call
-sites above to it when committing red, keeping the assertions.)
-
 Acceptance: tests pass. Known-bads: collision logits instead of lead logits; labels from
-`lead_labels(c, 1)`; labels not sliced per segment; collision keys overwritten; existing output
-overwritten; missing `a <= 0` check. Run (Claude):
-`$PY -m dreamnav calibrate --lead --world $L5/world-cal.pt --data <spec §2.2 task 6 val dirs> --output $L5/world-cal-lead.pt`.
+`lead_labels(c, 1)`; labels not sliced per segment; collision keys (`collision_a`, `collision_b`,
+`risk_threshold`) overwritten; existing output overwritten; missing `a <= 0` check; `--lead` ignored by
+the CLI (plain `calibrate` runs); `--lead --ensemble` running `ensemble_threshold`. Run (Claude), with
+spec §2.2 task 6(a)'s VAL4:
+`$PY -m dreamnav calibrate --lead --world $L5/world-cal.pt --data data/val-sparse-v2 data/val-challenge-v2 data/val-mpc-sparse data/val-mpc-challenge --output $L5/world-cal-lead.pt`.
 Commits: `Add failing lead calibration tests`, `Add lead-head calibration`.
 
 ## T6b — planner lead path and the D controller
@@ -1171,6 +1482,36 @@ def test_alarm_applies_the_calibration():
     assert math.isnan(planner.last_lead_alarm)
 
 
+@torch.inference_mode()
+def test_alarm_equals_the_winning_sequence_rollout():
+    member = model()
+    planner = CEMPlanner([member], EnvConfig(), SMALL, seed=3, lead_calibration=(1.0, 0.0))
+    planner.reset()
+    for _ in range(2):                                  # a non-empty hidden state
+        planner.observe_transition(observation(), planner.act(observation()))
+    hidden = planner.hiddens[0]
+    action = planner.act(observation())
+    assert np.isfinite(planner.last_lead_alarm)
+    sequence = torch.cat([torch.as_tensor(action)[None], planner.mean[:-1]], 0)
+    x, alarm = torch.as_tensor(observation())[None], -1.0
+    for k in range(SMALL.horizon):
+        prediction, _, hidden, lead = member.step(x, sequence[k][None], hidden, return_lead=True)
+        alarm = max(alarm, float(torch.sigmoid(lead).max()))
+        x = torch.nan_to_num(prediction)
+    assert planner.last_lead_alarm == pytest.approx(alarm, abs=1e-6)
+
+
+def test_risk_fallback_clears_the_alarm():
+    planner = CEMPlanner([model()], EnvConfig(), SMALL, seed=3, lead_calibration=(1.0, 0.0))
+    planner.reset()
+    planner.act(observation())
+    assert np.isfinite(planner.last_lead_alarm)
+    planner.risk_threshold = -1.0                       # every risk is above it
+    assert planner.act(observation()).tolist() == [0.0, 0.0, 0.0, 0.0]
+    assert planner.fallback_reasons["risk_above_threshold"] == 1
+    assert math.isnan(planner.last_lead_alarm)
+
+
 def test_lead_needs_one_member_with_a_head():
     with pytest.raises(ValueError, match="lead"):
         CEMPlanner([model(None)], EnvConfig(), SMALL, lead_calibration=(1.0, 0.0))
@@ -1193,19 +1534,51 @@ def test_lead_veto_gates_on_the_threshold(tmp_path):
     assert controller.last_record["changed"] and controller.last_record["lead_alarm"] == 0.1
     spied(controller, alarm=0.5)
     assert controller.act(wall_obs()) == pytest.approx([0, 0, 0, 0], abs=1e-6)
+    spied(controller, alarm=float("nan"))
+    assert controller.act(wall_obs()).tolist() == FORWARD.tolist()
     assert controller.vetoed_steps == 2
+
+
+def test_lead_veto_identities_on_a_real_planner(tmp_path):
+    checkpoint = world(tmp_path, 5, lead_a=1.0, lead_b=0.0)
+
+    def actions(name, threshold=None):
+        controller = Controller(name, EnvConfig(), checkpoint, MPCConfig(**SMALL), stop_table=table(tmp_path),
+                                lead_threshold=threshold)
+        controller.reset()
+        inner = controller.planner.act                  # the real planner runs (draws, lead alarm); the bias
+        controller.planner.act = lambda o: np.clip(inner(o) + FORWARD, -1, 1)   # makes the wall steps vetoable
+        far = wall_obs()
+        far[:32] = 5.0
+        out = []
+        for obs in (far, wall_obs(), wall_obs()):
+            action = controller.act(obs)
+            out.append(np.asarray(action).tolist())
+            controller.update(obs, action, {"goal_changed": False})
+        return out
+    a, c = actions("mpc"), actions("mpc+veto")
+    assert a != c                                       # the veto acts on the wall steps
+    assert actions("mpc+lead-veto", float("inf")) == a
+    assert actions("mpc+lead-veto", 0.0) == c
 ```
 
 ### Acceptance
 
 1. Tests pass; full suite passes; G2 both scenarios equals the goldens (lead off is bit-identical).
-2. Known-bads: lead read from the mean candidate instead of the winner; last horizon step instead of max;
-   uncalibrated sigmoid; alarm kept from the previous step on a fallback; an extra RNG draw on the lead
-   path (actions differ); `_rollout` returning 4 values (`tests/test_ensemble.py` must stay green).
+2. Known-bads: lead read from the mean candidate or from the last iteration's elite instead of the
+   best-scoring winner (`test_alarm_equals_the_winning_sequence_rollout`); last horizon step instead of
+   max; uncalibrated sigmoid; alarm kept from the previous step on the risk or no-valid fallback; an extra
+   RNG draw on the lead path (actions differ); `_rollout` returning 4 values (`tests/test_ensemble.py` must
+   stay green); NaN alarm applying the veto; `>` instead of `>=` against τ (τ = 0 identity and the 0.5 case).
 3. Live smoke + latency: `--controllers mpc+lead-veto --world $L5/world-cal-lead.pt --stop-table $ST
    --lead-threshold 0.5 --step-log` on the standard smoke course (0.5 is a smoke value only, not τ);
    `latency_p95_ms ≤ 100` (spec); `lead_alarm` finite on non-fallback steps. A p95 above 100 ms → stop
    for the user.
+4. B and C unchanged by T6b: rerun the T3b smoke (C, output `/tmp/p05-smoke-veto-2`) and the T4a smoke
+   (B, output `/tmp/p05-smoke-subgoal-2`) with the same commands, then
+   `diff ~/dreamnav-golden/p05/smoke-C-steps.csv /tmp/p05-smoke-veto-2/steps.csv` and
+   `diff ~/dreamnav-golden/p05/smoke-B-steps.csv /tmp/p05-smoke-subgoal-2/steps.csv` both print nothing
+   (`lead_alarm` is NaN in both before and after; any difference is a T6b regression, fixed before T6c).
 
 Commits: `Add failing planner lead tests`, `Read the lead head in the planner and wire the lead-gated veto`.
 
@@ -1321,7 +1694,10 @@ labels are true for t ≥ 24 − 13 = 11.
    uncalibrated sigmoid; `goal_changed[t:t + n]` (one step too many); k-th smallest; `>` in `flag_rate`;
    label-violation episodes kept.
 2. Run (Claude, only after P is committed): `$PY scripts/lead_threshold.py --world $L5/world-cal-lead.pt
-   --data <spec §2.2 task 6 val dirs> --split val --output runs/phase05/lead-threshold.json`. Fewer than
+   --data data/val-mpc-sparse data/val-mpc-challenge --split val --output runs/phase05/lead-threshold.json`
+   (spec §2.2 task 6(b)). Manifests: `val-mpc-sparse` has 0 collision episodes of 109 and
+   `val-mpc-challenge` 169 of 180, so every positive window comes from challenge; the sparse windows only
+   add negatives (recorded with τ). Fewer than
    50 positives → stop for the user (D cannot be flown as specified). τ, k, windows, skipped count and the
    json sha256 go to `results.md` before T7.
 
@@ -1337,14 +1713,20 @@ json, not retyped by hand (`$(jq -r .threshold runs/phase05/lead-threshold.json)
 
 1. `$PY scripts/nav_compare.py --runs A=runs/phase05/A B=runs/phase05/B C=runs/phase05/C D=runs/phase05/D
    --output runs/phase05/compare.json` (six pairs; fewer runs if dropped) and
-   `$PY scripts/step_log_analysis.py --run runs/phase05/{A,B,C,D} --output runs/phase05/steps-summary.json`.
+   `$PY scripts/step_log_analysis.py --run A=runs/phase05/A B=runs/phase05/B C=runs/phase05/C D=runs/phase05/D
+   --gate-pair A C --output runs/phase05/steps-summary.json`. C4 = C's `firing_fraction` (band 0.10–0.30;
+   `applied_fraction` and `episode_median_firing_fraction` reported beside it); C5 = some id in the A-vs-C
+   `lost` list with non-empty `gate_vetoes[id]["c_applied_near"]`; D1 = D's `applied_fraction` ≤ 0.5 × C's
+   (applied, not shadow, changes); C2 = the A-vs-C `timeout` block (McNemar p < 0.05, C more).
 2. Fill every part 5 `Result:` line (S0, B1, B2, C1–C5, D0–D3) from those files; a prediction not
    testable because its arm was dropped says so.
 3. `results.md`: a "Phase 05" section (LF) — stopping table, blind zone, per-arm success/collision with
    Wilson intervals, pair table (Newcombe, McNemar, lost/prevented ids), veto activity and nuisance
    fraction, D0 threshold record, mutation battery counts, re-delegations and take-overs, smoke records,
-   checkpoint and table sha256s. One figure (per-arm success and collision rates with intervals);
-   the project stays at 4 figures or fewer — ask before more.
+   checkpoint and table sha256s. One figure, as spec §5: paired outcomes by arm against A — for each
+   of B, C, D a stacked bar of success, collision and timeout counts beside A's (75 courses), annotated
+   with the courses lost (A success, arm not) and gained (arm success, A not) from `compare.json`. This
+   is figure 4 of 4 for the project — ask before any more.
 4. README: `--controllers mpc+subgoal|mpc+veto|mpc+lead-veto`, `--stop-table`, `--lead-threshold`,
    `--step-log`, `calibrate --lead`, the five new scripts; arm B's privilege stated.
 5. Gates after the last code change: full pytest; `dreamnav smoke --output /tmp/p05-smoke`; G2 both
@@ -1368,3 +1750,10 @@ json, not retyped by hand (`$(jq -r .threshold runs/phase05/lead-threshold.json)
 5. The true-position guard is class-scoped (`run_episode` already reads `info["position"]` for drawing).
 6. `_rollout` keeps its 3-tuple (`tests/test_ensemble.py` unpacks three); the lead goes through
    `self.rollout_leads`.
+7. Literal-executor check (rev 2), task by task: every listed known-bad is now killed by a named test
+   except those marked "checked in the run" (T0 `performCollisionDetection`) or covered by a gate (G2
+   bit-identity for the off path in T3b/T6b, the B/C smoke re-diff in T6b). In T6c, failing to step the
+   hidden state through skipped windows cannot be caught by a test, and needs none: a skipped window
+   always has a goal change ahead of it, which resets the hidden state before the next kept window. The
+   T6b identity test adds a fixed forward bias to the real planner's output, because an untrained model
+   hovers and would otherwise make the veto identities vacuous.
