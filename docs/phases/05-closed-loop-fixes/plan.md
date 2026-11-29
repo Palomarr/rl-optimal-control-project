@@ -18,7 +18,7 @@ smoke step logs are frozen and re-diffed after T6b; arm A gets a smoke; the T8 f
 | Task | What | Executor | Status |
 |------|------|----------|--------|
 | P | predictions.md part 5 committed (all of spec §4, D0 label pinned) | Claude | done `a63eeda` |
-| T0 | `scripts/stopping_table.py` + `scripts/blind_zone.py`, then run both | Qwen code / Claude runs | pending |
+| T0 | `scripts/stopping_table.py` + `scripts/blind_zone.py`, then run both | Qwen code / Claude runs | red tests `99380de`; code pending |
 | T1 | tests for `scripts/veto_gate_check.py` (existing script) | Claude | pending |
 | T2 | `dreamnav/veto.py` (stop table, keep-out, NNLS cone projection) | Qwen | pending |
 | T3a | ranges: planned rows for 1350000–1350074, `seed-ranges.md` | Qwen | pending |
@@ -74,7 +74,7 @@ its predictions marked untested, not removed.
 - After each accepted diff: an adversarial-review agent, then Claude's mutation battery (the task's
   "Known-bads") in a scratch copy `/tmp/p05-<task>` run with `PYTHONPATH=/tmp/p05-<task>`. Survivors get a
   test before the task closes; counts (run / killed) go to `results.md`. Batteries never share a tree.
-- **Park before every delegation** (move to `C:\Users\Palomar\Desktop\RL&OC\Project\_parked\`): every
+- **Park before every delegation** (move only the git-ignored files, paths preserved: every park target holds tracked manifests/training.json, and moving whole directories stages 672 deletions; move to `C:\Users\Palomar\Desktop\RL&OC\Project\_parked\`): every
   directory under `data/` (`data/flights` manifests and `data/planned-ranges.json` stay), `runs/world-matrix`,
   `runs/world-v2-matrix`, `runs/phase05`. Goldens (`~/dreamnav-golden`) are outside the mount. Restore after
   the diff is back; `git status --porcelain -- data runs` must then be empty (apart from files the task
