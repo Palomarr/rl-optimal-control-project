@@ -35,8 +35,8 @@ def newcombe(a, b, c, d):
     l2, u2 = wilson(a + b, n)
     denominator = math.sqrt((a + b) * (c + d) * (a + c) * (b + d))
     phi = (a * d - b * c) / denominator if denominator else 0.0
-    lower = difference - math.sqrt((p1 - l1) ** 2 - 2 * phi * (p1 - l1) * (u2 - p2) + (u2 - p2) ** 2)
-    upper = difference + math.sqrt((u1 - p1) ** 2 - 2 * phi * (u1 - p1) * (p2 - l2) + (p2 - l2) ** 2)
+    lower = difference - math.sqrt(max(0.0, (p1 - l1) ** 2 - 2 * phi * (p1 - l1) * (u2 - p2) + (u2 - p2) ** 2))
+    upper = difference + math.sqrt(max(0.0, (u1 - p1) ** 2 - 2 * phi * (u1 - p1) * (p2 - l2) + (p2 - l2) ** 2))
     return difference, lower, upper
 
 
@@ -84,6 +84,8 @@ def compare(first_rows, second_rows, first, second):
     if set(first_by) != set(second_by):
         raise ValueError("layout_id sets differ between the two runs")
     layouts = sorted(first_by)
+    if not layouts:
+        raise ValueError("no layout_id rows to compare")
     result = {"first": first, "second": second, "n": len(layouts)}
     for key in OUTCOMES:
         result[key] = outcome_block(first_by, second_by, layouts, key)
