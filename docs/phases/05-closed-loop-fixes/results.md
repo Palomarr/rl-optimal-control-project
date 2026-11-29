@@ -1,0 +1,42 @@
+# Phase 05 results
+
+## T0 — stopping table and blind zone
+
+Code `519e852` (Qwen run `20261129T141847-0c13`, accepted first time). Suite 398 passed (393 + 5).
+Mutation battery: 7 run / 7 killed (diagonal without sqrt 2, commanded stored for steady, decreasing
+order, RuntimeError swallowed, overwrite, no kinematics refresh, FACING azimuth 4). The eighth
+(`performCollisionDetection` missing) is checked in the run below: collision is True at d = 0.05 m.
+
+### Stopping table
+
+`runs/phase05/stopping-table.json`, sha256
+`7ff36e793312f04f06dfcc1774988760e6fcbe2a13646ba1b77356f04fcc410c`. No RuntimeError at any speed.
+
+| Direction | Commanded (m/s) | Steady (m/s) | Stopping distance (m) |
+|---|---|---|---|
+| forward | 0.2 / 0.4 / 0.6 / 0.8 | 0.201 / 0.398 / 0.588 / 0.794 | 0.029 / 0.065 / 0.125 / 0.150 |
+| sideways | 0.2 / 0.4 / 0.6 / 0.8 | 0.201 / 0.398 / 0.588 / 0.794 | 0.035 / 0.061 / 0.115 / 0.149 |
+| diagonal | 0.283 / 0.566 / 0.849 / 1.131 | 0.278 / 0.564 / 0.841 / 1.116 | 0.042 / 0.099 / 0.144 / 0.205 |
+
+**S0: holds.** `s(c)` is non-decreasing in every direction, and `s(0.2)` is 0.029 m (forward) and
+0.035 m (sideways), both < 0.10 m.
+
+### Blind zone
+
+`scripts/blind_zone.py --distances 0.12 0.075 0.05`; facing rays at azimuth 0, elevations -45 / -15 /
+15 / 45:
+
+| d (m) | Ranges (m) | Collision |
+|---|---|---|
+| 0.12 | 0.170 / 0.124 / 0.124 / 0.170 | no |
+| 0.075 | 0.106 / **4.636** / **5.000** / 0.106 | no |
+| 0.05 | 1.697 / 4.636 / 5.000 / 5.000 | yes |
+
+The ±15° rays are blind at 0.075 m: their origin (0.09 m from the centre, 0.087 m along x) is behind
+the wall face, so they miss it. This is the stop condition of plan T0. The user chose (2026-11-29) to
+proceed with T2 as specified, without the spec §3.2 fix, and to record the limit here.
+
+**Known limit:** inside about 0.09 m of a surface the facing rays do not report it, and the veto can
+release at the closest approach (spec §7). The veto still fires before the drone gets there: the
+smallest keep-out, at zero closing speed with the default margin, is 0.062 + 0.057 = 0.119 m > 0.09 m.
+T2 pins that with a test.

@@ -18,7 +18,7 @@ smoke step logs are frozen and re-diffed after T6b; arm A gets a smoke; the T8 f
 | Task | What | Executor | Status |
 |------|------|----------|--------|
 | P | predictions.md part 5 committed (all of spec §4, D0 label pinned) | Claude | done `a63eeda` |
-| T0 | `scripts/stopping_table.py` + `scripts/blind_zone.py`, then run both | Qwen code / Claude runs | red tests `99380de`; code pending |
+| T0 | `scripts/stopping_table.py` + `scripts/blind_zone.py`, then run both | Qwen code / Claude runs | done `519e852`; runs in results.md (blind at 0.075, user: proceed) |
 | T1 | tests for `scripts/veto_gate_check.py` (existing script) | Claude | pending |
 | T2 | `dreamnav/veto.py` (stop table, keep-out, NNLS cone projection) | Qwen | pending |
 | T3a | ranges: planned rows for 1350000–1350074, `seed-ranges.md` | Qwen | pending |
