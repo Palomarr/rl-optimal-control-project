@@ -17,8 +17,8 @@ phase state; update it as tasks close (never re-derive from `git log`).
 | T8 | `predictions.md`, braking, baseline calibration and V-L baseline | Claude | done 2026-11-27 |
 | T9 | W2: rollout 5 vs 10 | Claude | open |
 | T10 | Timing run, then the W5 and W5-L training runs | Claude | open |
-| T11 | Calibrate all, tables, shortlist, V-L verdicts, **review gate 2** | Claude | open |
-| T12 | Gates, smokes 5–6, README, `results.md`, merge, handoff | Claude | open |
+| T11 | Calibrate all, tables, shortlist, V-L verdicts, **review gate 2** | Claude | done 2026-11-28 (`36cda6c`); gate 2 decided by the user (amendments 4–5) |
+| T12 | Gates, smokes 5–6, README, `results.md`, merge, handoff | Claude | done 2026-11-28: 393 passed, smoke, G2, G3, G5, G6 green; smoke 6 recorded; merged to local main |
 
 Order. T1 before T2 because the planner consumes the calibration helper. T2 is the riskiest task (it
 rewrites the planner every logged flight came from) and carries its own live check. T3's lead head is

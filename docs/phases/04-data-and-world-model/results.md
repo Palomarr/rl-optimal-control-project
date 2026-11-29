@@ -1374,3 +1374,49 @@ with early stopping `mixed-400k` stops at epochs 20–28 and has slightly lower 
 phase 02 baseline on `val-sparse-v2` (0.175 against 0.183).
 
 **STOP. No stage E plan, no T12 and no merge until the team has decided.**
+
+## Stage W — close (T12, 2026-11-28)
+
+Gate 2 was decided by the user on 2026-11-28 without a team reply (approval amendments 4–5). The closed-loop
+work that the spec called stage E continues as phase 05, `docs/phases/05-closed-loop-fixes/`, on branch
+`yikai-closed-loop-fixes`. This branch was renamed from `wm/phase-04` / `yikai-world-model-stage-w` to
+`yikai-world-model-warnings` and pushed to the fork remote `yikai` (user, 2026-11-28). E1 runs A–D are set aside
+and the test courses 2450000–2450099 stay unflown.
+
+### Gates (code at `36cda6c`, WSL, outputs under `/tmp/p04w-t12`)
+
+- Full suite: 393 passed.
+- `dreamnav smoke`: exit 0.
+- G2: `evaluate` on the T0 commands for both scenarios. `compare_nav_episodes.py` against `nav-sparse-a` and
+  `nav-challenge-a` reported identical for both. In the challenge file, `fallbacks_risk + fallbacks_no_valid +
+  fallbacks_non_finite` equals `fallbacks` in all 6 rows.
+- G3: `train-world` (2 epochs) identical to `train-mixed-2ep-a`. `eval-world` on `data/flights-local`
+  matches every golden key of `forecast-local`. `runs/world-matrix/mixed/seed0/world.pt` loads strictly.
+- G5: `check_ranges.py data --retired data/flights` exit 0. The E1 planned spans are still registered.
+- G6: `.npz` files ignored; `git status --porcelain -- data runs` is empty.
+
+### Smoke 5
+
+Baseline calibration was done in T8 step 3 (above).
+
+### Smoke 6
+
+One `mpc` episode per scenario, `--split train --layout-offset 900500`, layout 900500, `runs/world-v2-matrix/mixed+mpc`.
+`summary.json` records `uncalibrated: false` and the stored Platt pairs. Seed 0's pair is (0.729, −2.899);
+its single-checkpoint risk threshold is 0.163.
+
+| Setting | Scenario | Outcome | Waypoints | Fallbacks | Latency mean / p95 (ms) |
+|---|---|---|---|---|---|
+| seed0 `world-cal.pt` | sparse | success | 3 | 0 | 18.4 / 20.6 |
+| seed0 `world-cal.pt` | challenge | collision | 1 | 6 | 18.0 / 19.0 |
+| seeds 0–2 + `--ensemble-config ensemble.json` | sparse | success | 3 | 1 | 55.8 / 63.4 |
+| seeds 0–2 + `--ensemble-config ensemble.json` | challenge | collision | 1 | 0 | 56.1 / 62.7 |
+
+The three-member p95 (62.7–63.4 ms) is under the 100 ms limit and in line with T2's 61.4 ms. The challenge
+collisions are one episode each and are not a performance result: MPC on challenge courses is the problem
+phase 05 addresses.
+
+### README
+
+`calibrate` (both forms), `--uncalibrated`, `--ensemble-config`, `--disagreement-weight`, several `--world`,
+`--patience`, `--lead-steps`, the `eval-world` options and keys, and the three stage W scripts.
