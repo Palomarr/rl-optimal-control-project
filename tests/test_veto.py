@@ -37,8 +37,12 @@ def test_load_stop_table_validates(tmp_path):
         V.load_stop_table(missing)
 
 
-def test_stopping_distance_is_max_over_directions_and_flat_above():
-    assert V.stopping_distance(np.array([0.0, 0.4, 2.0]), TABLE) == pytest.approx([0.0, 0.064, 0.16])
+def test_stopping_distance_is_max_over_directions_and_extends_the_last_slope():
+    # above each direction's top point the last segment's slope continues (spec amendment 2026-11-29):
+    # at 2.0 forward 0.15 + 1.2 * 0.25, sideways 0.14 + 1.2 * 0.2, diagonal (one point, slope from 0) 0.32
+    assert V.stopping_distance(np.array([0.0, 0.4, 1.0, 2.0]), TABLE) == pytest.approx([0.0, 0.064, 0.2, 0.45])
+    falling = {d: np.array([[0.4, 0.1], [0.8, 0.08]]) for d in ("forward", "sideways", "diagonal")}
+    assert V.stopping_distance(np.array([0.8, 2.0]), falling) == pytest.approx([0.08, 0.08])   # never below the top
     assert V.keep_out(np.array([0.4]), TABLE, 0.057) == pytest.approx([0.062 + 0.064 + 0.04 + 0.057])
 
 
