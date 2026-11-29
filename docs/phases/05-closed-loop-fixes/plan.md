@@ -911,8 +911,21 @@ def true_clearance(points, layout_id)        # min over veto_gate_check.boxes(..
 def episodes(steps)                          # group rows by (layout_id, episode) in step order -> list of lists
 def summarise(steps)                         # rows of one run's steps.csv (strings) -> dict below
 def cross_run_gate_vetoes(a_steps, c_steps, window=GATE_WINDOW)   # -> {layout_id: {"a_crossings", "c_applied_near"}}
-def main(argv=None)   # --run NAME=DIR [NAME=DIR ...] [--gate-pair A C] --output FILE; reads DIR/steps.csv
+OVERSPEED = 1.116                            # A2: the stopping table's top measured speed (m/s)
+PRE_IMPACT = 5                               # A2: logged moves before the impact step
+def step_speeds(rows)                        # one episode's rows -> 3D speed of each logged move (len(rows) - 1 values)
+def crash_speeds(steps, crashed)             # crashed = set of int layout ids -> dict below
+def crashed_layouts(episode_rows)            # episodes.csv rows -> {int layout_id} with collision == "True"
+def main(argv=None)   # --run NAME=DIR [NAME=DIR ...] [--gate-pair A C] --output FILE; reads DIR/steps.csv, DIR/episodes.csv
 ```
+
+**Added 2026-11-29 (Resolutions 10 and 11).** `steps.csv` x, y, z are the position before the step: the
+move made by step t is `position[t+1] − position[t]`, speed = its 3D norm / 0.1 s, and the last row (the
+impact step, in a crashed episode) has no logged move. `crash_speeds` returns `"crashes"` (crashed episodes
+found in the log), `"peaks"` (`{layout_id: max of the last PRE_IMPACT speeds}`, 0.0 when the episode has
+one row), `"overspeed"` (peaks strictly above OVERSPEED) and `"overspeed_share"` (None when no crashes).
+`main` also writes `"crash_speeds": {name: crash_speeds(...)}` for every run (spec §8 A2: A and C side by
+side). The applied rows' true clearance is taken at the row's own position (where the veto decided).
 
 Booleans are parsed as `value == "True"`; `firing`, `step`, `episode`, `layout_id` as int; floats as float.
 
@@ -1000,9 +1013,15 @@ def test_cross_run_gate_vetoes(monkeypatch):
     assert result[900500]["c_applied_near"] == [19]
 ```
 
+The committed test file extends the block above with seven more tests (clearance at the applied row's own
+position, no applied rows, `step_speeds`, two for `crash_speeds`, `crashed_layouts`, `main`); the file is
+authoritative.
+
 ### Acceptance
 
-All four pass. Known-bads: clearance without `CONTACT`; nuisance over all steps (fixture gives 0.75);
+All eleven pass. Known-bads added with A2: last move dropped (after-step reading); window of 4 or 6;
+non-crashed episodes counted; horizontal-only speed; collision via `bool(str)`; clearance at the next
+row's position. Known-bads: clearance without `CONTACT`; nuisance over all steps (fixture gives 0.75);
 `applied` read from `changed`; booleans via `bool(str)`; median over steps instead of episodes; pooled
 firing over episodes' fractions; window `<` instead of `<=` (step 19 is |19 − 9| = 10); crossings taken
 from C's positions instead of A's. Commits: `Add failing step log analysis tests`,
@@ -1793,3 +1812,7 @@ The T6b smoke already covered one D episode on train 900500.
 10. `steps.csv` positions are the position before the step. T3d's `step_log_analysis.py` must read them
     that way: the move made by step t is `position[t+1] − position[t]`, and the last step's move is not in
     the log.
+11. Plan gap (found 2026-11-29 before T3d): spec §8 A2 had no task computing it, and `steps.csv` has no
+    crash flag. T3d gains `step_speeds`, `crash_speeds` and `crashed_layouts`; `main` reads each run's
+    `episodes.csv` for the `collision` column and writes `crash_speeds` per run. Seven tests added to the
+    plan's four.
