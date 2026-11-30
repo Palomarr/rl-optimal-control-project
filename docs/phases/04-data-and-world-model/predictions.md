@@ -483,17 +483,17 @@ frozen. The 100 test courses (challenge, ids 2450000–2450099) have never been 
 ### Predictions
 
 - **T1.** A's test success count is 10 to 25.
-  Result:
+  Result: **fails, by one course** — A 9/100, one below the 10 to 25 range. Test Wilson interval 0.048–0.162 overlaps the validation interval 0.094–0.259.
 - **T2.** B's test success count is 81 to 94.
-  Result:
+  Result: **holds** — B 84/100.
 - **T3.** C's test success count is 18 to 37.
-  Result:
+  Result: **holds** — C 23/100.
 - **T4.** Each PPO seed's test success count is 0 to 4. Fails if any seed is outside.
-  Result:
+  Result: **holds** — seeds 0, 1 and 2 each 0/100.
 - **T5.** B has more successes than A, significant.
-  Result:
+  Result: **holds** — B 84, A 9; 76 courses only B completed, 1 only A; exact McNemar p < 1e-15 (`runs/final-confirmation/compare.json`).
 - **T6.** A has more successes than each PPO seed, significant for all three. Fails if any seed's test is
   not significant or has PPO ahead.
-  Result:
+  Result: **holds** — A 9, each PPO seed 0; discordant 9–0, p = 0.0039 for all three seeds.
 
 C against A is reported without a prediction.
