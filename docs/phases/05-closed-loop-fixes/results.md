@@ -210,3 +210,23 @@ Paired (`runs/phase05/compare-AB.json`): B succeeded on all 12 courses where A d
 went the other way; 8 failed in both. Success difference +0.733 (Newcombe 0.610 to 0.811), exact McNemar
 p < 1e-15. Collision difference −0.720 (−0.800 to −0.596). Arm B reads the map's A* path and the true
 position; arm A does not. No tuning between arms; B1/B2 are scored against predictions part 5 in T8.
+
+## T5 — flight C
+
+No parameter was changed after A and B were seen (margin 0.057, stop table from T0, same hashes). Smoke on
+train course 900500 (`/tmp/p05-smoke-C`): both hashes match, 40 step rows for 40 steps, 3 vetoed steps,
+crash after 1 waypoint at 4.0 s (one course, a smoke, not a result).
+
+Flight on the same 75 val courses to `runs/phase05/C`: 75 rows, layout ids 1350000–1350074, `arm` is
+`mpc+veto`, both hashes as in T4b, step rows equal steps flown (14530). The veto changed the action on 2910
+steps (20 % of steps), in 74 of 75 episodes.
+
+| arm | success | collision | timeout | mean waypoints (of 3) | latency p95, median over episodes |
+|---|---|---|---|---|---|
+| A `mpc` | 12/75 = 0.160 (Wilson 0.094–0.259) | 62/75 = 0.827 | 1 | 0.97 | 18.7 ms |
+| C `mpc+veto` | 20/75 = 0.267 (Wilson 0.180–0.376) | 49/75 = 0.653 | 6 | 1.40 | 20.9 ms |
+
+Paired (`runs/phase05/compare-AC.json`): C succeeded on 9 courses where A failed, A on 1 where C failed, 11
+in both. Success difference +0.107 (Newcombe 0.027 to 0.191), exact McNemar p = 0.021. Collision difference
+−0.173 (−0.273 to −0.072), p = 0.002: 15 courses crashed only under A, 2 only under C. Timeouts 1 → 6
+(p = 0.125); mean episode length 8.0 s → 19.4 s. Scored against predictions part 5 in T8.
