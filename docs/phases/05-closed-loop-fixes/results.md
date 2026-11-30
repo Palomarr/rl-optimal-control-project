@@ -588,3 +588,45 @@ Scoring: `runs/exploratory/compare-part10.json`. No figure was added.
 
 Not run, noted for later: flying A and B once on a new, never-used challenge validation span, as an
 untouched replication of the main comparison. It needs a new id range and its own predictions first.
+
+### Which part of the retraining helps arm B
+
+Run on 2026-11-30 after check 4 was seen. Predictions Z1–Z4 were committed first (`predictions.md` part 11,
+commit `84005ba`), before the calibration fit and before any flight. No code change and no model training.
+Same 75 validation challenge courses, one pass each, so this is **exploratory**; these courses have now
+carried many comparisons, and each step of the ladder is a single training seed.
+
+**6. A ladder of models under arm B.** Check 4 left a gap of 18 courses between the old model (49/75) and
+the final model (67/75), with several differences mixed together. Every flight below is the phase 05 B
+command with only the checkpoint changed.
+
+| flight | model | change from the row above | success | Wilson 95% | collision | against the row above |
+|---|---|---|---|---|---|---|
+| `B-old` | old, not calibrated | n/a | 49/75 | 0.541–0.751 | 26 | n/a |
+| `B-old-cal` | old, calibrated | calibration alone | 48/75 | 0.527–0.739 | 27 | 8 / 7, p = 1 |
+| `B-400k` | `mixed-400k` | about twice the data, still no planner-flown data; stage W recipe | 56/75 | 0.638–0.831 | 18 | 10 / 18, p = 0.19 |
+| `B-mpc` | `mixed+mpc` | planner-flown data in the training set | 71/75 | 0.871–0.979 | 4 | 2 / 17, p = 0.00073 |
+| B | `mixed+mpc-lead5` (final) | lead head | 67/75 | 0.803–0.945 | 8 | 7 / 3, p = 0.34 |
+
+The pairs are "courses only the row above completed / courses only this row completed". One course in
+`B-400k` timed out.
+
+- **Calibration alone changes nothing measurable** (49 against 48). Reading the code showed that
+  calibration does enter the planner's score (`dreamnav/planner.py:79`, `:85`), so this had to be tested
+  and could not be assumed. The old model's fitted curve is a = 0.630, b = -1.748, threshold 0.342.
+- **More data without planner-flown data gives a gain that is not shown to be real** (48 to 56, p = 0.19).
+- **Planner-flown data is the step that matters** (56 to 71, p = 0.00073; collisions 18 to 4). This is
+  the only significant step on the ladder, and all four predictions held. It answers the question left
+  open by checks 2 and 4: the gain of the retrained package comes mainly from the planner-flown data,
+  not from calibration, the threshold or the lead head.
+- **The lead head does not help plain flying** (71 without it, 67 with it, p = 0.34). Arm B does not use
+  the lead head to act, so this is the expected null. The lead head's own purpose, warning ahead of a
+  collision, is judged in phase 04, not here.
+
+Limits. One training seed per step: the significant step compares two single models, and the stage W
+matrix holds seeds 1 and 2 of each that were not flown. The step from `B-old-cal` to `B-400k` changes the
+amount of data and the training recipe together. `mixed+mpc` and `mixed-400k` have nearly the same number
+of transitions (400,242 and 400,264), so the planner-flown step is not an effect of size.
+
+Scoring: `runs/exploratory/compare-part11.json`; calibrated old model in `runs/exploratory/old-cal/`. No
+figure was added.

@@ -676,16 +676,16 @@ step:
 
 - **Z1.** `B-old-cal` against `B-old` is not significant for success, and `B-old-cal` completes 40 to 58.
   Expected: calibration alone moves little. The direction is not predicted.
-  Result:
+  Result: **holds** — `B-old-cal` 48/75 against `B-old` 49/75; 8 courses only `B-old`, 7 only `B-old-cal`; p = 1.
 - **Z2.** `B-400k` completes 45 to 66 (not above B's 67) and is not significantly different from `B-old`.
   Expected: more data of the same kind helps a little at most.
-  Result:
+  Result: **holds** — `B-400k` 56/75; against `B-old` 6 courses only `B-old`, 13 only `B-400k`; p = 0.17, not significant.
 - **Z3.** `B-mpc` completes more courses than `B-400k`. Expected: the planner-flown data is the main part
   of the gain. Significance is reported, not predicted.
-  Result:
+  Result: **holds** — `B-mpc` 71/75 against `B-400k` 56/75; 17 courses only `B-mpc`, 2 only `B-400k`; exact McNemar p = 0.00073, so the difference is significant.
 - **Z4.** `B-mpc` against B is not significant for success, and `B-mpc` completes at least 58. Expected:
   the lead head adds little to plain flying, since arm B does not use it to act.
-  Result:
+  Result: **holds** — `B-mpc` 71/75 against B 67/75; 7 courses only `B-mpc`, 3 only B; p = 0.34. The model without the lead head completed four more courses, not significant.
 
 Collisions and timeouts for every pair, and every other pair on the ladder, are reported without a
 prediction.
