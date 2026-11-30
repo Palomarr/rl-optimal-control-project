@@ -542,32 +542,32 @@ time was 18 ms and no step missed the deadline.
 ### Predictions
 
 - **X1.** `sparse-A` completes at least 70 of 75.
-  Result:
+  Result: **holds** — `sparse-A` 75/75, no collision, no timeout.
 - **X2.** `sparse-B` completes at least 70 of 75, and B against A is not significant.
-  Result:
+  Result: **not tested** — the `sparse-B` command crashed at the first course, before writing any result: sparse courses carry no route (`env.paths` is `None`), so `mpc+subgoal` cannot fly them without a code change. No code was changed and the flight was not repeated.
 - **X3.** `sparse-C` completes at least 66 of 75, has at most 6 timeouts, and is not significantly below A.
   Fails if any of the three does not hold. Expected: sparse courses rarely trigger the veto, so it costs
   little there.
-  Result:
+  Result: **holds** — `sparse-C` 75/75, no timeout; the veto acted on 13 steps in the whole run.
 - **X4.** `sparse-old` completes at least 70 of 75, and A against the old model is not significant.
-  Result:
+  Result: **holds** — `sparse-old` 75/75; A and the old model agree on every course.
 - **X5.** `old-challenge` completes 2 to 14 of 75, and A against the old model is not significant.
   Expected: a null. The old model completed 5 of 50 on the probe courses and 4–6% of the planner-flown
   challenge episodes; A completed 12 of 75. Fails if the count is outside 2 to 14 or the test is
   significant in either direction.
-  Result:
+  Result: **fails** — the count is inside the range (3/75) but the test is significant: A 12, old model 3; 9 courses only A completed, 0 only the old model; exact McNemar p = 0.0039. The predicted null was wrong: the retrained model does fly these courses better.
 - **X6.** `h20` against A is not significant for success. Expected: no gain.
-  Result:
+  Result: **holds** — `h20` 9/75 against A 12/75; 6 courses only A, 3 only `h20`; p = 0.51.
 - **X7.** `h30` against A is not significant for success. Expected: no gain, possibly fewer successes,
   because the same 128 candidates must cover an action sequence three times as long and the model's
   predictions are least reliable far ahead.
-  Result:
+  Result: **fails** — `h30` 5/75 against A 12/75; 7 courses only A, 0 only `h30`; p = 0.016. The direction is the expected one (fewer successes), but the prediction said the difference would not be significant.
 - **X8.** Planning time grows roughly in proportion to the horizon: mean 27 to 50 ms at horizon 20 and
   40 to 75 ms at horizon 30. At horizon 20 no course has a 95th-percentile planning time above 100 ms. At
   horizon 30 the mean `deadline_miss_fraction` over courses is at most 0.01. If a horizon's mean
   `deadline_miss_fraction` is above 0.01, its result is reported as not achievable at 10 Hz on this
   machine, whatever its success count.
-  Result:
+  Result: **holds** — mean planning time 36.5 ms at horizon 20 and 53.6 ms at horizon 30; highest per-course 95th percentile 62.9 ms and 62.0 ms; no step missed the 100 ms deadline at either horizon.
 
 `sparse-B` against `sparse-C`, collisions and timeouts for every pair, and the two horizons against each
 other are reported without a prediction.
