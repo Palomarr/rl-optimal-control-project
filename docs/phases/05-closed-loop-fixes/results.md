@@ -154,3 +154,36 @@ Mutation battery: 29 run / 29 killed (the plan's 8 known-bads, the 6 added with 
 16 passed; suite 454 passed. On the frozen arm A smoke (`~/dreamnav-golden/p05/smoke-A-900500/`): 70 steps,
 firing fraction 0.214, 10 shadow changes, 0 applied, 1 crash with peak 1.014 m/s over the last five moves
 (not overspeed), no gate crossing.
+
+## T4a — arm B: route subgoals
+
+`dreamnav/route_subgoals.py` `15f306d` (Qwen run `20261129T184656-7fa2`, accepted first time, identical to the
+block; the sandbox ran the block's check of the three path functions with numpy, the controller tests need
+torch and ran only in WSL). Tests `2f19633` (the plan's 6 plus guard 2's 2).
+
+The adversarial review found no blocker. It confirmed from `layouts.py` and `evaluate.py` that each leg's
+path is xy, ends exactly at its waypoint and has at least 3 points, that there is one path per waypoint, and
+that `set_context` is never called after the last waypoint. Closed by Claude (tests `b5d3266`, docstring
+`8991fb9`, not delegated): the plan had dropped spec §3.1's module docstring naming the privilege, and four
+wrong implementations passed the plan's tests (always using leg 0's path or waypoint; `reset` keeping the
+previous episode's leg and arc; `act` writing into the caller's observation; no name check). Left as is and
+known:
+
+- The candidate-path overlay in videos is drawn from the true waypoint, so for arm B it is shifted by
+  (waypoint − subgoal). Metrics and logs are not affected; no arm B video is used in this phase.
+- The projection takes the nearest path point at or after the previous arc over the whole remaining path
+  (as the plan's interface says), not a bounded window. On a path that folds back the arc could jump ahead.
+  In the smoke the only subgoal jumps above 0.3 m are the two leg changes (steps 25 and 51).
+- With `--stop-table`, the shadow veto columns for arm B are computed from the observation with the
+  substituted goal slot. The veto is never applied in arm B.
+
+Mutation battery: 24 run / 24 killed after the added tests (the plan's 12 known-bads and 12 more; 5 survived
+the plan's tests first, one of them, zeroing `obs[38:41]`, only because that slice is zero at reset). T4a
+tests 14 passed; suite 466 passed.
+
+Live smoke (train course 900500, `mpc+subgoal`, `world-cal.pt`, stop table, step log): success, 3/3
+waypoints in 8.3 s, latency p95 21.7 ms, 83 rows for 83 steps, `subgoal_*` finite on every row, subgoal
+0.31–0.98 m from the drone in xy (median 0.74), 0 shadow changes, 0 applied, minimum range 0.21 m,
+`summary.json["privileged"] == ["map A* path", "true position"]`, `arm == "mpc+subgoal"`. Arm A on the same
+course crashed after 2 waypoints at 7.0 s (one course, a smoke, not a result). Log frozen at
+`~/dreamnav-golden/p05/smoke-B-steps.csv` (sha256 `cabf334bc5841f31…`).
