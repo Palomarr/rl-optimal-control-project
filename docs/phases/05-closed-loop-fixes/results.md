@@ -230,3 +230,121 @@ Paired (`runs/phase05/compare-AC.json`): C succeeded on 9 courses where A failed
 in both. Success difference +0.107 (Newcombe 0.027 to 0.191), exact McNemar p = 0.021. Collision difference
 −0.173 (−0.273 to −0.072), p = 0.002: 15 courses crashed only under A, 2 only under C. Timeouts 1 → 6
 (p = 0.125); mean episode length 8.0 s → 19.4 s. Scored against predictions part 5 in T8.
+
+## T8 — three arms, predictions scored
+
+### Arm D was not flown
+
+The user dropped arm D (`mpc+lead-veto`) on 2026-11-29, **after seeing the results of A, B and C**. This is
+a decision made with the data in hand, not the time-out case of the pre-committed drop order, though D is
+the arm that order drops first. The reason given: D is arm C's veto switched on only while the lead alarm is
+raised, so it was expected to land between A (12/75) and C (20/75), and it still needed T6a–T6c and a
+flight. That expectation is an argument, not a measurement. T6a–T7 were not run; predictions D0–D3 are
+marked not tested. T6a's tests had been committed red (`e6f271c`, `8f2c4ab`) and were reverted (`c6e549b`,
+`952673f`). `--controllers mpc+lead-veto` and `--lead-threshold` remain in the CLI from T3b, but the
+controller raises `NotImplementedError("T6b")` and `calibrate --lead` does not exist.
+
+### Outcomes
+
+75 validation challenge courses (layout ids 1350000–1350074), the same for every arm, one flight per arm,
+controller seed 0, checkpoint and stop table as in T4b. `runs/phase05/compare.json` (three pairs) and
+`runs/phase05/steps-summary.json`; the two-arm files `compare-AB.json` and `compare-AC.json` hold the same
+numbers for their pairs.
+
+| arm | success (Wilson 95%) | collision (Wilson 95%) | timeout | mean waypoints (of 3) |
+|---|---|---|---|---|
+| A `mpc` | 12/75 = 0.160 (0.094–0.259) | 62/75 = 0.827 (0.726–0.896) | 1 | 0.97 |
+| B `mpc+subgoal` | 67/75 = 0.893 (0.803–0.945) | 8/75 = 0.107 (0.055–0.197) | 0 | 2.85 |
+| C `mpc+veto` | 20/75 = 0.267 (0.180–0.376) | 49/75 = 0.653 (0.541–0.751) | 6 | 1.40 |
+
+Paired by course (difference = second − first, Newcombe 95% interval, exact two-sided McNemar):
+
+| pair | outcome | only first / only second | difference | interval | p |
+|---|---|---|---|---|---|
+| A → B | success | 0 / 55 | +0.733 | 0.610 to 0.811 | < 1e-15 |
+| A → B | collision | 54 / 0 | −0.720 | −0.799 to −0.596 | < 1e-15 |
+| A → B | timeout | 1 / 0 | −0.013 | −0.072 to 0.037 | 1.0 |
+| A → C | success | 1 / 9 | +0.107 | 0.027 to 0.191 | 0.021 |
+| A → C | collision | 15 / 2 | −0.173 | −0.273 to −0.072 | 0.0023 |
+| A → C | timeout | 1 / 6 | +0.067 | −0.007 to 0.152 | 0.125 |
+| B → C | success | 49 / 2 | −0.627 | −0.727 to −0.486 | 1e-12 |
+| B → C | collision | 3 / 44 | +0.547 | 0.401 to 0.658 | 2e-10 |
+| B → C | timeout | 0 / 6 | +0.080 | 0.015 to 0.164 | 0.031 |
+
+![Outcome counts of B and C beside A on the 75 courses](paired_outcomes.png)
+
+Figure (`scripts/paired_outcomes_figure.py --compare runs/phase05/compare.json`): this is figure 4 of 4 for
+the project.
+
+### Reading B
+
+B succeeded on every course A did and on 55 more; no course went the other way. The limits of that result:
+
+- **B is privileged.** It reads the map's A* path and the drone's true position and feeds the planner a
+  subgoal 0.8 m along that path. A and C read neither.
+- **It does not show the learned planner beating a scripted one.** The scripted `astar` pilot, which uses
+  the same map and position, completed 97 of 100 challenge validation layouts in phase 01 (after its one
+  tuning pass) and 98 of 104 episodes (0.942) in phase 04. B's 67/75 = 0.893 is on different courses and is
+  not above those rates.
+- **What it does show:** with the route handed to it, the same planner, model and cost that crash on 83%
+  of courses complete 89%. Most of A's failures on these courses are therefore failures of global
+  route-finding (a 10-step horizon aimed at a goal behind a wall), not of local control along a feasible
+  route.
+- B's 8 failures are all collisions, and all 8 are courses where A also failed.
+
+### Reading C
+
+The veto's effect is reported per outcome, because the three move differently:
+
+- **Collisions fell**: 62 → 49. 15 courses crashed only under A and 2 only under C (p = 0.0023). C1 holds.
+- **Successes rose**: 12 → 20. 9 courses gained, 1 lost (1350074), p = 0.021, interval 0.027 to 0.191.
+  This was predicted *not* to happen (C3), and C3 fails. The stated power analysis expected effects under
+  about 10 points to be "not shown"; this one is 10.7 points with a 9–1 discordant split, which exact
+  McNemar does detect. The interval's lower end is 2.7 points, with one flight per arm and one controller
+  seed: the gain is supported by the pre-registered test and its size is poorly pinned down.
+- **Timeouts**: 1 → 6 (p = 0.125). C2 predicted a significant rise; the direction is as predicted and the
+  test does not reach 0.05, so C2 fails as stated and the stall effect is not shown. Mean episode length
+  went from 8.0 s to 19.4 s (T5).
+- C still crashes on 65% of courses.
+
+Veto activity (`steps-summary.json`): a ray fires on 0.232 of C's 14530 steps (C4 holds, band 0.10–0.30);
+the command was changed on 0.200 of steps; per-episode median firing fraction 0.221. True clearance at
+applied steps: median 0.160 m (p10 0.073, p90 0.235); nuisance fraction 0.0. For comparison the shadow veto
+(logged, never applied) fired on 0.251 of A's steps and 0.041 of B's.
+
+C5 fails: the one course C lost (1350074) has no gate crossing in A's log, so there is no gate pass for the
+veto to have interfered with. Across all courses A's log has 8 gate crossings, B's 86 and C's 16.
+
+Crash speed (report-only, added before any arm flew): the peak step-average speed over the last five steps
+before impact exceeded 1.116 m/s, the stopping table's top measured speed, in 21 of A's 62 crashes (34%),
+37 of C's 49 (76%) and 5 of B's 8. Three quarters of C's crashes are above the speed range the stopping
+table was measured on (extended by slope under A1).
+
+### Predictions (part 5)
+
+| | result |
+|---|---|
+| S0 | holds |
+| B1 | holds |
+| B2 | holds |
+| C1 | holds |
+| C2 | fails (not shown: 6 vs 1 timeouts, p = 0.125) |
+| C3 | fails (C gained successes, +0.107, interval above 0) |
+| C4 | holds (0.232) |
+| C5 | fails (the lost course has no gate pass in A) |
+| D0–D3 | not tested (D not flown) |
+
+### Is the retrained model a better pilot than the old baseline?
+
+Not answerable from paired data. The phase 04 hover probe flew the old baseline (`world-matrix/mixed/seed0`,
+uncalibrated) on ids 1340000–1340049; phase 05 flew 1350000–1350074. The two sets share no course. Unpaired,
+on different courses: old baseline 5/50 successes and 45/50 collisions, arm A 12/75 and 62/75 (Fisher exact
+p = 0.43 and 0.31). Nothing is shown either way.
+
+### Records
+
+Mutation batteries (run / killed): T0 7/7, T1 7/7, T2 18/18 after A1, T3a 6/6, T3b 13/13, T3c 16/16,
+T3d 29/29, T4a 24/24; the per-task sections give the survivors that led to added tests, the re-delegations
+and the take-overs. Live smokes: T3b (C, collision at 4.0 s), T4a (B, success 3/3), T4b (A, byte-identical
+to the frozen log), T5 (C); the T6b smoke and the re-diff of the B golden after T6b were not run because
+T6b was not built. Checkpoint sha256 `47598535…e2d1`, stop table `7ff36e79…410c` (full values in T4b).

@@ -28,11 +28,11 @@ smoke step logs are frozen and re-diffed after T6b; arm A gets a smoke; the T8 f
 | T4a | `dreamnav/route_subgoals.py` (arm B) + `set_context` + guard 2 | Qwen | done (see results.md) |
 | T4b | fly A and B (75 val courses each), prescan first | Claude | done (see results.md) |
 | T5 | fly C (`mpc+veto`) | Claude | done (see results.md) |
-| T6a | `calibrate_lead` → `world-cal-lead.pt` | Qwen | pending |
-| T6b | planner lead path + `mpc+lead-veto` controller, latency p95 ≤ 100 ms | Qwen | pending |
-| T6c | `scripts/lead_threshold.py`, then compute D0 threshold | Qwen code / Claude runs | pending |
-| T7 | fly D (`mpc+lead-veto`) | Claude | pending |
-| T8 | analysis, `results.md`, one figure, README, gates, merge, handoff | Claude | pending |
+| T6a | `calibrate_lead` → `world-cal-lead.pt` | Qwen | not run — D dropped by the user 2026-11-29 (results.md T8) |
+| T6b | planner lead path + `mpc+lead-veto` controller, latency p95 ≤ 100 ms | Qwen | not run — D dropped by the user 2026-11-29 (results.md T8) |
+| T6c | `scripts/lead_threshold.py`, then compute D0 threshold | Qwen code / Claude runs | not run — D dropped by the user 2026-11-29 (results.md T8) |
+| T7 | fly D (`mpc+lead-veto`) | Claude | not run — D dropped by the user 2026-11-29 (results.md T8) |
+| T8 | analysis, `results.md`, one figure, README, gates, merge, handoff | Claude | done (see results.md) |
 
 ## Order and drop rule
 

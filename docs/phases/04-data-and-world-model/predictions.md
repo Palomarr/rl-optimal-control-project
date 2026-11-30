@@ -307,28 +307,28 @@ order, about 15 points. Wilson 95% half-width at p = 0.1, n = 75 is about ±0.07
 points are expected to be "not shown".
 
 - **S0 (stopping).** `s(c)` is non-decreasing in c, and `s(0.2) < 0.10 m`. Fails if either is false.
-  Result:
+  Result: **holds** — `s(c)` is non-decreasing in every direction; `s(0.2)` is 0.029 m forward and 0.035 m sideways (`results.md` T0).
 - **B1.** B has more successes than A, significant. Fails otherwise. Subgoals target the loiter-at-wall
   failure directly.
-  Result:
+  Result: **holds** — B 67/75, A 12/75; 55 courses gained, 0 lost; exact McNemar p < 1e-15 (`compare.json`).
 - **B2.** B has no more collisions than A. Fails if B's collisions exceed A's.
-  Result:
+  Result: **holds** — B 8 collisions, A 62.
 - **C1.** C has fewer collisions than A, significant. Fails otherwise.
-  Result:
+  Result: **holds** — C 49 collisions, A 62; 15 courses crashed only under A, 2 only under C; p = 0.0023.
 - **C2.** C has more timeouts than A, significant. Fails otherwise. This is the stall prediction.
-  Result:
+  Result: **fails (not shown)** — C 6 timeouts, A 1; discordant 6–1, p = 0.125. The direction is as predicted; the test does not reach 0.05.
 - **C3.** C does not gain successes over A. Fails if the paired 95% interval on C − A success lies entirely
   above 0 or its point estimate exceeds +0.05. Sideways motion earns no progress toward a goal behind a wall.
-  Result:
+  Result: **fails** — C gained successes: 20/75 against 12/75, difference +0.107 (Newcombe 0.027 to 0.191, entirely above 0; point estimate above +0.05); 9 courses gained, 1 lost, p = 0.021.
 - **C4.** C's rays fire (any firing ray, §3.2 step 5) on 10%–30% of logged steps, pooled. Logged
   `val-mpc-challenge` gave 17% trigger-active at the 0.05 m placeholder; this is the same statistic. Fails
   outside that band. The changed-command fraction and the per-episode median firing fraction are reported
   beside it, with no band.
-  Result:
+  Result: **holds** — 0.232 of C's 14530 steps have a firing ray. Changed-command fraction 0.200; per-episode median firing fraction 0.221.
 - **C5.** C loses at least one course that A succeeds on, and that course's per-step log shows the veto
   changing the command within 10 steps of the gate pass A made. Fails otherwise. MPC's few gate passes were
   vetoed 4–6 of 11 on logged flights.
-  Result:
+  Result: **fails** — C lost one course that A flew (1350074), but A's log for it records no gate crossing, so `gate_vetoes[1350074]["c_applied_near"]` is empty (`steps-summary.json`).
 - **D0 (threshold rule, fixed before computing).** Logged episodes end at the crash, so a window at step t
   rolls `min(10, T − t)` logged actions. Without that, no window could both have 10 future actions and be
   positive. `p_lead` at t is the max of the calibrated lead probabilities over those rollout steps, which is
@@ -340,15 +340,15 @@ points are expected to be "not shown".
   `lead_risk_threshold` so that the fraction of windows with `p_lead ≥ τ` equals the fraction with a positive
   label (base-rate matching; this is *not* `quantile_threshold`, which matches member firing fractions).
   Refused if fewer than 50 positive windows.
-  Result:
+  Result: **not computed** — T6a–T6c were not run; arm D was not flown (dropped 2026-11-29 by the user's decision after A, B and C were seen; `results.md` T8).
 - **D1.** D's changed-command fraction is at most 0.5× C's. Fails otherwise.
-  Result:
+  Result: **not tested** — arm D was not flown (dropped 2026-11-29 by the user's decision after A, B and C were seen; `results.md` T8).
 - **D2.** D is not significantly worse on collisions than C (D-vs-C McNemar) and not significantly worse than
   A (D-vs-A McNemar). Fails if either test shows D with significantly more collisions.
-  Result:
+  Result: **not tested** — arm D was not flown (dropped 2026-11-29 by the user's decision after A, B and C were seen; `results.md` T8).
 - **D3.** D's planner p95 latency, measured by the task 6(c) protocol, is ≤ 100 ms. Fails otherwise. One
   member was 18–21 ms in phase 04 smoke 6; that was measured on `mixed+mpc`, not lead5.
-  Result:
+  Result: **not tested** — the lead path was not built; arm D was not flown (dropped 2026-11-29 by the user's decision after A, B and C were seen; `results.md` T8).
 
 
 ### Pins (plan task P)
