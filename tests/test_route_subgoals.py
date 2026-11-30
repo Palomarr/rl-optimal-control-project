@@ -100,3 +100,54 @@ def test_summary_declares_the_privilege(tmp_path):
                       checkpoint_file(tmp_path), mpc_config=MPCConfig(**SMALL), episodes=1, split="train",
                       layout_offset=900_500)
     assert result["privileged"] == ["map A* path", "true position"] and result["arm"] == "mpc+subgoal"
+
+
+def test_point_at_skips_a_zero_length_first_segment_at_arc_zero():
+    duplicate = np.array([[0.0, 0.0], [0.0, 0.0], [1.0, 0.0]])
+    assert R.point_at(duplicate, 0.0) == pytest.approx([0.0, 0.0])
+
+
+def test_name_is_checked_obs_is_not_written_and_reset_clears_the_arc(tmp_path):
+    checkpoint = checkpoint_file(tmp_path)
+    with pytest.raises(ValueError, match=r"mpc\+subgoal arm"):
+        R.RouteSubgoalController("mpc", EnvConfig(scenario="challenge"), checkpoint, MPCConfig(**SMALL))
+    controller = R.RouteSubgoalController("mpc+subgoal", EnvConfig(scenario="challenge"), checkpoint, MPCConfig(**SMALL))
+    acted = []
+    controller.planner.act = lambda obs: acted.append(obs.copy()) or np.zeros(4, dtype=np.float32)
+    env = SimpleNamespace(paths=[PATH], goals=np.array([[1.0, 1.0, 1.4]]))
+    obs = np.arange(44, dtype=np.float32) + 1.0
+    before = obs.copy()
+    controller.reset()
+    controller.set_context(env, {"position": np.array([1.0, 0.5, 1.0]), "waypoints_reached": 0})
+    controller.act(obs)
+    assert obs.tolist() == before.tolist()              # the caller's array is not written
+    assert acted[-1][:41].tolist() == before[:41].tolist()
+    assert controller.arc == pytest.approx(1.5)
+    controller.reset()                                  # next episode starts on the same leg index
+    assert controller.arc == 0.0 and controller.leg is None and controller.current_subgoal is None
+    controller.set_context(env, {"position": np.array([0.0, 0.0, 1.0]), "waypoints_reached": 0})
+    controller.act(obs)
+    assert controller.arc == pytest.approx(0.0)
+
+
+def test_module_docstring_declares_the_map_and_position_privilege():
+    assert "A* path" in R.__doc__ and "true position" in R.__doc__ and "privileged" in R.__doc__
+
+
+def test_each_leg_uses_its_own_path_and_waypoint(tmp_path):
+    controller = R.RouteSubgoalController("mpc+subgoal", EnvConfig(scenario="challenge"), checkpoint_file(tmp_path),
+                                          MPCConfig(**SMALL))
+    acted = []
+    controller.planner.act = lambda obs: acted.append(obs.copy()) or np.zeros(4, dtype=np.float32)
+    second = np.array([[1.0, 1.0], [1.0, 3.0], [3.0, 3.0]])
+    env = SimpleNamespace(paths=[PATH, second], goals=np.array([[1.0, 1.0, 1.4], [3.0, 3.0, 0.9]]))
+    obs = np.zeros(44, dtype=np.float32)
+    obs[:32] = 5.0
+    controller.reset()
+    controller.set_context(env, {"position": np.array([1.0, 0.5, 1.0]), "waypoints_reached": 0})
+    controller.act(obs)
+    controller.set_context(env, {"position": np.array([1.0, 1.0, 1.0]), "waypoints_reached": 1})
+    controller.act(obs)
+    assert controller.arc == pytest.approx(0.0)
+    assert controller.current_subgoal == pytest.approx([1.0, 1.8, 0.9])
+    assert acted[-1][41:44] == pytest.approx([0.0, 0.8, -0.1], abs=1e-6)
