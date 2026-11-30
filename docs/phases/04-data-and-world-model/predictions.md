@@ -379,3 +379,33 @@ points are expected to be "not shown".
   The two arms' shares of overspeed crashes are reported side by side.
 - The veto's stopping table now continues its last segment's slope above 1.116 m/s instead of staying flat
   (A1). Predictions C1–C5 are unchanged.
+
+## Part 6 — PPO on the challenge courses (committed 2026-11-29, before PPO was trained or flown there)
+
+At the user's instruction, after arms A, B and C were seen and scored. Exploratory: it is not in the phase
+05 spec, which listed PPO on challenge courses as team work. Parts 1–5 stay frozen.
+
+### Set-up (fixed here)
+
+- Training: `dreamnav train-ppo --scenario challenge --transitions 400000 --envs 4 --seed 0 --output
+  runs/ppo-challenge`. The code is unchanged: the same PPO, network and hyperparameters as `runs/ppo`
+  (the sparse-course PPO), random train-split layouts. 400,000 transitions matches the 400,242 training
+  transitions of the world model that arms A–C fly. One seed, one run, no tuning; a rerun for any reason
+  other than a crash of the command is recorded as such.
+- Flight: the same 75 validation courses as A–C (ids 1350000–1350074), `--controllers ppo --seed 0`, to
+  `runs/phase05/PPO`. The existing sparse-trained `runs/ppo/ppo.zip` flies the same courses to
+  `runs/phase05/PPO-sparse` as a reference with no prediction attached.
+- Analysis: `scripts/nav_compare.py` on A, B, C and PPO; significance as in part 5 (exact McNemar,
+  two-sided, p < 0.05; a null result is "not shown").
+- PPO reads only the observation, like A and C. B stays the privileged arm.
+
+### Predictions
+
+- **Q1.** PPO has fewer successes than B, significant. Fails otherwise.
+  Result:
+- **Q2.** PPO's success count is not significantly different from A's. Fails if PPO-vs-A success is
+  significant in either direction. Reason: 400,000 steps of an MLP policy on 32 rays is unlikely to learn
+  to route around walls, which is where A fails too.
+  Result:
+- **Q3.** PPO completes at most 15 of 75 courses. Fails above 15.
+  Result:
