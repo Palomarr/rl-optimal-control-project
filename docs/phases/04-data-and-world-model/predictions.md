@@ -790,3 +790,78 @@ Both flights are the phase 05 arm B command with only the checkpoint changed: `-
 
 Collisions and timeouts, and the pairs among the three `mixed+mpc-lead5` seeds, are reported without a
 prediction.
+
+## Part 14 — three last exploratory checks (committed 2026-11-30, before any of these flights)
+
+At the user's instruction (2026-11-30), after the part 13 results were seen. Parts 1–13 stay frozen. No
+code change, no model training and no calibration fit: every checkpoint below was trained and calibrated
+in stage W. The results are **exploratory**. Same rules as parts 9 to 13: `--scenario challenge --split
+val --layout-offset 350000 --episodes 75 --seed 0` (ids 1350000–1350074), one pass each, output under
+`runs/exploratory/`, a flight repeated only if its command crashes before writing results;
+`scripts/nav_compare.py`, Wilson 95% intervals, exact two-sided McNemar, p < 0.05; a null result is "not
+shown". These 75 courses have now carried many comparisons, so a chance finding is more likely than in a
+single planned test.
+
+### Check 9 — arms A and C with the other training seeds of the final model
+
+Question: the veto result on validation (C 20/75 against A 12/75; 9 courses gained, 1 lost; p = 0.021)
+rests on seed 0 of `mixed+mpc-lead5`. Part 12 showed seed spreads of up to 14 courses. Does the veto gain
+hold at seeds 1 and 2?
+
+| name | controller | checkpoint |
+|---|---|---|
+| `A-lead5-s1`, `A-lead5-s2` | `mpc` | `world-v2-matrix/mixed+mpc-lead5/seedN/world-cal.pt` |
+| `C-lead5-s1`, `C-lead5-s2` | `mpc+veto` | the same |
+
+- Commands are the phase 05 A and C commands with only the checkpoint changed; all four carry
+  `--stop-table runs/phase05/stopping-table.json --step-log`. Seed 0 is `runs/phase05/A` and
+  `runs/phase05/C`; neither is flown again.
+- The stopping table is reused unchanged. It holds measured stopping distances by speed and direction,
+  and the veto reads only the range observation and that table (`dreamnav/evaluate.py:154`,
+  `dreamnav/veto.py`), so it does not depend on the world model.
+
+Predictions:
+
+- **U1.** Each of `A-lead5-s1` and `A-lead5-s2` completes 5 to 22.
+  Expected: without a route the planner fails on most courses at any seed.
+  Result: **holds** — `A-lead5-s1` 8/75, `A-lead5-s2` 5/75.
+- **U2.** At each of seeds 1 and 2, arm C completes more courses than arm A of the same seed.
+  Significance of each pair is reported, not predicted.
+  Result: **holds** — seed 1: C 20/75 against A 8/75 (2 courses only A, 14 only C; p = 0.0042). Seed 2: C 20/75 against A 5/75 (0 only A, 15 only C; p = 0.000061). Both pairs are significant.
+- **U3.** At each of seeds 1 and 2, the veto loses at most 3 courses that arm A completed.
+  Result: **holds** — the veto loses 2 courses at seed 1 and none at seed 2.
+
+If U2 fails at either seed, the results say that the veto gain is shown for one training seed and not
+reproduced.
+
+### Check 10 — the lead head without planner-flown data
+
+Question: parts 12 and 13 give three cells of a two-by-two design under arm B, three training seeds each:
+`mixed-400k` 56, 53, 57; `mixed+mpc` 71, 57, 64; `mixed+mpc-lead5` 67, 69, 69. The missing cell is the
+lead head without planner-flown data.
+
+| name | checkpoint |
+|---|---|
+| `B-400k-lead5-s0`, `-s1`, `-s2` | `world-v2-matrix/mixed-400k-lead5/seedN/world-cal.pt` |
+
+All three are the arm B command of part 11 with only the checkpoint changed.
+
+Predictions:
+
+- **V1.** Each of the three flights completes 45 to 66.
+  Expected: the lead head does not replace planner-flown data.
+  Result: **fails** — the three flights complete 69, 65 and 69; two are above 66.
+- **V2.** The mean of the three is within 5 courses of the `mixed-400k` mean (55.3), that is 50.3 to 60.3.
+  Held with less confidence than V1.
+  Result: **fails** — the mean is 67.7, far above 50.3 to 60.3. Against `mixed-400k` of the same seed: 3 courses only `mixed-400k` and 16 only the lead-head model (p = 0.0044), 6 and 18 (p = 0.023), 4 and 16 (p = 0.012); all three significant.
+
+The four cell means and the same-seed pairs against `mixed-400k` and against `mixed+mpc-lead5` are
+reported. Three seeds per cell are too few for a test of the interaction; the reading is descriptive.
+
+### Check 11 — planner fallbacks (no flight, no prediction)
+
+The arm B flights of parts 11 to 13 fall into two groups by total planner fallbacks over the 75 courses:
+about 490 to 500 (`B-400k` 495, `B-400k-s1` 488, `B-mpc-s1` 498) or 19 to 63 (the other six). The
+existing step logs and episode files are read to find what triggers a fallback, where the fallbacks sit
+(which courses, which steps) and whether they go with failure. This is description of flights already
+seen; it is reported as such and carries no prediction.
