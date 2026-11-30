@@ -187,3 +187,26 @@ waypoints in 8.3 s, latency p95 21.7 ms, 83 rows for 83 steps, `subgoal_*` finit
 `summary.json["privileged"] == ["map A* path", "true position"]`, `arm == "mpc+subgoal"`. Arm A on the same
 course crashed after 2 waypoints at 7.0 s (one course, a smoke, not a result). Log frozen at
 `~/dreamnav-golden/p05/smoke-B-steps.csv` (sha256 `cabf334bc5841f31…`).
+
+## T4b — flights A and B
+
+Prescan of val 350000–350074 printed `"span_start": 350000` with no failures. Checkpoint for A, B and C
+(spec §2): `runs/world-v2-matrix/mixed+mpc-lead5/seed0/world-cal.pt`, sha256
+`47598535a89ccd91f2519a1cb62373a9aee2d7548aa2fca6b9b47dbbd235e2d1`; stop table sha256
+`7ff36e793312f04f06dfcc1774988760e6fcbe2a13646ba1b77356f04fcc410c`. Arm A smoke on train course 900500:
+both hashes in `summary.json` match, 70 step rows for 70 steps, 0 vetoed steps, and `steps.csv` is
+byte-identical to the frozen `~/dreamnav-golden/p05/smoke-A-900500/steps.csv`.
+
+Both arms flew the same 75 val courses (layout ids 1350000–1350074, `--seed 0`), one after the other, to
+`runs/phase05/A` and `runs/phase05/B`. Each `episodes.csv` has 75 rows with the right ids, `summary.json["arm"]`
+matches, both carry the two hashes above, step rows equal steps flown (A 5986, B 9044), 0 vetoed steps.
+
+| arm | success | collision | timeout | mean waypoints (of 3) | latency p95, median over episodes |
+|---|---|---|---|---|---|
+| A `mpc` | 12/75 = 0.160 (Wilson 0.094–0.259) | 62/75 = 0.827 | 1 | 0.97 | 18.7 ms |
+| B `mpc+subgoal` | 67/75 = 0.893 (Wilson 0.803–0.945) | 8/75 = 0.107 | 0 | 2.85 | 21.1 ms |
+
+Paired (`runs/phase05/compare-AB.json`): B succeeded on all 12 courses where A did and on 55 more; no course
+went the other way; 8 failed in both. Success difference +0.733 (Newcombe 0.610 to 0.811), exact McNemar
+p < 1e-15. Collision difference −0.720 (−0.800 to −0.596). Arm B reads the map's A* path and the true
+position; arm A does not. No tuning between arms; B1/B2 are scored against predictions part 5 in T8.

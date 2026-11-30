@@ -26,7 +26,7 @@ smoke step logs are frozen and re-diffed after T6b; arm A gets a smoke; the T8 f
 | T3c | `scripts/nav_compare.py` (Wilson, exact McNemar, Newcombe 10, six pairs) | Qwen | done (see results.md) |
 | T3d | `scripts/step_log_analysis.py` (true clearance, nuisance, gates, A2 crash speeds) | Qwen | done (see results.md) |
 | T4a | `dreamnav/route_subgoals.py` (arm B) + `set_context` + guard 2 | Qwen | done (see results.md) |
-| T4b | fly A and B (75 val courses each), prescan first | Claude | pending |
+| T4b | fly A and B (75 val courses each), prescan first | Claude | done (see results.md) |
 | T5 | fly C (`mpc+veto`) | Claude | pending |
 | T6a | `calibrate_lead` → `world-cal-lead.pt` | Qwen | pending |
 | T6b | planner lead path + `mpc+lead-veto` controller, latency p95 ≤ 100 ms | Qwen | pending |
