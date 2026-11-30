@@ -824,12 +824,12 @@ Predictions:
 
 - **U1.** Each of `A-lead5-s1` and `A-lead5-s2` completes 5 to 22.
   Expected: without a route the planner fails on most courses at any seed.
-  Result:
+  Result: **holds** — `A-lead5-s1` 8/75, `A-lead5-s2` 5/75.
 - **U2.** At each of seeds 1 and 2, arm C completes more courses than arm A of the same seed.
   Significance of each pair is reported, not predicted.
-  Result:
+  Result: **holds** — seed 1: C 20/75 against A 8/75 (2 courses only A, 14 only C; p = 0.0042). Seed 2: C 20/75 against A 5/75 (0 only A, 15 only C; p = 0.000061). Both pairs are significant.
 - **U3.** At each of seeds 1 and 2, the veto loses at most 3 courses that arm A completed.
-  Result:
+  Result: **holds** — the veto loses 2 courses at seed 1 and none at seed 2.
 
 If U2 fails at either seed, the results say that the veto gain is shown for one training seed and not
 reproduced.
@@ -850,10 +850,10 @@ Predictions:
 
 - **V1.** Each of the three flights completes 45 to 66.
   Expected: the lead head does not replace planner-flown data.
-  Result:
+  Result: **fails** — the three flights complete 69, 65 and 69; two are above 66.
 - **V2.** The mean of the three is within 5 courses of the `mixed-400k` mean (55.3), that is 50.3 to 60.3.
   Held with less confidence than V1.
-  Result:
+  Result: **fails** — the mean is 67.7, far above 50.3 to 60.3. Against `mixed-400k` of the same seed: 3 courses only `mixed-400k` and 16 only the lead-head model (p = 0.0044), 6 and 18 (p = 0.023), 4 and 16 (p = 0.012); all three significant.
 
 The four cell means and the same-seed pairs against `mixed-400k` and against `mixed+mpc-lead5` are
 reported. Three seeds per cell are too few for a test of the interaction; the reading is descriptive.

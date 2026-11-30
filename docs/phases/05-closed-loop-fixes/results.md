@@ -710,3 +710,78 @@ Limits. Three seeds per side are too few for a test across seeds; the across-see
 The stopping table was built for the seed 0 model; in arm B it only logs.
 
 Scoring: `runs/exploratory/compare-part13.json`. No figure was added.
+
+### Three last checks
+
+Run on 2026-11-30 after check 8 was seen. Predictions U1–U3 and V1–V2 were committed first
+(`predictions.md` part 14, commit `257a55c`), before any flight. No code change, no training and no
+calibration fit. Same 75 validation challenge courses, one pass each, so this is **exploratory**.
+
+**9. Arms A and C with seeds 1 and 2 of the final model.** The validation veto result rested on seed 0.
+The stopping table is reused: it holds measured stopping distances and does not depend on the world model.
+
+| training seed | A `mpc` success | collision | timeout | C `mpc+veto` success | collision | timeout | only A / only C |
+|---|---|---|---|---|---|---|---|
+| 0 (phase 05) | 12/75 | 62 | 1 | 20/75 | 49 | 6 | 1 / 9, p = 0.021 |
+| 1 | 8/75 | 52 | 15 | 20/75 | 27 | 28 | 2 / 14, p = 0.0042 |
+| 2 | 5/75 | 65 | 5 | 20/75 | 30 | 25 | 0 / 15, p = 0.000061 |
+
+- **The veto gain holds at every seed and is larger at seeds 1 and 2** (U1–U3 hold). Arm C completes 20
+  courses at all three seeds; the three C flights do not differ in success (p = 1 for each pair). The
+  seed 0 result was the least favourable of the three for the veto, because arm A did best at seed 0.
+- **Arm A varies with the seed (12, 8, 5), arm C does not.** No pair of A flights differs significantly
+  in success (smallest p = 0.065, seed 0 against seed 2).
+- **At seeds 1 and 2 the veto turns more collisions into timeouts.** Collisions fall from 52 to 27 and
+  from 65 to 30, while timeouts rise to 28 and 25. A timeout is a course not completed, so the success
+  count is the fair summary; the veto stops the drone, it does not find the way.
+
+**10. The lead head without planner-flown data.** With checks 7 and 8 this completes a two-by-two design
+under arm B, three training seeds per cell.
+
+| | no lead head | lead head (5 steps) |
+|---|---|---|
+| no planner-flown data | `mixed-400k`: 56, 53, 57 (mean 55.3) | `mixed-400k-lead5`: 69, 65, 69 (mean 67.7) |
+| planner-flown data | `mixed+mpc`: 71, 57, 64 (mean 64.0) | `mixed+mpc-lead5`: 67, 69, 69 (mean 68.3) |
+
+Collisions for `mixed-400k-lead5` are 6, 10 and 6; no timeouts.
+
+- **Both predictions failed, and the failure is informative.** The lead head alone lifts `mixed-400k`
+  from 55.3 to 67.7, significant at every seed (3 courses lost and 16 gained, p = 0.0044; 6 and 18,
+  p = 0.023; 4 and 16, p = 0.012).
+- **With the lead head, planner-flown data adds nothing measurable** (67.7 against 68.3; same-seed pairs
+  p = 0.77, 0.34 and 1).
+- **This replaces the reading of check 6.** Check 6 concluded, from seed 0 alone, that planner-flown data
+  was the step that mattered and that the lead head did not help plain flying. Over three seeds and all
+  four cells the picture is the reverse: training with the lead head is the consistent step (about 12
+  courses without planner-flown data, about 4 with it, and a much smaller spread between seeds), and
+  planner-flown data helps only when the lead head is absent (about 9 courses, seed-dependent). Arm B
+  never uses the lead head to act, so the gain comes from what the extra training target does to the
+  model, not from the warning itself. Why it does this was not examined.
+- The final model has both, so the phase 05 arm B result stands as reported.
+
+**11. Planner fallbacks (no flight, no prediction).** A fallback is a step on which the planner returns a
+hover command: the observation is not finite, no candidate passes the plausibility filter, or the chosen
+plan's first-step risk is above the threshold (`dreamnav/planner.py:114`, `:144`, `:150`). Arm B flights
+of checks 6 to 8 showed either about 490 to 500 fallbacks or 19 to 63.
+
+| flight | success | fallbacks | largest single course | the rest |
+|---|---|---|---|---|
+| `B-400k` | 56 | 495 | 458 (course 1350057, timeout) | 37 |
+| `B-400k-s1` | 53 | 488 | 393 (course 1350072, timeout) | 95 |
+| `B-mpc-s1` | 57 | 498 | 466 (course 1350005, timeout) | 32 |
+| the other nine flights of the two-by-two design | 57 to 71 | 18 to 63 | at most 12 | n/a |
+
+- **The two groups are an artefact of one course per flight.** In each high flight a single course
+  carries almost all fallbacks, and it is that flight's one timeout: the planner finds no valid candidate,
+  hovers, and stays in that state to the 600-step limit. It is a different course in each flight, and the
+  same course has at most 2 fallbacks in the eight other flights of checks 6 to 8. That the three totals are all near 490 is
+  coincidence.
+- **Fallbacks do not explain the differences between seeds.** The stuck hover costs each of those three
+  flights exactly one course. The gaps between seeds are collisions. Nearly all fallbacks are of the
+  "no valid candidate" kind; risk-threshold fallbacks are 1 to 9 per flight, and neither the threshold nor
+  the calibration curve relates to fallback counts or to success across flights.
+- Not determined: which plausibility test rejects every candidate in the stuck state, and why the state
+  does not clear. That would need the model replayed on those three courses.
+
+Scoring: `runs/exploratory/compare-part14-veto.json`, `runs/exploratory/compare-part14-lead.json`. No
+figure was added.
