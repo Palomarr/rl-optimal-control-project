@@ -128,3 +128,87 @@ def test_cli_lead_dispatch_and_ensemble_refusal(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit) as stop:
         dreamnav.cli.main()
     assert stop.value.code == 2 and len(calls) == 1
+
+
+# Claude's extras (not in the plan's literal block)
+def hand_episode(length=300, change=150, collisions=(152,)):
+    rng = np.random.default_rng(7)
+    obs = rng.normal(size=(length, 44)).astype(np.float32)
+    flags = np.zeros(length, dtype=bool)
+    flags[list(collisions)] = True
+    changed = np.zeros(length, dtype=bool)
+    changed[change] = True
+    ended = np.zeros(length, dtype=bool)
+    ended[-1] = True
+    return {"observations": obs, "actions": rng.uniform(-1, 1, (length, 4)).astype(np.float32),
+            "collisions": flags, "goal_changed": changed, "terminated": ended,
+            "truncated": np.zeros(length, dtype=bool)}
+
+
+def test_one_step_lead_logits_chunks_carry_hidden_and_labels_reach_back_across_segments(tmp_path):
+    model = load_world_model(save_world(tmp_path / "w.pt", 3))[0]
+    episodes = [hand_episode(), hand_episode(length=40, change=10, collisions=(0, 39))]
+    assert [list(segments(ep)) for ep in episodes] == [[(0, 151), (151, 300)], [(0, 11), (11, 40)]]
+    logits, labels = calibrate_module.one_step_lead_logits(model, episodes)
+    expected = np.zeros(340, dtype=bool)
+    expected[148:153] = True
+    expected[300] = True
+    expected[335:340] = True
+    assert isinstance(labels, np.ndarray) and labels.dtype == bool
+    np.testing.assert_array_equal(labels, expected)
+    with torch.inference_mode():
+        outputs = [model(torch.tensor(ep["observations"][None, b:e]), torch.tensor(ep["actions"][None, b:e]),
+                         return_lead=True) for ep in episodes for b, e in segments(ep)]
+    reference = torch.cat([out[3].flatten() for out in outputs])
+    collision = torch.cat([out[1].flatten() for out in outputs])
+    assert logits.shape == (340,) and logits.dtype == torch.float32
+    torch.testing.assert_close(logits, reference)
+    assert not torch.allclose(logits, collision)
+
+
+def test_result_metadata_and_untouched_source(tmp_path, monkeypatch):
+    world = calibrated(tmp_path)
+    data = write_val(tmp_path / "val", world, 1.0, [30, 30])
+    monkeypatch.setattr(calibrate_module, "fit_platt", lambda logits, labels: (1.5, -0.5))
+    before = world.read_bytes()
+    result = calibrate_lead(world, [data], tmp_path / "out.pt")
+    assert world.read_bytes() == before
+    saved = torch.load(tmp_path / "out.pt", weights_only=False)
+    original = torch.load(world, weights_only=False)
+    assert set(saved) == set(original) | {"lead_a", "lead_b", "lead_calibration"}
+    assert all(saved[k] == original[k] for k in original if k != "model")
+    assert (saved["lead_a"], saved["lead_b"]) == (1.5, -0.5)
+    episodes = read_episodes(Path(data) / "val")
+    positives = sum(int(lead_labels(ep["collisions"], 5).sum()) for ep in episodes)
+    assert saved["lead_calibration"] == {"data": [str(data)], "windows": 60, "positives": positives, "lead_steps": 5}
+    assert result == {"lead_a": saved["lead_a"], "lead_b": saved["lead_b"]} | saved["lead_calibration"]
+    json.dumps(result)
+
+
+@pytest.mark.parametrize("slope", [0.0, -1.0])
+def test_non_positive_slope_writes_nothing(tmp_path, monkeypatch, slope):
+    world = calibrated(tmp_path)
+    data = write_val(tmp_path / "val", world, 1.0, [30, 30])
+    monkeypatch.setattr(calibrate_module, "fit_platt", lambda logits, labels: (slope, 0.0))
+    with pytest.raises(ValueError, match="slope"):
+        calibrate_lead(world, [data], tmp_path / "out.pt")
+    assert not (tmp_path / "out.pt").exists()
+
+
+def test_existing_output_is_left_alone(tmp_path):
+    world = calibrated(tmp_path)
+    data = write_val(tmp_path / "val", world, 1.0, [30, 30])
+    existing = tmp_path / "exists.pt"
+    existing.write_text("x")
+    with pytest.raises(FileExistsError):
+        calibrate_lead(world, [data], existing)
+    assert existing.read_text() == "x"
+
+
+def test_cli_without_lead_still_runs_the_collision_calibration(tmp_path, monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(calibrate_module, "calibrate_lead", lambda world, data, output: calls.append("lead") or {})
+    monkeypatch.setattr(calibrate_module, "calibrate", lambda world, data, output: calls.append("collision") or {})
+    monkeypatch.setattr(sys, "argv", ["dreamnav", "calibrate", "--world", "w.pt", "--data", "d", "--output", "o.pt"])
+    dreamnav.cli.main()
+    assert calls == ["collision"]
