@@ -730,13 +730,13 @@ All flights are arm B, the part 11 command with only the checkpoint changed: `--
 - **S1.** `B-mpc-s1` completes more courses than `B-400k-s1`, and `B-mpc-s2` more than `B-400k-s2`.
   Expected: the step is a property of the training data, not of seed 0. Significance of each pair is
   reported, not predicted.
-  Result:
+  Result: **holds** — `B-mpc-s1` 57/75 against `B-400k-s1` 53/75 (10 courses only `B-400k-s1`, 14 only `B-mpc-s1`; p = 0.54); `B-mpc-s2` 64/75 against `B-400k-s2` 57/75 (7 only `B-400k-s2`, 14 only `B-mpc-s2`; p = 0.19). The direction holds for both seeds; neither pair is significant.
 - **S2.** Each of `B-mpc-s1` and `B-mpc-s2` completes at least 62; each of `B-400k-s1` and `B-400k-s2`
   completes 45 to 66.
-  Result:
+  Result: **fails** — `B-mpc-s1` completes 57, below 62. `B-mpc-s2` 64, `B-400k-s1` 53 and `B-400k-s2` 57 are inside their ranges.
 - **S3.** Over all three training seeds, the lowest `mixed+mpc` count is above the highest `mixed-400k`
   count (the two sets of counts do not overlap). Held with less confidence than S1.
-  Result:
+  Result: **fails** — `mixed+mpc` counts are 71, 57, 64 and `mixed-400k` counts are 56, 53, 57: the lowest `mixed+mpc` count equals the highest `mixed-400k` count, so the two sets touch.
 
 If S1 fails for either seed, the part 11 reading "planner-flown data is the step that matters" is
 weakened to "shown for one training seed, not reproduced", and the results say so. Collisions and
