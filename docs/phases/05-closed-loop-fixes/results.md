@@ -433,3 +433,44 @@ What this shows and does not:
 - This is one seed, one training run, 400,000 transitions and untuned hyperparameters. Mean episode reward was
   still rising in the last logged updates. It says this PPO at this budget does not fly these courses; it does
   not say PPO cannot.
+
+## PPO at a longer budget
+
+Added after phase 05 closed, at the user's instruction, to answer the objection that the 400,000-transition
+PPO was only undertrained. Set-up and predictions R1–R4 were committed before training (`predictions.md`
+part 7, `beab041`).
+
+**Five times the budget, three seeds: still no course completed.**
+
+- Training: `dreamnav train-ppo --scenario challenge --transitions 2000000 --envs 4 --seed S` for S = 0, 1,
+  2; code and hyperparameters unchanged; 2,002,944 transitions each, about 77 minutes each, one run per
+  seed, no rerun. Policies and logs in `runs/ppo-challenge-2m/seedS/`.
+- Flight: each seed's end-of-training policy on the same 75 validation courses (ids 1350000–1350074), to
+  `runs/phase05/PPO-2m-sS`; 75 rows each, ids checked. Comparison in `runs/phase05/compare-ppo-2m.json`.
+
+| PPO, 2M transitions | success | collision | timeout | courses reaching waypoint 1 / 2 | training reward: start, at 400k, end |
+|---|---|---|---|---|---|
+| seed 0 | 0/75 | 51 | 24 | 8 / 1 | −33.4, −18.8, −18.1 |
+| seed 1 | 0/75 | 44 | 31 | 10 / 0 | −32.8, −19.4, −21.6 |
+| seed 2 | 0/75 | 37 | 38 | 3 / 1 | −33.0, −21.2, −23.2 |
+
+Training reward is the mean of ten consecutive log rows (mean episode reward on training courses).
+
+![PPO training reward against transitions, three seeds](ppo_learning_curves.png)
+
+The curves rise until about 400,000 to 500,000 transitions and are flat or slightly falling for the
+remaining 1.5 million, in all three seeds (`scripts/ppo_learning_curves.py`; figure 5 of the project).
+
+Predictions: R1 holds (no seed above A's 12), R2 holds (each seed is significantly worse than A, 0 against
+12, p = 0.00049), R3 holds (each significantly worse than B). R4 fails: at least one seed was predicted to
+complete at least one course, and none did.
+
+What this shows and does not:
+
+- The 0/75 at 400,000 transitions was not a matter of stopping early. More of the same training does not
+  help: the reward stops improving at about the point where the first run ended.
+- This is PPO at this budget: 2,000,000 transitions, the default network and hyperparameters, no tuning,
+  no curriculum, no reward change. It does not show that PPO cannot fly these courses.
+- A against PPO is the like-for-like comparison (both read only the observation): 12 against 0 of 75.
+- The same six arms were then flown once on the 100 reserved test courses:
+  [final confirmation](../../final-confirmation.md).
