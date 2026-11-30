@@ -409,3 +409,38 @@ At the user's instruction, after arms A, B and C were seen and scored. Explorato
   Result: **fails** — PPO is worse than A: 0/75 against 12/75, discordant 12–0, p = 0.00049 (Newcombe −0.259 to −0.078).
 - **Q3.** PPO completes at most 15 of 75 courses. Fails above 15.
   Result: **holds** — 0 of 75.
+
+## Part 7 — PPO on the challenge courses at a longer budget, three seeds (committed 2026-11-29, before any of these runs was trained or flown)
+
+At the user's instruction, after part 6 was scored. Part 6 was one seed at 400,000 transitions with the
+training reward still rising, which leaves open that PPO was only undertrained. Parts 1–6 stay frozen; the
+part 6 run and its 0/75 stay as reported.
+
+### Set-up (fixed here)
+
+- Training: `dreamnav train-ppo --scenario challenge --transitions 2000000 --envs 4 --seed S --output
+  runs/ppo-challenge-2m/seedS` for S = 0, 1, 2. Code and hyperparameters unchanged from part 6. 2,000,000
+  is five times the part 6 budget and five times the world model's training transitions; it was chosen
+  before any run and is not extended after seeing results. One run per seed, no tuning; a rerun for any
+  reason other than a crash of the command is recorded as such.
+- Flight: each seed's final policy on the same 75 validation courses (ids 1350000–1350074),
+  `--controllers ppo --seed 0`, to `runs/phase05/PPO-2m-sS`. No checkpoint selection: only the policy at
+  the end of training is flown.
+- Analysis: `scripts/nav_compare.py` per seed against A and B (exact McNemar, two-sided, p < 0.05; a null
+  result is "not shown"). Reported per seed and as the range over seeds, never pooled as 225 courses.
+  Whatever the outcome, it is reported as "PPO at this budget".
+- Learning curves: the training log's mean episode reward against transitions, one line per seed, one
+  figure. This is figure 5 of the project.
+
+### Predictions
+
+- **R1.** No seed completes more than 12 of 75 courses (A's count). Fails if any seed does.
+  Result:
+- **R2.** No seed is significantly better than A on success. Fails if any seed's PPO-vs-A success test is
+  significant with PPO ahead.
+  Result:
+- **R3.** Every seed has significantly fewer successes than B.
+  Result:
+- **R4.** At least one seed completes at least 1 course (the longer budget is not another 0 across the
+  board). Fails if all three seeds complete 0.
+  Result:
