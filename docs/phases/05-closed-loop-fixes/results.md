@@ -317,6 +317,11 @@ what the veto would have done without it acting.
   those, as it cost A one course in arm C.
 - This is a count of what the veto would have changed, not a result. Whether B with the veto applied
   finishes more courses has not been flown.
+- **Future work, not done in this phase (user's decision, 2026-11-29): B with the veto applied.** The most
+  it could add is 8 courses (67 to 75); the veto would also act in 50 of B's 67 successes, so a net loss
+  is as plausible as a gain; and 5 of the 8 crashes were above the stop table's top speed, where the veto
+  acts too late. It would need a new controller (the veto applies only to `mpc+veto`), predictions
+  registered before the flight, and a gate rerun.
 
 ### Reading C
 
