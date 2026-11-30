@@ -1,3 +1,5 @@
+"""Arm B (mpc+subgoal): privileged route subgoals. Reads the map A* path (env.paths) and the true position."""
+
 import numpy as np
 
 from .evaluate import Controller
