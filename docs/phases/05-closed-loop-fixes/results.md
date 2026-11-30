@@ -672,3 +672,41 @@ Seed 1 of one model and seed 1 of the other share only the seed number. All nine
 scoring file.
 
 Scoring: `runs/exploratory/compare-part12.json`. No figure was added.
+
+### Arm B with the other training seeds of the final model
+
+Run on 2026-11-30 after check 7 was seen. Predictions T1–T3 were committed first (`predictions.md` part 13,
+commit `623dc57`), before any flight. No code change, no training and no calibration fit: seeds 1 and 2 of
+`mixed+mpc-lead5` come from the stage W matrix and had not been flown. Same 75 validation challenge
+courses, one pass each, so this is **exploratory**.
+
+**8. Seeds 1 and 2 of the final model under arm B.** Check 7 showed that `mixed+mpc`, the same training
+data without the lead head, completes 71, 57 and 64 courses depending on the training seed. The phase 05
+model is seed 0 of `mixed+mpc-lead5`. Both flights below are the phase 05 arm B command with only the
+checkpoint changed.
+
+| training seed | `mixed+mpc-lead5` success | Wilson 95% | collision | against arm A (12/75) | `mixed+mpc` (check 7) | only lead5 / only `mixed+mpc` |
+|---|---|---|---|---|---|---|
+| 0 (phase 05 arm B) | 67/75 | 0.803–0.945 | 8 | 0 / 55, p = 5.6e-17 | 71/75 | 3 / 7, p = 0.34 |
+| 1 | 69/75 | 0.836–0.963 | 6 | 1 / 58, p = 2.1e-16 | 57/75 | 14 / 2, p = 0.0042 |
+| 2 | 69/75 | 0.836–0.963 | 6 | 1 / 58, p = 2.1e-16 | 64/75 | 8 / 3, p = 0.23 |
+| mean | 68.3 | n/a | 6.7 | n/a | 64.0 | n/a |
+
+"Against arm A" is "courses only A completed / courses only this flight completed". No flight timed out.
+
+- **The arm B result does not depend on the training seed of the final model** (T1 and T2 hold). The
+  three seeds complete 67, 69 and 69 courses; no pair of them differs (p at least 0.77), and each is far
+  above arm A. The concern raised in check 7 for the final model is not borne out.
+- **The final model is steadier across seeds than `mixed+mpc`** (67 to 69 against 57 to 71). At seed 1
+  the model with the lead head completes 12 more courses than the one without, and that pair is
+  significant (T3 fails).
+- **Check 6's reading of the lead head is weakened.** "The lead head does not help plain flying" rested
+  on seed 0, the one seed where `mixed+mpc` flew best. Over three seeds the model with the lead head
+  averages 68.3 against 64.0 and is better at two of three seeds. That training with the lead head makes
+  the model more reliable for flying is suggested, not shown: it is one significant pair out of three,
+  on courses that have carried many comparisons, and arm B still does not use the lead head to act.
+
+Limits. Three seeds per side are too few for a test across seeds; the across-seed reading is descriptive.
+The stopping table was built for the seed 0 model; in arm B it only logs.
+
+Scoring: `runs/exploratory/compare-part13.json`. No figure was added.
