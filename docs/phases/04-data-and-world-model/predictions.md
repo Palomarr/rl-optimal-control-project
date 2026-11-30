@@ -689,3 +689,55 @@ step:
 
 Collisions and timeouts for every pair, and every other pair on the ladder, are reported without a
 prediction.
+
+## Part 12 — the planner-flown data step across training seeds (committed 2026-11-30, before any of these flights)
+
+At the user's instruction (2026-11-30), after the part 11 results were seen. Parts 1–11 stay frozen. No
+code change, no model training and no calibration fit: the four checkpoints below were trained and
+calibrated in stage W and have not been flown. The results are **exploratory**. Same rules as parts 9 to
+11: `--scenario challenge --split val --layout-offset 350000 --episodes 75 --seed 0` (ids
+1350000–1350074), one pass each, output under `runs/exploratory/`, a flight repeated only if its command
+crashes before writing results; `scripts/nav_compare.py`, Wilson 95% intervals, exact two-sided McNemar,
+p < 0.05; a null result is "not shown". These 75 courses have now carried many comparisons, so a chance
+finding is more likely than in a single planned test.
+
+Question: part 11 found one significant step on the ladder, `B-400k` 56/75 to `B-mpc` 71/75
+(p = 0.00073), and named its limit: each side is a single trained model (seed 0). Does the step hold for
+the other two training seeds?
+
+### Set-up (fixed here)
+
+All flights are arm B, the part 11 command with only the checkpoint changed: `--controllers mpc+subgoal
+--world CKPT --stop-table runs/phase05/stopping-table.json --step-log`.
+
+| name | checkpoint | training data |
+|---|---|---|
+| `B-400k-s1` | `world-v2-matrix/mixed-400k/seed1/world-cal.pt` | mixed, no planner-flown data |
+| `B-400k-s2` | `world-v2-matrix/mixed-400k/seed2/world-cal.pt` | same |
+| `B-mpc-s1` | `world-v2-matrix/mixed+mpc/seed1/world-cal.pt` | mixed plus planner-flown |
+| `B-mpc-s2` | `world-v2-matrix/mixed+mpc/seed2/world-cal.pt` | same |
+
+- Seed 0 of each is the part 11 flight (`B-400k` 56/75, `B-mpc` 71/75); it is not flown again.
+- The training seed changes the model's initial weights and batch order, not the training set. The flight
+  seed stays 0, so every flight meets the same 75 courses and the same planner sampling seed.
+- Seed 1 of one model and seed 1 of the other share only the seed number. The same-seed pairs (s1 with
+  s1, s2 with s2) are the pairs named in the predictions; the two cross pairs are reported as well.
+- Three seeds per side are too few for a test across seeds. The across-seed reading is descriptive:
+  the three counts on each side, and whether the two sets of counts overlap.
+
+### Predictions
+
+- **S1.** `B-mpc-s1` completes more courses than `B-400k-s1`, and `B-mpc-s2` more than `B-400k-s2`.
+  Expected: the step is a property of the training data, not of seed 0. Significance of each pair is
+  reported, not predicted.
+  Result:
+- **S2.** Each of `B-mpc-s1` and `B-mpc-s2` completes at least 62; each of `B-400k-s1` and `B-400k-s2`
+  completes 45 to 66.
+  Result:
+- **S3.** Over all three training seeds, the lowest `mixed+mpc` count is above the highest `mixed-400k`
+  count (the two sets of counts do not overlap). Held with less confidence than S1.
+  Result:
+
+If S1 fails for either seed, the part 11 reading "planner-flown data is the step that matters" is
+weakened to "shown for one training seed, not reproduced", and the results say so. Collisions and
+timeouts for every pair are reported without a prediction.
