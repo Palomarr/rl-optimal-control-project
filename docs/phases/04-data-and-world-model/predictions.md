@@ -435,12 +435,65 @@ part 6 run and its 0/75 stay as reported.
 ### Predictions
 
 - **R1.** No seed completes more than 12 of 75 courses (A's count). Fails if any seed does.
-  Result:
+  Result: **holds** — seeds 0, 1 and 2 each completed 0 of 75 (`compare-ppo-2m.json`).
 - **R2.** No seed is significantly better than A on success. Fails if any seed's PPO-vs-A success test is
   significant with PPO ahead.
-  Result:
+  Result: **holds** — every seed is significantly worse than A: 0/75 against 12/75, discordant 12–0, p = 0.00049.
 - **R3.** Every seed has significantly fewer successes than B.
-  Result:
+  Result: **holds** — every seed 0/75 against B's 67/75, p < 1e-15.
 - **R4.** At least one seed completes at least 1 course (the longer budget is not another 0 across the
   board). Fails if all three seeds complete 0.
+  Result: **fails** — all three seeds completed 0 courses. Five times the budget did not produce a single success.
+
+## Part 8 — final confirmation on the reserved test courses (committed 2026-11-30, before any test course was flown)
+
+At the user's instruction (2026-11-29). The phase 05 spec forbade test-split flights; this is a separate,
+final step after phase 05 closed, recorded in its own note (`docs/final-confirmation.md`). Parts 1–7 stay
+frozen. The 100 test courses (challenge, ids 2450000–2450099) have never been flown and are flown once.
+
+### Set-up (fixed here)
+
+- Arms, all on the same 100 courses, one flight each, `--scenario challenge --split test --layout-offset
+  450000 --episodes 100 --seed 0`:
+  A `mpc`, B `mpc+subgoal`, C `mpc+veto` with the same checkpoint (`world-v2-matrix/mixed+mpc-lead5/seed0/
+  world-cal.pt`), stop table and flags as the validation flights; and the three part 7 PPO policies
+  (`runs/ppo-challenge-2m/seed0|1|2/ppo.zip`, 2,002,944 transitions each). Output `runs/final-confirmation/`.
+- No code or parameter change between the validation flights and this run: the code tree is the one that
+  passed the phase 05 gates (no commit since then touches `dreamnav/` or `scripts/`), and the flight script
+  refuses to run on a dirty tree.
+- One pass. An arm is reflown only if its command crashes before writing results, and that is recorded.
+  No arm is added, dropped or tuned after any test result is seen.
+- Analysis: `scripts/nav_compare.py` on the six runs; Wilson 95% intervals; exact two-sided McNemar,
+  p < 0.05; a null result is "not shown", not a reversal.
+- "Inside the validation interval" means the test success rate lies within the arm's Wilson 95% interval
+  from its 75 validation courses. In counts out of 100:
+
+| arm | validation | Wilson 95% | test successes that count as inside |
+|---|---|---|---|
+| A `mpc` | 12/75 | 0.094–0.259 | 10 to 25 |
+| B `mpc+subgoal` | 67/75 | 0.803–0.945 | 81 to 94 |
+| C `mpc+veto` | 20/75 | 0.180–0.376 | 18 to 37 |
+| PPO seed 0 | 0/75 | 0.000–0.049 | 0 to 4 |
+| PPO seed 1 | 0/75 | 0.000–0.049 | 0 to 4 |
+| PPO seed 2 | 0/75 | 0.000–0.049 | 0 to 4 |
+
+  This check does not allow for the test sample's own noise, so an arm can fall just outside by chance;
+  a miss is reported with both intervals.
+
+### Predictions
+
+- **T1.** A's test success count is 10 to 25.
   Result:
+- **T2.** B's test success count is 81 to 94.
+  Result:
+- **T3.** C's test success count is 18 to 37.
+  Result:
+- **T4.** Each PPO seed's test success count is 0 to 4. Fails if any seed is outside.
+  Result:
+- **T5.** B has more successes than A, significant.
+  Result:
+- **T6.** A has more successes than each PPO seed, significant for all three. Fails if any seed's test is
+  not significant or has PPO ahead.
+  Result:
+
+C against A is reported without a prediction.
