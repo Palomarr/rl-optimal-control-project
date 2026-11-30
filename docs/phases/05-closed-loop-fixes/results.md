@@ -630,3 +630,45 @@ of transitions (400,242 and 400,264), so the planner-flown step is not an effect
 
 Scoring: `runs/exploratory/compare-part11.json`; calibrated old model in `runs/exploratory/old-cal/`. No
 figure was added.
+
+### The planner-flown data step across training seeds
+
+Run on 2026-11-30 after check 6 was seen. Predictions S1–S3 were committed first (`predictions.md` part 12,
+commit `7abc686`), before any flight. No code change, no training and no calibration fit: seeds 1 and 2 of
+`mixed-400k` and `mixed+mpc` come from the stage W matrix and had not been flown. Same 75 validation
+challenge courses, one pass each, so this is **exploratory**.
+
+**7. Seeds 1 and 2 of the two models on either side of the significant step.** Check 6 compared one
+trained model per side (seed 0). Every flight below is the arm B command of check 6 with only the
+checkpoint changed; seed 0 is the check 6 flight and was not flown again.
+
+| training seed | `mixed-400k` success | collision | `mixed+mpc` success | collision | only `mixed-400k` / only `mixed+mpc` |
+|---|---|---|---|---|---|
+| 0 (check 6) | 56/75 (0.638–0.831) | 18 | 71/75 (0.871–0.979) | 4 | 2 / 17, p = 0.00073 |
+| 1 | 53/75 (0.596–0.798) | 21 | 57/75 (0.652–0.842) | 17 | 10 / 14, p = 0.54 |
+| 2 | 57/75 (0.652–0.842) | 18 | 64/75 (0.756–0.916) | 11 | 7 / 14, p = 0.19 |
+| mean | 55.3 | 19.0 | 64.0 | 10.7 | n/a |
+
+Intervals are Wilson 95%. One course timed out in each of `mixed-400k` seeds 0 and 1 and `mixed+mpc` seed 1.
+
+- **The direction holds for all three seeds, the size does not** (S1 holds; S2 and S3 fail). The model
+  trained with planner-flown data completes more courses at every seed, but the gain is 15, 4 and 7
+  courses, and only the seed 0 pair is significant.
+- **Seed 0 of `mixed+mpc` is the best of its three seeds.** It differs from seed 1 of the same model by
+  14 courses (3 only seed 1, 17 only seed 0; p = 0.0026). The spread between training seeds of one model
+  (57 to 71) is as large as the step check 6 reported. The three `mixed-400k` seeds agree closely (53 to
+  57; no pair differs, p at least 0.58).
+- **This weakens check 6.** "Planner-flown data is the step that matters" rested on the most favourable
+  seed. What the three seeds support is: planner-flown data helps on average (about 9 courses, 55.3 to
+  64.0), with a size that depends strongly on the training seed and is not shown for seeds 1 and 2 taken
+  alone. The other steps of the ladder (calibration, more data, lead head) were flown at seed 0 only, so
+  their nulls carry the same limit.
+- **It also bears on the final model.** The phase 05 model (`mixed+mpc-lead5`, 67/75 here) is a seed 0
+  model with the same training data as `mixed+mpc`. Its seeds 1 and 2 exist in the stage W matrix but were not flown, so how much of the
+  arm B result depends on that seed is not known.
+
+Limits. Three seeds per side are too few for a test across seeds; the across-seed reading is descriptive.
+Seed 1 of one model and seed 1 of the other share only the seed number. All nine cross pairs are in the
+scoring file.
+
+Scoring: `runs/exploratory/compare-part12.json`. No figure was added.
