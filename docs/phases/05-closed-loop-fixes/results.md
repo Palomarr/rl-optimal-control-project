@@ -380,3 +380,51 @@ challenge `episodes.csv` identical to the phase 04 golden; G3 training half iden
 (`train-mixed-2ep-a`); G5 range check exit 0; G6 run outputs git-ignored and `git status -- data runs` empty.
 The G3 forecast half was skipped on purpose: spec §2 forbids `eval-world --split test` in this phase, and no
 training or model code changed.
+
+## PPO on challenge
+
+Exploratory, at the user's instruction after A, B and C were scored; set-up and predictions Q1–Q3 were
+committed first (`predictions.md` part 6, `7aa925e`). Not in the phase 05 spec.
+
+**The challenge-trained PPO completed none of the 75 courses.** It crashed on 25 and ran out the 60 s clock
+on 50.
+
+- Training: `dreamnav train-ppo --scenario challenge --transitions 400000 --envs 4 --seed 0`, code unchanged,
+  401,408 transitions in 789 s, one run, no rerun, no tuning. `runs/ppo-challenge/ppo.zip` sha256
+  `c6448f0bb1a8093766d359b01f019ffc9a78035027b6720f00522e526485213b`.
+- Flight: the same 75 validation courses as A–C (ids 1350000–1350074), `--controllers ppo --seed 0`, to
+  `runs/phase05/PPO`; 75 rows, ids checked. Reference with no prediction: the sparse-trained
+  `runs/ppo/ppo.zip` (200,704 transitions, sha256 `9ddbb4f4…a8db`) on the same courses, to
+  `runs/phase05/PPO-sparse`; the command accepted it.
+- Comparison: `runs/phase05/compare-ppo.json` (A, B, C, PPO; `compare.json` is untouched).
+
+| arm | success (Wilson 95%) | collision (Wilson 95%) | timeout | mean waypoints (of 3) |
+|---|---|---|---|---|
+| PPO, challenge-trained | 0/75 = 0.000 (0.000–0.049) | 25/75 = 0.333 (0.237–0.446) | 50 | 0.19 |
+| PPO, sparse-trained (reference) | 0/75 = 0.000 (0.000–0.049) | 63/75 = 0.840 (0.741–0.906) | 12 | 0.20 |
+| A `mpc` (from T8) | 12/75 = 0.160 (0.094–0.259) | 62/75 = 0.827 (0.726–0.896) | 1 | 0.97 |
+
+Paired by course against the challenge-trained PPO (difference = PPO − first, Newcombe 95% interval, exact
+two-sided McNemar):
+
+| pair | outcome | only first / only PPO | difference | interval | p |
+|---|---|---|---|---|---|
+| A vs PPO | success | 12 / 0 | −0.160 | −0.259 to −0.078 | 0.00049 |
+| A vs PPO | collision | 43 / 6 | −0.493 | −0.619 to −0.333 | 5.7e-08 |
+| A vs PPO | timeout | 0 / 49 | +0.653 | 0.531 to 0.749 | < 1e-14 |
+| B vs PPO | success | 67 / 0 | −0.893 | −0.945 to −0.791 | < 1e-15 |
+| C vs PPO | success | 20 / 0 | −0.267 | −0.376 to −0.167 | 1.9e-06 |
+
+Predictions: Q1 holds (fewer successes than B). Q2 fails: PPO was predicted to be no different from A and is
+worse, 0 against 12. Q3 holds (at most 15).
+
+What this shows and does not:
+
+- PPO crashes less than A (25 against 62) but only because it does not get anywhere: it reached the first
+  waypoint on 14 courses and the second on none, while flying 29.4 m per course on average against A's
+  5.6 m. It wanders and times out.
+- Training on the challenge courses changed how PPO fails, not whether it succeeds: the sparse-trained
+  PPO crashes on 63 of the same courses, the challenge-trained one on 25, and both complete none.
+- This is one seed, one training run, 400,000 transitions and untuned hyperparameters. Mean episode reward was
+  still rising in the last logged updates. It says this PPO at this budget does not fly these courses; it does
+  not say PPO cannot.
