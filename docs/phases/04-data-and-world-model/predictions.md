@@ -409,3 +409,91 @@ At the user's instruction, after arms A, B and C were seen and scored. Explorato
   Result: **fails** — PPO is worse than A: 0/75 against 12/75, discordant 12–0, p = 0.00049 (Newcombe −0.259 to −0.078).
 - **Q3.** PPO completes at most 15 of 75 courses. Fails above 15.
   Result: **holds** — 0 of 75.
+
+## Part 7 — PPO on the challenge courses at a longer budget, three seeds (committed 2026-11-29, before any of these runs was trained or flown)
+
+At the user's instruction, after part 6 was scored. Part 6 was one seed at 400,000 transitions with the
+training reward still rising, which leaves open that PPO was only undertrained. Parts 1–6 stay frozen; the
+part 6 run and its 0/75 stay as reported.
+
+### Set-up (fixed here)
+
+- Training: `dreamnav train-ppo --scenario challenge --transitions 2000000 --envs 4 --seed S --output
+  runs/ppo-challenge-2m/seedS` for S = 0, 1, 2. Code and hyperparameters unchanged from part 6. 2,000,000
+  is five times the part 6 budget and five times the world model's training transitions; it was chosen
+  before any run and is not extended after seeing results. One run per seed, no tuning; a rerun for any
+  reason other than a crash of the command is recorded as such.
+- Flight: each seed's final policy on the same 75 validation courses (ids 1350000–1350074),
+  `--controllers ppo --seed 0`, to `runs/phase05/PPO-2m-sS`. No checkpoint selection: only the policy at
+  the end of training is flown.
+- Analysis: `scripts/nav_compare.py` per seed against A and B (exact McNemar, two-sided, p < 0.05; a null
+  result is "not shown"). Reported per seed and as the range over seeds, never pooled as 225 courses.
+  Whatever the outcome, it is reported as "PPO at this budget".
+- Learning curves: the training log's mean episode reward against transitions, one line per seed, one
+  figure. This is figure 5 of the project.
+
+### Predictions
+
+- **R1.** No seed completes more than 12 of 75 courses (A's count). Fails if any seed does.
+  Result: **holds** — seeds 0, 1 and 2 each completed 0 of 75 (`compare-ppo-2m.json`).
+- **R2.** No seed is significantly better than A on success. Fails if any seed's PPO-vs-A success test is
+  significant with PPO ahead.
+  Result: **holds** — every seed is significantly worse than A: 0/75 against 12/75, discordant 12–0, p = 0.00049.
+- **R3.** Every seed has significantly fewer successes than B.
+  Result: **holds** — every seed 0/75 against B's 67/75, p < 1e-15.
+- **R4.** At least one seed completes at least 1 course (the longer budget is not another 0 across the
+  board). Fails if all three seeds complete 0.
+  Result: **fails** — all three seeds completed 0 courses. Five times the budget did not produce a single success.
+
+## Part 8 — final confirmation on the reserved test courses (committed 2026-11-30, before any test course was flown)
+
+At the user's instruction (2026-11-29). The phase 05 spec forbade test-split flights; this is a separate,
+final step after phase 05 closed, recorded in its own note (`docs/final-confirmation.md`). Parts 1–7 stay
+frozen. The 100 test courses (challenge, ids 2450000–2450099) have never been flown and are flown once.
+
+### Set-up (fixed here)
+
+- Arms, all on the same 100 courses, one flight each, `--scenario challenge --split test --layout-offset
+  450000 --episodes 100 --seed 0`:
+  A `mpc`, B `mpc+subgoal`, C `mpc+veto` with the same checkpoint (`world-v2-matrix/mixed+mpc-lead5/seed0/
+  world-cal.pt`), stop table and flags as the validation flights; and the three part 7 PPO policies
+  (`runs/ppo-challenge-2m/seed0|1|2/ppo.zip`, 2,002,944 transitions each). Output `runs/final-confirmation/`.
+- No code or parameter change between the validation flights and this run: the code tree is the one that
+  passed the phase 05 gates (no commit since then touches `dreamnav/` or `scripts/`), and the flight script
+  refuses to run on a dirty tree.
+- One pass. An arm is reflown only if its command crashes before writing results, and that is recorded.
+  No arm is added, dropped or tuned after any test result is seen.
+- Analysis: `scripts/nav_compare.py` on the six runs; Wilson 95% intervals; exact two-sided McNemar,
+  p < 0.05; a null result is "not shown", not a reversal.
+- "Inside the validation interval" means the test success rate lies within the arm's Wilson 95% interval
+  from its 75 validation courses. In counts out of 100:
+
+| arm | validation | Wilson 95% | test successes that count as inside |
+|---|---|---|---|
+| A `mpc` | 12/75 | 0.094–0.259 | 10 to 25 |
+| B `mpc+subgoal` | 67/75 | 0.803–0.945 | 81 to 94 |
+| C `mpc+veto` | 20/75 | 0.180–0.376 | 18 to 37 |
+| PPO seed 0 | 0/75 | 0.000–0.049 | 0 to 4 |
+| PPO seed 1 | 0/75 | 0.000–0.049 | 0 to 4 |
+| PPO seed 2 | 0/75 | 0.000–0.049 | 0 to 4 |
+
+  This check does not allow for the test sample's own noise, so an arm can fall just outside by chance;
+  a miss is reported with both intervals.
+
+### Predictions
+
+- **T1.** A's test success count is 10 to 25.
+  Result: **fails, by one course** — A 9/100, one below the 10 to 25 range. Test Wilson interval 0.048–0.162 overlaps the validation interval 0.094–0.259.
+- **T2.** B's test success count is 81 to 94.
+  Result: **holds** — B 84/100.
+- **T3.** C's test success count is 18 to 37.
+  Result: **holds** — C 23/100.
+- **T4.** Each PPO seed's test success count is 0 to 4. Fails if any seed is outside.
+  Result: **holds** — seeds 0, 1 and 2 each 0/100.
+- **T5.** B has more successes than A, significant.
+  Result: **holds** — B 84, A 9; 76 courses only B completed, 1 only A; exact McNemar p < 1e-15 (`runs/final-confirmation/compare.json`).
+- **T6.** A has more successes than each PPO seed, significant for all three. Fails if any seed's test is
+  not significant or has PPO ahead.
+  Result: **holds** — A 9, each PPO seed 0; discordant 9–0, p = 0.0039 for all three seeds.
+
+C against A is reported without a prediction.
