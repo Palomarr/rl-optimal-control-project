@@ -497,9 +497,11 @@ The veto acted on 13 steps in the whole run and caused no timeout. The retrained
 threshold (0.232 against 0.85) flies sparse courses as well as the old one. With 75 courses a loss of a
 few percent could not be seen.
 
-Arm B (`mpc+subgoal`) could not be flown: sparse courses carry no route (`env.paths` is `None`), and the
-command crashed at the first course before writing a result (`dreamnav/route_subgoals.py:80`). Flying B on
-sparse courses needs a code change, so X2 is not tested.
+Arm B (`mpc+subgoal`) was not flown, and X2 is recorded as not applicable. Sparse courses carry no route
+(`env.paths` is `None`), so the command crashed at the first course before writing a result
+(`dreamnav/route_subgoals.py:80`). The only sensible code change makes the subgoal equal to the plain
+waypoint when a course has no route. B would then fly exactly as A does, and A already completed 75 of 75,
+so the flight would test the new fallback code and nothing about the method. The code was left unchanged.
 
 **2. Old model on arm A's courses: does the retrained model fly better?** Yes, on these courses.
 
@@ -511,8 +513,8 @@ sparse courses needs a code change, so X2 is not tested.
 9 courses were completed only by A and none only by the old model (exact McNemar p = 0.0039); collisions
 62 against 72 (p = 0.0020). This was predicted to be a null (X5), and that prediction failed. The two
 models differ in training data, the lead head, calibration and the risk threshold at once, so the gain
-belongs to the retrained model as a whole and cannot be credited to the new data alone. Both remain far
-below arm B (67/75).
+belongs to the retrained package as a whole and cannot be credited to the new data alone. Both remain far
+below arm B (67/75). The check reused the 75 validation courses, so it is exploratory.
 
 **3. Longer planning horizon: does looking further ahead help?** No. It does not help at 20 and it hurts
 at 30.
@@ -527,9 +529,14 @@ Horizon 20 is not shown to differ from horizon 10 (X6 holds). Horizon 30 is sign
 predicted "not significant" and fails; the direction is the one expected). Planning time grew in proportion
 to the horizon and no step missed the 100 ms deadline (highest per-course 95th percentile 62.9 ms), so
 the result is not an effect of slow planning (X8 holds). The planner fell back more often as the horizon
-grew. This fits the phase 05 reading that arm A fails for lack of a route, not for lack of look-ahead:
-the model was trained with 5-step rollouts, and the same 128 candidates must cover a longer action
-sequence.
+grew.
+
+What this changes: the 1-second horizon is not the bottleneck. The planner lacks a route, and a longer
+horizon with this model does not supply one. Two explanations fit the drop, and this check cannot separate
+them. First, model error compounds over more steps (the model was trained with 5-step rollouts). Second,
+the candidate count was not scaled with the horizon: the same 128 candidates were spread over an action
+sequence up to three times as long, so the search got thinner. The check reused the 75 validation courses,
+so it is exploratory.
 
 Scoring: `runs/exploratory/compare-sparse.json`, `runs/exploratory/compare-challenge.json`
 (`scripts/nav_compare.py`). No figure was added.
