@@ -292,6 +292,32 @@ B succeeded on every course A did and on 55 more; no course went the other way. 
   route.
 - B's 8 failures are all collisions, and all 8 are courses where A also failed.
 
+### B's 8 failures
+
+Read from B's step log (`runs/phase05/B/steps.csv`); B flew with the veto in shadow mode, so the log records
+what the veto would have done without it acting.
+
+| course | steps flown | waypoints | veto firing, final consecutive steps | of last 5 steps, veto would change | max speed in last 5 steps (m/s) |
+|---|---|---|---|---|---|
+| 1350008 | 160 | 2 | 4 | 1 | 1.789 |
+| 1350013 | 62 | 1 | 3 | 3 | 1.701 |
+| 1350018 | 129 | 2 | 4 | 4 | 1.135 |
+| 1350020 | 137 | 2 | 4 | 3 | 0.553 |
+| 1350024 | 120 | 2 | 3 | 2 | 0.826 |
+| 1350039 | 87 | 2 | 2 | 1 | 1.829 |
+| 1350046 | 19 | 0 | 4 | 3 | 0.875 |
+| 1350064 | 96 | 2 | 2 | 3 | 1.420 |
+
+- All 8 are collisions. In all 8 the shadow veto was firing on the last 2 to 4 steps before impact and would
+  have changed the command on 1 to 4 of the last 5 steps.
+- 5 of the 8 were flying faster than 1.116 m/s, the top row of the stop table, in those last 5 steps. The
+  table is flat above that speed, so the veto's stopping distance is too short there.
+- The veto would also have acted in flights that succeeded without it: in 50 of B's 67 successes it would
+  have changed at least one step (median 3 steps over all 67, most 11). Applying it could cost some of
+  those, as it cost A one course in arm C.
+- This is a count of what the veto would have changed, not a result. Whether B with the veto applied
+  finishes more courses has not been flown.
+
 ### Reading C
 
 The veto's effect is reported per outcome, because the three move differently:
@@ -348,3 +374,9 @@ T3d 29/29, T4a 24/24; the per-task sections give the survivors that led to added
 and the take-overs. Live smokes: T3b (C, collision at 4.0 s), T4a (B, success 3/3), T4b (A, byte-identical
 to the frozen log), T5 (C); the T6b smoke and the re-diff of the B golden after T6b were not run because
 T6b was not built. Checkpoint sha256 `47598535…e2d1`, stop table `7ff36e79…410c` (full values in T4b).
+
+Gates at `7aa925e`, after the last code change: full suite 468 passed; `dreamnav smoke` exit 0; G2 sparse and
+challenge `episodes.csv` identical to the phase 04 golden; G3 training half identical to the golden
+(`train-mixed-2ep-a`); G5 range check exit 0; G6 run outputs git-ignored and `git status -- data runs` empty.
+The G3 forecast half was skipped on purpose: spec §2 forbids `eval-world --split test` in this phase, and no
+training or model code changed.
