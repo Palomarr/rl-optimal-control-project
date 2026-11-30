@@ -623,3 +623,69 @@ such a setting would not run at 10 Hz on this machine.
 
 Collisions and timeouts for every pair, `B-old` against A and against `old-challenge`, and the two scaled
 flights against each other are reported without a prediction.
+
+## Part 11 — which part of the retraining helps arm B (committed 2026-11-30, before the calibration fit and before any of these flights)
+
+At the user's instruction (2026-11-30), after the part 10 results were seen. Parts 1–10 stay frozen. No
+code change and no model training; one Platt calibration fit of the old model is new. The results are
+**exploratory**. Same rules as parts 9 and 10: `--scenario challenge --split val --layout-offset 350000
+--episodes 75 --seed 0` (ids 1350000–1350074), one pass each, output under `runs/exploratory/`, a flight
+repeated only if its command crashes before writing results; `scripts/nav_compare.py`, Wilson 95%
+intervals, exact two-sided McNemar, p < 0.05; a null result is "not shown". These 75 courses have now
+carried many comparisons, so a chance finding is more likely than in a single planned test.
+
+Question: part 10 found that with route subgoals the old model completes 49/75 and the final model 67/75.
+The two differ in several ways at once. Which of them carries the gap?
+
+### Code reading done before this part (no flight)
+
+Calibration changes what the planner does, so it cannot be set aside. The risk threshold itself is
+equivalent: the calibrated threshold is the old 0.85 passed through the calibration curve
+(`calibrate.log`: `uncalibrated_threshold` 0.85 gives 0.232 for the final model), and it is only compared
+with the chosen plan's first-step risk (`dreamnav/planner.py:150`). But the calibrated probability also
+enters every candidate's score, as the collision penalty and as the survival factor
+(`dreamnav/planner.py:66`, `:79`, `:85`). A calibration that lowers the probabilities therefore makes the
+planner weigh collisions less against progress.
+
+### Set-up (fixed here)
+
+All flights are arm B: `--controllers mpc+subgoal --world CKPT --stop-table runs/phase05/stopping-table.json
+--step-log`, the phase 05 B command with only the checkpoint changed. They form a ladder, seed 0 at each
+step:
+
+| name | checkpoint | training data | recipe | lead head | calibrated |
+|---|---|---|---|---|---|
+| `B-old` (part 10, 49/75) | `world-matrix/mixed/seed0/world.pt` | mixed, 200,162 transitions | phase 04 baseline | no | no |
+| `B-old-cal` | the same model, calibrated here | same | same | no | yes |
+| `B-400k` | `world-v2-matrix/mixed-400k/seed0/world-cal.pt` | mixed, 400,264 transitions, no planner-flown data | stage W (early stopping) | no | yes |
+| `B-mpc` | `world-v2-matrix/mixed+mpc/seed0/world-cal.pt` | mixed plus planner-flown, 400,242 transitions | stage W | no | yes |
+| B (phase 05, 67/75) | `world-v2-matrix/mixed+mpc-lead5/seed0/world-cal.pt` | same as `B-mpc` | stage W | yes (5 steps) | yes |
+
+- The old model is calibrated with the same command and the same four validation sets as every stage W
+  checkpoint: `dreamnav calibrate --world runs/world-matrix/mixed/seed0/world.pt --data data/val-sparse-v2
+  data/val-challenge-v2 data/val-mpc-sparse data/val-mpc-challenge --output runs/exploratory/old-cal/
+  world-cal.pt`. These sets do not contain the flight courses. The original checkpoint is not modified.
+- Steps of the ladder: `B-old` to `B-old-cal` is calibration alone. `B-old-cal` to `B-400k` is more data
+  of the same kind together with the stage W recipe (not separated). `B-400k` to `B-mpc` is a training
+  set that includes planner-flown data, at nearly the same size. `B-mpc` to B is the lead head.
+- Limits: one training seed per step, so a difference between two steps can be seed noise as much as the
+  named change. `B-old` flew without `--stop-table --step-log`; in arm B these only log, they do not act
+  (`dreamnav/evaluate.py:157` applies the veto only for `mpc+veto` and `mpc+lead-veto`).
+
+### Predictions
+
+- **Z1.** `B-old-cal` against `B-old` is not significant for success, and `B-old-cal` completes 40 to 58.
+  Expected: calibration alone moves little. The direction is not predicted.
+  Result: **holds** — `B-old-cal` 48/75 against `B-old` 49/75; 8 courses only `B-old`, 7 only `B-old-cal`; p = 1.
+- **Z2.** `B-400k` completes 45 to 66 (not above B's 67) and is not significantly different from `B-old`.
+  Expected: more data of the same kind helps a little at most.
+  Result: **holds** — `B-400k` 56/75; against `B-old` 6 courses only `B-old`, 13 only `B-400k`; p = 0.17, not significant.
+- **Z3.** `B-mpc` completes more courses than `B-400k`. Expected: the planner-flown data is the main part
+  of the gain. Significance is reported, not predicted.
+  Result: **holds** — `B-mpc` 71/75 against `B-400k` 56/75; 17 courses only `B-mpc`, 2 only `B-400k`; exact McNemar p = 0.00073, so the difference is significant.
+- **Z4.** `B-mpc` against B is not significant for success, and `B-mpc` completes at least 58. Expected:
+  the lead head adds little to plain flying, since arm B does not use it to act.
+  Result: **holds** — `B-mpc` 71/75 against B 67/75; 7 courses only `B-mpc`, 3 only B; p = 0.34. The model without the lead head completed four more courses, not significant.
+
+Collisions and timeouts for every pair, and every other pair on the ladder, are reported without a
+prediction.
