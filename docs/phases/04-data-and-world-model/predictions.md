@@ -741,3 +741,52 @@ All flights are arm B, the part 11 command with only the checkpoint changed: `--
 If S1 fails for either seed, the part 11 reading "planner-flown data is the step that matters" is
 weakened to "shown for one training seed, not reproduced", and the results say so. Collisions and
 timeouts for every pair are reported without a prediction.
+
+## Part 13 — arm B with the other training seeds of the final model (committed 2026-11-30, before any of these flights)
+
+At the user's instruction (2026-11-30), after the part 12 results were seen. Parts 1–12 stay frozen. No
+code change, no model training and no calibration fit: the two checkpoints below were trained and
+calibrated in stage W and have not been flown. The results are **exploratory**. Same rules as parts 9 to
+12: `--scenario challenge --split val --layout-offset 350000 --episodes 75 --seed 0` (ids
+1350000–1350074), one pass each, output under `runs/exploratory/`, a flight repeated only if its command
+crashes before writing results; `scripts/nav_compare.py`, Wilson 95% intervals, exact two-sided McNemar,
+p < 0.05; a null result is "not shown". These 75 courses have now carried many comparisons, so a chance
+finding is more likely than in a single planned test.
+
+Question: part 12 found that `mixed+mpc` completes 71, 57 and 64 courses under arm B at training seeds
+0, 1 and 2. The phase 05 model is `mixed+mpc-lead5` seed 0 (arm B 67/75). Does the arm B result depend
+on that seed in the same way?
+
+### Set-up (fixed here)
+
+Both flights are the phase 05 arm B command with only the checkpoint changed: `--controllers mpc+subgoal
+--world CKPT --stop-table runs/phase05/stopping-table.json --step-log`.
+
+| name | checkpoint |
+|---|---|
+| `B-lead5-s1` | `world-v2-matrix/mixed+mpc-lead5/seed1/world-cal.pt` |
+| `B-lead5-s2` | `world-v2-matrix/mixed+mpc-lead5/seed2/world-cal.pt` |
+
+- Seed 0 is the phase 05 flight `runs/phase05/B` (67/75); it is not flown again. Arm A is
+  `runs/phase05/A` (12/75, the seed 0 model without route subgoals); it is not flown again either.
+- The stopping table was built for the seed 0 model. In arm B it only logs and does not act
+  (`dreamnav/evaluate.py:157`), so it is kept unchanged.
+- The flight seed stays 0: the same 75 courses and the same planner sampling seed.
+- Three seeds are too few for a test across seeds; the across-seed reading is descriptive.
+
+### Predictions
+
+- **T1.** Each of `B-lead5-s1` and `B-lead5-s2` completes significantly more courses than arm A (12/75).
+  Expected: the headline "route subgoals let the planner complete most challenge courses" does not
+  depend on the training seed.
+  Result:
+- **T2.** Each of `B-lead5-s1` and `B-lead5-s2` completes 52 to 70.
+  Expected: about the spread seen for `mixed+mpc` in part 12.
+  Result:
+- **T3.** Neither flight differs significantly from the `mixed+mpc` flight of the same training seed
+  (`B-mpc-s1` 57/75, `B-mpc-s2` 64/75). Expected: as in part 11, the lead head does not change plain
+  flying. Held with less confidence than T1.
+  Result:
+
+Collisions and timeouts, and the pairs among the three `mixed+mpc-lead5` seeds, are reported without a
+prediction.
