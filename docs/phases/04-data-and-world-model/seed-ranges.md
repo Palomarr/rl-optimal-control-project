@@ -77,6 +77,7 @@ Smokes and timing runs never use the test split.
 ## Probe ranges (nothing kept under `data/`)
 
 1350000–1350074 (val) are the phase 05 courses: flown by all four arms (A, B, C, D) on the same courses, never logged to `data/`.
+The same ids in the **sparse** scenario (different courses) are the exploratory sparse check of 2026-11-30 (`predictions.md` part 9): four `evaluate` flights, never logged to `data/`, output `runs/exploratory/sparse-*`. The challenge ids were also reflown there by the old model and at horizons 20 and 30.
 
 | Ids | Split | Scenario | Use |
 |---|---|---|---|
