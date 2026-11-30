@@ -779,14 +779,14 @@ Both flights are the phase 05 arm B command with only the checkpoint changed: `-
 - **T1.** Each of `B-lead5-s1` and `B-lead5-s2` completes significantly more courses than arm A (12/75).
   Expected: the headline "route subgoals let the planner complete most challenge courses" does not
   depend on the training seed.
-  Result:
+  Result: **holds** — `B-lead5-s1` 69/75 and `B-lead5-s2` 69/75 against arm A 12/75; for each, 1 course only A and 58 only the arm B flight; exact McNemar p = 2.1e-16.
 - **T2.** Each of `B-lead5-s1` and `B-lead5-s2` completes 52 to 70.
   Expected: about the spread seen for `mixed+mpc` in part 12.
-  Result:
+  Result: **holds** — both complete 69, inside 52 to 70.
 - **T3.** Neither flight differs significantly from the `mixed+mpc` flight of the same training seed
   (`B-mpc-s1` 57/75, `B-mpc-s2` 64/75). Expected: as in part 11, the lead head does not change plain
   flying. Held with less confidence than T1.
-  Result:
+  Result: **fails** — `B-lead5-s1` 69/75 against `B-mpc-s1` 57/75: 14 courses only `B-lead5-s1`, 2 only `B-mpc-s1`; p = 0.0042, significant. `B-lead5-s2` 69/75 against `B-mpc-s2` 64/75: 8 against 3; p = 0.23, not significant.
 
 Collisions and timeouts, and the pairs among the three `mixed+mpc-lead5` seeds, are reported without a
 prediction.
