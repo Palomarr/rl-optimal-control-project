@@ -1,0 +1,382 @@
+# Phase 05 results
+
+## T0 — stopping table and blind zone
+
+Code `519e852` (Qwen run `20261129T141847-0c13`, accepted first time). Suite 398 passed (393 + 5).
+Mutation battery: 7 run / 7 killed (diagonal without sqrt 2, commanded stored for steady, decreasing
+order, RuntimeError swallowed, overwrite, no kinematics refresh, FACING azimuth 4). The eighth
+(`performCollisionDetection` missing) is checked in the run below: collision is True at d = 0.05 m.
+
+### Stopping table
+
+`runs/phase05/stopping-table.json`, sha256
+`7ff36e793312f04f06dfcc1774988760e6fcbe2a13646ba1b77356f04fcc410c`. No RuntimeError at any speed.
+
+| Direction | Commanded (m/s) | Steady (m/s) | Stopping distance (m) |
+|---|---|---|---|
+| forward | 0.2 / 0.4 / 0.6 / 0.8 | 0.201 / 0.398 / 0.588 / 0.794 | 0.029 / 0.065 / 0.125 / 0.150 |
+| sideways | 0.2 / 0.4 / 0.6 / 0.8 | 0.201 / 0.398 / 0.588 / 0.794 | 0.035 / 0.061 / 0.115 / 0.149 |
+| diagonal | 0.283 / 0.566 / 0.849 / 1.131 | 0.278 / 0.564 / 0.841 / 1.116 | 0.042 / 0.099 / 0.144 / 0.205 |
+
+**S0: holds.** `s(c)` is non-decreasing in every direction, and `s(0.2)` is 0.029 m (forward) and
+0.035 m (sideways), both < 0.10 m.
+
+### Blind zone
+
+`scripts/blind_zone.py --distances 0.12 0.075 0.05`; facing rays at azimuth 0, elevations -45 / -15 /
+15 / 45:
+
+| d (m) | Ranges (m) | Collision |
+|---|---|---|
+| 0.12 | 0.170 / 0.124 / 0.124 / 0.170 | no |
+| 0.075 | 0.106 / **4.636** / **5.000** / 0.106 | no |
+| 0.05 | 1.697 / 4.636 / 5.000 / 5.000 | yes |
+
+The ±15° rays are blind at 0.075 m: their origin (0.09 m from the centre, 0.087 m along x) is behind
+the wall face, so they miss it. This is the stop condition of plan T0. The user chose (2026-11-29) to
+proceed with T2 as specified, without the spec §3.2 fix, and to record the limit here.
+
+**Known limit:** inside about 0.09 m of a surface the facing rays do not report it, and the veto can
+release at the closest approach (spec §7). The veto still fires before the drone gets there: the
+smallest keep-out, at zero closing speed with the default margin, is 0.062 + 0.057 = 0.119 m > 0.09 m.
+T2 pins that with a test.
+
+## T1 — veto gate check tests
+
+`tests/test_veto_gate_check.py`, 6 tests, all pass against the unchanged script. Suite 404 passed.
+Mutation battery: 7 run / 7 killed. `gap_statistics` with `<=` first survived. A case exactly at the
+limit was added (`gap_statistics([table], 0.4)["n"] == 1`), which kills it.
+
+## T2 — cone-projection veto
+
+`dreamnav/veto.py` `fcc8331` (Qwen run `20261129T154927-5288`, accepted first time; the sandbox has no
+scipy/pybullet, so it was graded on py_compile only and tested in WSL). `tests/test_veto.py` has 12 tests:
+the plan's literal block holds 11 (its text says "twelve") plus one added for the blind zone, which pins the
+smallest keep-out at 0.062 + 0.057 = 0.119 m > 0.09 m. Suite 416 passed. Mutation battery: 15 run / 15
+killed (the plan's 14 known-bads, heading rotation split forward / back). Adversarial review clean; noted
+below threshold: no guard on a scipy `nnls` maxiter error, and the stop table is flat above 1.116 m/s
+while c can reach about 1.2 m/s (margin covers it).
+
+## T3a — ranges
+
+`data/planned-ranges.json` and `seed-ranges.md` `e22e5fd` (Qwen run `20261129T161238-5a2b`, accepted first
+time; the test ran in the sandbox). G5 clean; suite 417 passed. The plan lists no known-bads for T3a;
+Claude's battery: 6 run / 6 killed. The review found that the test did not check the repurposed row's
+scenarios, so `b2ded7e` added that check before close. Claude also fixed `seed-ranges.md` saying "both
+spans" were pre-scanned: 1350050–1350074 was not pre-scanned.
+
+## T3b — controller wiring, shadow veto, step log
+
+`dreamnav/evaluate.py`, `dreamnav/cli.py` `b8e896a` (Qwen run `20261129T164325-4213`, accepted first time;
+the first launch was refused by the delegate's pre-flight because a py_compile verify already passed at HEAD,
+so no diff was made; reissued with an AST check). G2 equals the goldens on both scenarios. Plan gap: two
+`tests/test_rule_controller.py` assertions required `rule_hovers` to be the last episode column, while the
+plan appends `vetoed_steps` after it; Claude updated both (`8804bc9`). Mutation battery: 13 run / 13 killed
+(the plan's 12 known-bads, `vetoed_steps` split into shadow / firing). The first run had 5 survivors (latency
+window, position after step, hard-coded `privileged`, `>` for the lead threshold, NaN alarm), and
+`8804bc9` added 4 tests for them. Suite 430 passed. Adversarial review clean.
+
+Live smoke (`mpc+veto`, L5 `world-cal.pt`, train 900500, 1 episode): **collision** at 4.0 s, 1 waypoint,
+`vetoed_steps` 3, latency p95 20.6 ms, `steps.csv` 40 rows = 40 steps. The veto first fired at step 38
+(min range 0.306 m; it did not fire at 0.46 m on step 37) and again at step 39 (0.096 m) before contact. The
+logged position moved about 0.15–0.17 m per step on steps 37–39 (about 1.7 m/s), above `max_speed_xy` 0.8
+and above the stop table's top row 1.116 m/s. Wiring works; whether the veto works at this speed is an open
+question for T5, not a T3b defect. Log frozen at `~/dreamnav-golden/p05/smoke-C-steps.csv`.
+
+Speed follow-up (2026-11-29, asked by the user; scripts `_scripts/p05/smoke_speed.py`, `smoke_replay.py`,
+`speed_count.py`). `steps.csv` holds the position before each step, so the speeds above belong one step
+earlier: the drone averaged 1.285 m/s over step 37 and 1.713 m/s over step 38. A replay of the logged
+actions (it reproduces the logged positions) shows:
+
+- Not a bounce. Contact is first reported on control sub-step 0 of step 39; true horizontal speed peaked at
+  1.75 m/s during step 38, before contact.
+- Not a fall. Vertical speed stayed between -0.15 and -0.32 m/s over steps 36-38.
+- Flight-controller overshoot. At step 36 the planner's own action (+0.94, -1.00), unchanged by the veto,
+  asked for 1.10 m/s from 0.17 m/s; the PID tilted about 40 degrees and accelerated at about 8 m/s^2. The
+  tilt took about 0.25 s to unwind, so speed kept rising to 1.59 m/s through step 37 (command 0.90) and
+  1.75 m/s through step 38 (command 0.54, veto-reduced). The veto had last changed an action at step 30.
+- Arm A on the same course (`mpc` with the shadow veto, `/tmp/p05-smoke-A`, not a golden): collision at
+  7.0 s, 2 waypoints, max step-average speed 1.086 m/s, no step above 1.116. The two flights are identical
+  only up to step 30.
+- Logged `mpc-train-challenge` flights (plain MPC, 1021 episodes, 981 crashed, 49,033 pre-impact steps):
+  p90 1.018, p99 1.227, max 2.917 m/s; 1,629 steps (3.3%) exceed 1.116 m/s, 650 exceed 1.2, 262 exceed
+  1.3, 80 exceed 1.5; 467 episodes have at least one such step. In 48 of the 981 crashes one of the last
+  five pre-impact steps exceeds 1.116 m/s (16 exceed 1.3).
+
+The user's stop test (A under about 1.1 m/s, C at 1.7 m/s on 900500) is met on this course, so work stopped
+here for the user's decision. The evidence points at the flight controller under plain MPC commands, not at
+the veto: plain MPC exceeds the table's top speed in 46% of logged episodes.
+
+Decision (user, 2026-11-29): treated as flight-controller overshoot, not a veto bug. The burst came from the
+planner's own unchanged command, the veto had not altered an action for six steps, and plain MPC overspeeds
+in 467 of 1,021 logged episodes with no veto. Nothing in the veto is fixed before it flies. Recorded with it:
+spec amendments A1 (slope extension above 1.116 m/s; test `e44747c`, code `03ad186`; T2 battery now 18 run /
+18 killed; suite 438 passed) and A2 (report-only overspeed-crash line), the two limits arm C carries (spec
+§8), and a per-step command-change limit as a follow-up idea (spec §2.3). With A1 the table gives 0.345 m at
+1.75 m/s where the flat rule gave 0.205 m. Arm A smoke frozen at `~/dreamnav-golden/p05/smoke-A-900500/`.
+
+## T3c — paired nav comparison
+
+`scripts/nav_compare.py` `00b9df4` (Qwen run `20261129T171816-f3f0`, accepted first time; the five tests ran
+in the sandbox, standard library only). Tests `cd6d4c1`. Mutation battery on the plan's 9 known-bads: 9 run /
+9 killed. The adversarial review found one blocker the plan's formula carries: with b = c = 0 and a = d the
+Newcombe radicand is exactly zero and rounds below it, so `newcombe(k, 0, 0, k)` raised a math domain error
+for 15 of k = 1..199 (1, 2, 13, 22, 41, 88, ...). Two arms with identical per-course outcomes at a 50% rate
+would have stopped `main` with nothing written. It also found that no test pinned the argument order of the
+`newcombe` and `wilson` calls inside `compare`, and that empty input divided by zero. Claude added 3 tests
+(`f71ebe9`) and the fix (`8e5b54a`): both radicands are clamped at 0 and `compare` raises `ValueError` on no
+rows. This is a deviation from the plan's literal formula; values are unchanged wherever the old code
+returned. Final battery: 16 run / 16 killed (the 9, plus swapped `newcombe` arguments, swapped Wilson
+blocks, swapped rates, each clamp removed, empty rows accepted, repeated layout accepted). Suite 438 passed.
+`evaluate` writes every controller of a run into one `episodes.csv`, and `nav_compare` requires one
+controller per file, so each arm must be flown to its own directory (T4b/T5/T7).
+
+## T3d — step log analysis
+
+`scripts/step_log_analysis.py` `0b3acc9` (Qwen run `20261129T182335-2106`, accepted first time, identical to the
+block; only a syntax check ran in the sandbox, which has no pybullet). Tests `5a78feb`. Two things were added
+to the plan's T3d before delegation (plan `111a559`, Resolutions 10 and 11): positions in `steps.csv` are
+read as the position before the step, and the script now computes spec §8 A2 (`crash_speeds`: per crashed
+episode the peak speed over the last five logged moves and whether it is above 1.116 m/s), which no task
+covered. The crash flag comes from each run's `episodes.csv`. The plan's 4 tests became 11.
+
+The adversarial review found no blocker. It confirmed from `evaluate.py` and `env.py` that the logged
+position is the one before the step, that a crashed episode's last row is the impact step, and that
+`layout_episode` rebuilds the same room and obstacles the simulator used. Two silent-wrong-answer cases were
+closed by Claude (tests `7a00ced`, code `c44d594`, not delegated): a `steps.csv` holding two controllers was merged
+into one episode, and a crashed layout with no logged steps was dropped from the count; both now raise.
+Three pinning tests were added with them (exact clearance in an empty room, `layout_episode` against the
+layout's own boxes, the gate window reaching back before the crossing). Left as is: the scenario is not
+checked (the script assumes a challenge run), and a position exactly on a gate plane is not a crossing
+(`veto_gate_check.gate_crossings`, unchanged).
+
+Mutation battery: 29 run / 29 killed (the plan's 8 known-bads, the 6 added with A2, and 15 more). T3d tests
+16 passed; suite 454 passed. On the frozen arm A smoke (`~/dreamnav-golden/p05/smoke-A-900500/`): 70 steps,
+firing fraction 0.214, 10 shadow changes, 0 applied, 1 crash with peak 1.014 m/s over the last five moves
+(not overspeed), no gate crossing.
+
+## T4a — arm B: route subgoals
+
+`dreamnav/route_subgoals.py` `15f306d` (Qwen run `20261129T184656-7fa2`, accepted first time, identical to the
+block; the sandbox ran the block's check of the three path functions with numpy, the controller tests need
+torch and ran only in WSL). Tests `2f19633` (the plan's 6 plus guard 2's 2).
+
+The adversarial review found no blocker. It confirmed from `layouts.py` and `evaluate.py` that each leg's
+path is xy, ends exactly at its waypoint and has at least 3 points, that there is one path per waypoint, and
+that `set_context` is never called after the last waypoint. Closed by Claude (tests `b5d3266`, docstring
+`8991fb9`, not delegated): the plan had dropped spec §3.1's module docstring naming the privilege, and four
+wrong implementations passed the plan's tests (always using leg 0's path or waypoint; `reset` keeping the
+previous episode's leg and arc; `act` writing into the caller's observation; no name check). Left as is and
+known:
+
+- The candidate-path overlay in videos is drawn from the true waypoint, so for arm B it is shifted by
+  (waypoint − subgoal). Metrics and logs are not affected; no arm B video is used in this phase.
+- The projection takes the nearest path point at or after the previous arc over the whole remaining path
+  (as the plan's interface says), not a bounded window. On a path that folds back the arc could jump ahead.
+  In the smoke the only subgoal jumps above 0.3 m are the two leg changes (steps 25 and 51).
+- With `--stop-table`, the shadow veto columns for arm B are computed from the observation with the
+  substituted goal slot. The veto is never applied in arm B.
+
+Mutation battery: 24 run / 24 killed after the added tests (the plan's 12 known-bads and 12 more; 5 survived
+the plan's tests first, one of them, zeroing `obs[38:41]`, only because that slice is zero at reset). T4a
+tests 14 passed; suite 466 passed.
+
+Live smoke (train course 900500, `mpc+subgoal`, `world-cal.pt`, stop table, step log): success, 3/3
+waypoints in 8.3 s, latency p95 21.7 ms, 83 rows for 83 steps, `subgoal_*` finite on every row, subgoal
+0.31–0.98 m from the drone in xy (median 0.74), 0 shadow changes, 0 applied, minimum range 0.21 m,
+`summary.json["privileged"] == ["map A* path", "true position"]`, `arm == "mpc+subgoal"`. Arm A on the same
+course crashed after 2 waypoints at 7.0 s (one course, a smoke, not a result). Log frozen at
+`~/dreamnav-golden/p05/smoke-B-steps.csv` (sha256 `cabf334bc5841f31…`).
+
+## T4b — flights A and B
+
+Prescan of val 350000–350074 printed `"span_start": 350000` with no failures. Checkpoint for A, B and C
+(spec §2): `runs/world-v2-matrix/mixed+mpc-lead5/seed0/world-cal.pt`, sha256
+`47598535a89ccd91f2519a1cb62373a9aee2d7548aa2fca6b9b47dbbd235e2d1`; stop table sha256
+`7ff36e793312f04f06dfcc1774988760e6fcbe2a13646ba1b77356f04fcc410c`. Arm A smoke on train course 900500:
+both hashes in `summary.json` match, 70 step rows for 70 steps, 0 vetoed steps, and `steps.csv` is
+byte-identical to the frozen `~/dreamnav-golden/p05/smoke-A-900500/steps.csv`.
+
+Both arms flew the same 75 val courses (layout ids 1350000–1350074, `--seed 0`), one after the other, to
+`runs/phase05/A` and `runs/phase05/B`. Each `episodes.csv` has 75 rows with the right ids, `summary.json["arm"]`
+matches, both carry the two hashes above, step rows equal steps flown (A 5986, B 9044), 0 vetoed steps.
+
+| arm | success | collision | timeout | mean waypoints (of 3) | latency p95, median over episodes |
+|---|---|---|---|---|---|
+| A `mpc` | 12/75 = 0.160 (Wilson 0.094–0.259) | 62/75 = 0.827 | 1 | 0.97 | 18.7 ms |
+| B `mpc+subgoal` | 67/75 = 0.893 (Wilson 0.803–0.945) | 8/75 = 0.107 | 0 | 2.85 | 21.1 ms |
+
+Paired (`runs/phase05/compare-AB.json`): B succeeded on all 12 courses where A did and on 55 more; no course
+went the other way; 8 failed in both. Success difference +0.733 (Newcombe 0.610 to 0.811), exact McNemar
+p < 1e-15. Collision difference −0.720 (−0.800 to −0.596). Arm B reads the map's A* path and the true
+position; arm A does not. No tuning between arms; B1/B2 are scored against predictions part 5 in T8.
+
+## T5 — flight C
+
+No parameter was changed after A and B were seen (margin 0.057, stop table from T0, same hashes). Smoke on
+train course 900500 (`/tmp/p05-smoke-C`): both hashes match, 40 step rows for 40 steps, 3 vetoed steps,
+crash after 1 waypoint at 4.0 s (one course, a smoke, not a result).
+
+Flight on the same 75 val courses to `runs/phase05/C`: 75 rows, layout ids 1350000–1350074, `arm` is
+`mpc+veto`, both hashes as in T4b, step rows equal steps flown (14530). The veto changed the action on 2910
+steps (20 % of steps), in 74 of 75 episodes.
+
+| arm | success | collision | timeout | mean waypoints (of 3) | latency p95, median over episodes |
+|---|---|---|---|---|---|
+| A `mpc` | 12/75 = 0.160 (Wilson 0.094–0.259) | 62/75 = 0.827 | 1 | 0.97 | 18.7 ms |
+| C `mpc+veto` | 20/75 = 0.267 (Wilson 0.180–0.376) | 49/75 = 0.653 | 6 | 1.40 | 20.9 ms |
+
+Paired (`runs/phase05/compare-AC.json`): C succeeded on 9 courses where A failed, A on 1 where C failed, 11
+in both. Success difference +0.107 (Newcombe 0.027 to 0.191), exact McNemar p = 0.021. Collision difference
+−0.173 (−0.273 to −0.072), p = 0.002: 15 courses crashed only under A, 2 only under C. Timeouts 1 → 6
+(p = 0.125); mean episode length 8.0 s → 19.4 s. Scored against predictions part 5 in T8.
+
+## T8 — three arms, predictions scored
+
+### Arm D was not flown
+
+The user dropped arm D (`mpc+lead-veto`) on 2026-11-29, **after seeing the results of A, B and C**. This is
+a decision made with the data in hand, not the time-out case of the pre-committed drop order, though D is
+the arm that order drops first. The reason given: D is arm C's veto switched on only while the lead alarm is
+raised, so it was expected to land between A (12/75) and C (20/75), and it still needed T6a–T6c and a
+flight. That expectation is an argument, not a measurement. T6a–T7 were not run; predictions D0–D3 are
+marked not tested. T6a's tests had been committed red (`e6f271c`, `8f2c4ab`) and were reverted (`c6e549b`,
+`952673f`). `--controllers mpc+lead-veto` and `--lead-threshold` remain in the CLI from T3b, but the
+controller raises `NotImplementedError("T6b")` and `calibrate --lead` does not exist.
+
+### Outcomes
+
+75 validation challenge courses (layout ids 1350000–1350074), the same for every arm, one flight per arm,
+controller seed 0, checkpoint and stop table as in T4b. `runs/phase05/compare.json` (three pairs) and
+`runs/phase05/steps-summary.json`; the two-arm files `compare-AB.json` and `compare-AC.json` hold the same
+numbers for their pairs.
+
+| arm | success (Wilson 95%) | collision (Wilson 95%) | timeout | mean waypoints (of 3) |
+|---|---|---|---|---|
+| A `mpc` | 12/75 = 0.160 (0.094–0.259) | 62/75 = 0.827 (0.726–0.896) | 1 | 0.97 |
+| B `mpc+subgoal` | 67/75 = 0.893 (0.803–0.945) | 8/75 = 0.107 (0.055–0.197) | 0 | 2.85 |
+| C `mpc+veto` | 20/75 = 0.267 (0.180–0.376) | 49/75 = 0.653 (0.541–0.751) | 6 | 1.40 |
+
+Paired by course (difference = second − first, Newcombe 95% interval, exact two-sided McNemar):
+
+| pair | outcome | only first / only second | difference | interval | p |
+|---|---|---|---|---|---|
+| A → B | success | 0 / 55 | +0.733 | 0.610 to 0.811 | < 1e-15 |
+| A → B | collision | 54 / 0 | −0.720 | −0.799 to −0.596 | < 1e-15 |
+| A → B | timeout | 1 / 0 | −0.013 | −0.072 to 0.037 | 1.0 |
+| A → C | success | 1 / 9 | +0.107 | 0.027 to 0.191 | 0.021 |
+| A → C | collision | 15 / 2 | −0.173 | −0.273 to −0.072 | 0.0023 |
+| A → C | timeout | 1 / 6 | +0.067 | −0.007 to 0.152 | 0.125 |
+| B → C | success | 49 / 2 | −0.627 | −0.727 to −0.486 | 1e-12 |
+| B → C | collision | 3 / 44 | +0.547 | 0.401 to 0.658 | 2e-10 |
+| B → C | timeout | 0 / 6 | +0.080 | 0.015 to 0.164 | 0.031 |
+
+![Outcome counts of B and C beside A on the 75 courses](paired_outcomes.png)
+
+Figure (`scripts/paired_outcomes_figure.py --compare runs/phase05/compare.json`): this is figure 4 of 4 for
+the project.
+
+### Reading B
+
+B succeeded on every course A did and on 55 more; no course went the other way. The limits of that result:
+
+- **B is privileged.** It reads the map's A* path and the drone's true position and feeds the planner a
+  subgoal 0.8 m along that path. A and C read neither.
+- **It does not show the learned planner beating a scripted one.** The scripted `astar` pilot, which uses
+  the same map and position, completed 97 of 100 challenge validation layouts in phase 01 (after its one
+  tuning pass) and 98 of 104 episodes (0.942) in phase 04. B's 67/75 = 0.893 is on different courses and is
+  not above those rates.
+- **What it does show:** with the route handed to it, the same planner, model and cost that crash on 83%
+  of courses complete 89%. Most of A's failures on these courses are therefore failures of global
+  route-finding (a 10-step horizon aimed at a goal behind a wall), not of local control along a feasible
+  route.
+- B's 8 failures are all collisions, and all 8 are courses where A also failed.
+
+### B's 8 failures
+
+Read from B's step log (`runs/phase05/B/steps.csv`); B flew with the veto in shadow mode, so the log records
+what the veto would have done without it acting.
+
+| course | steps flown | waypoints | veto firing, final consecutive steps | of last 5 steps, veto would change | max speed in last 5 steps (m/s) |
+|---|---|---|---|---|---|
+| 1350008 | 160 | 2 | 4 | 1 | 1.789 |
+| 1350013 | 62 | 1 | 3 | 3 | 1.701 |
+| 1350018 | 129 | 2 | 4 | 4 | 1.135 |
+| 1350020 | 137 | 2 | 4 | 3 | 0.553 |
+| 1350024 | 120 | 2 | 3 | 2 | 0.826 |
+| 1350039 | 87 | 2 | 2 | 1 | 1.829 |
+| 1350046 | 19 | 0 | 4 | 3 | 0.875 |
+| 1350064 | 96 | 2 | 2 | 3 | 1.420 |
+
+- All 8 are collisions. In all 8 the shadow veto was firing on the last 2 to 4 steps before impact and would
+  have changed the command on 1 to 4 of the last 5 steps.
+- 5 of the 8 were flying faster than 1.116 m/s, the top row of the stop table, in those last 5 steps. The
+  table is flat above that speed, so the veto's stopping distance is too short there.
+- The veto would also have acted in flights that succeeded without it: in 50 of B's 67 successes it would
+  have changed at least one step (median 3 steps over all 67, most 11). Applying it could cost some of
+  those, as it cost A one course in arm C.
+- This is a count of what the veto would have changed, not a result. Whether B with the veto applied
+  finishes more courses has not been flown.
+
+### Reading C
+
+The veto's effect is reported per outcome, because the three move differently:
+
+- **Collisions fell**: 62 → 49. 15 courses crashed only under A and 2 only under C (p = 0.0023). C1 holds.
+- **Successes rose**: 12 → 20. 9 courses gained, 1 lost (1350074), p = 0.021, interval 0.027 to 0.191.
+  This was predicted *not* to happen (C3), and C3 fails. The stated power analysis expected effects under
+  about 10 points to be "not shown"; this one is 10.7 points with a 9–1 discordant split, which exact
+  McNemar does detect. The interval's lower end is 2.7 points, with one flight per arm and one controller
+  seed: the gain is supported by the pre-registered test and its size is poorly pinned down.
+- **Timeouts**: 1 → 6 (p = 0.125). C2 predicted a significant rise; the direction is as predicted and the
+  test does not reach 0.05, so C2 fails as stated and the stall effect is not shown. Mean episode length
+  went from 8.0 s to 19.4 s (T5).
+- C still crashes on 65% of courses.
+
+Veto activity (`steps-summary.json`): a ray fires on 0.232 of C's 14530 steps (C4 holds, band 0.10–0.30);
+the command was changed on 0.200 of steps; per-episode median firing fraction 0.221. True clearance at
+applied steps: median 0.160 m (p10 0.073, p90 0.235); nuisance fraction 0.0. For comparison the shadow veto
+(logged, never applied) fired on 0.251 of A's steps and 0.041 of B's.
+
+C5 fails: the one course C lost (1350074) has no gate crossing in A's log, so there is no gate pass for the
+veto to have interfered with. Across all courses A's log has 8 gate crossings, B's 86 and C's 16.
+
+Crash speed (report-only, added before any arm flew): the peak step-average speed over the last five steps
+before impact exceeded 1.116 m/s, the stopping table's top measured speed, in 21 of A's 62 crashes (34%),
+37 of C's 49 (76%) and 5 of B's 8. Three quarters of C's crashes are above the speed range the stopping
+table was measured on (extended by slope under A1).
+
+### Predictions (part 5)
+
+| | result |
+|---|---|
+| S0 | holds |
+| B1 | holds |
+| B2 | holds |
+| C1 | holds |
+| C2 | fails (not shown: 6 vs 1 timeouts, p = 0.125) |
+| C3 | fails (C gained successes, +0.107, interval above 0) |
+| C4 | holds (0.232) |
+| C5 | fails (the lost course has no gate pass in A) |
+| D0–D3 | not tested (D not flown) |
+
+### Is the retrained model a better pilot than the old baseline?
+
+Not answerable from paired data. The phase 04 hover probe flew the old baseline (`world-matrix/mixed/seed0`,
+uncalibrated) on ids 1340000–1340049; phase 05 flew 1350000–1350074. The two sets share no course. Unpaired,
+on different courses: old baseline 5/50 successes and 45/50 collisions, arm A 12/75 and 62/75 (Fisher exact
+p = 0.43 and 0.31). Nothing is shown either way.
+
+### Records
+
+Mutation batteries (run / killed): T0 7/7, T1 7/7, T2 18/18 after A1, T3a 6/6, T3b 13/13, T3c 16/16,
+T3d 29/29, T4a 24/24; the per-task sections give the survivors that led to added tests, the re-delegations
+and the take-overs. Live smokes: T3b (C, collision at 4.0 s), T4a (B, success 3/3), T4b (A, byte-identical
+to the frozen log), T5 (C); the T6b smoke and the re-diff of the B golden after T6b were not run because
+T6b was not built. Checkpoint sha256 `47598535…e2d1`, stop table `7ff36e79…410c` (full values in T4b).
+
+Gates at `7aa925e`, after the last code change: full suite 468 passed; `dreamnav smoke` exit 0; G2 sparse and
+challenge `episodes.csv` identical to the phase 04 golden; G3 training half identical to the golden
+(`train-mixed-2ep-a`); G5 range check exit 0; G6 run outputs git-ignored and `git status -- data runs` empty.
+The G3 forecast half was skipped on purpose: spec §2 forbids `eval-world --split test` in this phase, and no
+training or model code changed.

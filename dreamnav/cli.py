@@ -72,7 +72,7 @@ def _main():
     evaluation = sub.add_parser("evaluate", help="Compare controllers on identical held-out courses")
     environment_args(evaluation)
     planner_args(evaluation)
-    evaluation.add_argument("--controllers", nargs="+", choices=["guided", "hover", "mpc", "mpc+rule", "ppo"], default=["mpc", "ppo"])
+    evaluation.add_argument("--controllers", nargs="+", choices=["guided", "hover", "mpc", "mpc+rule", "mpc+subgoal", "mpc+veto", "mpc+lead-veto", "ppo"], default=["mpc", "ppo"])
     evaluation.add_argument("--world", nargs="+")
     evaluation.add_argument("--ppo")
     evaluation.add_argument("--output", default="runs/evaluation")
@@ -85,6 +85,9 @@ def _main():
     evaluation.add_argument("--allow-reserved", action="store_true")
     evaluation.add_argument("--rule-lead", type=int)
     evaluation.add_argument("--rule-clearance", type=float)
+    evaluation.add_argument("--stop-table", type=Path)
+    evaluation.add_argument("--lead-threshold", type=float)
+    evaluation.add_argument("--step-log", action="store_true")
     demo = sub.add_parser("demo", help="Run a visible flight or export an annotated video")
     environment_args(demo)
     planner_args(demo)
@@ -142,7 +145,8 @@ def _main():
                               log_transitions=args.log_transitions, allow_reserved=args.allow_reserved,
                               uncalibrated=args.uncalibrated, ensemble_config=args.ensemble_config,
                               disagreement_weight=args.disagreement_weight,
-                              rule_lead=args.rule_lead, rule_clearance=args.rule_clearance)
+                              rule_lead=args.rule_lead, rule_clearance=args.rule_clearance,
+                              stop_table=args.stop_table, lead_threshold=args.lead_threshold, step_log=args.step_log)
         elif args.command == "demo":
             import pybullet as p
             from .env import DreamNavEnv

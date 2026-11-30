@@ -84,6 +84,17 @@ dreamnav evaluate --controllers mpc --world runs/world-v2-matrix/mixed+mpc/seed{
 
 Stage W scripts: `scripts/lead_time.py` scores lead heads against the range rule and writes the V-L verdict; `scripts/braking.py --data DIR... --output FILE` measures stopping distance per direction on an empty course; `scripts/veto_gate_check.py --astar-data DIR --mpc-data DIR --output FILE` checks the velocity-veto trigger on logged validation episodes. Results: [phase 04 results](docs/phases/04-data-and-world-model/results.md).
 
+Closed-loop arms (phase 05), flown on 75 challenge validation courses:
+
+```bash
+dreamnav evaluate --scenario challenge --controllers mpc+veto --world runs/world-v2-matrix/mixed+mpc-lead5/seed0/world-cal.pt \
+    --stop-table runs/phase05/stopping-table.json --step-log --split val --layout-offset 350000 --episodes 75 --output runs/phase05/C
+```
+
+`--controllers mpc+subgoal` feeds the planner a subgoal 0.8 m ahead on the map's A* path, measured from the drone's true position; it is a privileged arm (the summary records `privileged`) and is not comparable to controllers that see only the observation. `mpc+veto` limits the commanded velocity towards close LiDAR returns using the stopping table, and needs `--stop-table` (from `scripts/stopping_table.py --output FILE`). `--step-log` writes `steps.csv`, one row per control step; plain `mpc` logs the veto in shadow without applying it. `mpc+lead-veto` and `--lead-threshold` are registered but unfinished: that arm was dropped before its lead calibration was built, and it raises `NotImplementedError`.
+
+Phase 05 scripts: `scripts/stopping_table.py` tables steady speed and stopping distance per direction; `scripts/blind_zone.py --distances ...` reads the facing rays close to a wall; `scripts/nav_compare.py --runs A=DIR B=DIR ... --output FILE` compares runs flown on the same courses (Wilson, Newcombe, exact McNemar, courses lost and prevented); `scripts/step_log_analysis.py --run A=DIR ... --gate-pair A C --output FILE` summarises the step logs (firing and applied vetoes, clearance, gate passes, crash speeds); `scripts/paired_outcomes_figure.py --compare FILE --output PNG` draws each arm's outcome counts beside the baseline. Results: [phase 05](docs/phases/05-closed-loop-fixes/results.md).
+
 Repeat each `collect` with `--split val --transitions 20000` and `--split test --transitions 20000`. `check-data` writes `check.json` in the data directory and exits non-zero on any failure. The `challenge` scenario adds variable room width, gate walls and blockers; its collection pilot follows a stored A* path using the map and the true position, so it is a data collector, not a deployable controller. Measured outcomes: [data generation results](docs/phases/01-data-generation/results.md).
 
 On Windows, run everything in WSL: `pybullet==3.2.7` has no Windows wheel and needs MSVC Build Tools to build natively.

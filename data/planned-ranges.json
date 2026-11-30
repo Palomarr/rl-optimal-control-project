@@ -1,4 +1,5 @@
 [
-  {"name": "E1 selection courses (stage E)", "first": 1350000, "last": 1350049, "scenarios": ["sparse", "challenge"]},
-  {"name": "E1 final courses (stage E)", "first": 2450000, "last": 2450099, "scenarios": ["sparse", "challenge"]}
+  {"name": "phase 05 fix-arm courses (repurposed E1 selection courses)", "first": 1350000, "last": 1350049, "scenarios": ["sparse", "challenge"]},
+  {"name": "E1 final courses (stage E)", "first": 2450000, "last": 2450099, "scenarios": ["sparse", "challenge"]},
+  {"name": "phase 05 fix-arm courses", "first": 1350050, "last": 1350074, "scenarios": ["challenge"]}
 ]

@@ -286,3 +286,126 @@ arm that the approval adds to stage E. Its result is reported whichever way it c
 
 What the probe cannot show: whether the rule helps a better model (W5), or as a clearance cost on
 predicted LiDAR. Both stay with stage E.
+
+## Part 5 — phase 05 closed-loop fixes (committed 2026-11-29, before any phase 05 flight)
+
+Source: `docs/phases/05-closed-loop-fixes/spec.md` §4 (rev 2, approved 2026-11-29), copied verbatim below,
+then two pins from `plan.md` task P. Results go on the `Result:` lines only, in phase 05 task T8.
+
+### Predictions (verbatim from spec §4)
+
+
+Parts 1–4 stay frozen. Each prediction states its fail condition. Results go on `Result:` lines only.
+Significance means exact McNemar two-sided p < 0.05 on the 75 paired courses. With few discordant pairs a
+null result is reported as "not shown", not as "no effect".
+
+*Power, stated in advance.* A crashes on about 90% of challenge courses and succeeds on about 5%
+(`lead-time.json` 169/180 crashes; probe 45/50). Exact McNemar needs discordant splits of at least 6–0,
+8–1 or 10–2 (9–2 gives p ≈ 0.065). For success (B1) this gives roughly 70% power for a true gain of 15
+points and about 20% for 7 points. For collisions (C1) the minimum detectable reduction is of the same
+order, about 15 points. Wilson 95% half-width at p = 0.1, n = 75 is about ±0.07. Effects below about 10
+points are expected to be "not shown".
+
+- **S0 (stopping).** `s(c)` is non-decreasing in c, and `s(0.2) < 0.10 m`. Fails if either is false.
+  Result: **holds** — `s(c)` is non-decreasing in every direction; `s(0.2)` is 0.029 m forward and 0.035 m sideways (`results.md` T0).
+- **B1.** B has more successes than A, significant. Fails otherwise. Subgoals target the loiter-at-wall
+  failure directly.
+  Result: **holds** — B 67/75, A 12/75; 55 courses gained, 0 lost; exact McNemar p < 1e-15 (`compare.json`).
+- **B2.** B has no more collisions than A. Fails if B's collisions exceed A's.
+  Result: **holds** — B 8 collisions, A 62.
+- **C1.** C has fewer collisions than A, significant. Fails otherwise.
+  Result: **holds** — C 49 collisions, A 62; 15 courses crashed only under A, 2 only under C; p = 0.0023.
+- **C2.** C has more timeouts than A, significant. Fails otherwise. This is the stall prediction.
+  Result: **fails (not shown)** — C 6 timeouts, A 1; discordant 6–1, p = 0.125. The direction is as predicted; the test does not reach 0.05.
+- **C3.** C does not gain successes over A. Fails if the paired 95% interval on C − A success lies entirely
+  above 0 or its point estimate exceeds +0.05. Sideways motion earns no progress toward a goal behind a wall.
+  Result: **fails** — C gained successes: 20/75 against 12/75, difference +0.107 (Newcombe 0.027 to 0.191, entirely above 0; point estimate above +0.05); 9 courses gained, 1 lost, p = 0.021.
+- **C4.** C's rays fire (any firing ray, §3.2 step 5) on 10%–30% of logged steps, pooled. Logged
+  `val-mpc-challenge` gave 17% trigger-active at the 0.05 m placeholder; this is the same statistic. Fails
+  outside that band. The changed-command fraction and the per-episode median firing fraction are reported
+  beside it, with no band.
+  Result: **holds** — 0.232 of C's 14530 steps have a firing ray. Changed-command fraction 0.200; per-episode median firing fraction 0.221.
+- **C5.** C loses at least one course that A succeeds on, and that course's per-step log shows the veto
+  changing the command within 10 steps of the gate pass A made. Fails otherwise. MPC's few gate passes were
+  vetoed 4–6 of 11 on logged flights.
+  Result: **fails** — C lost one course that A flew (1350074), but A's log for it records no gate crossing, so `gate_vetoes[1350074]["c_applied_near"]` is empty (`steps-summary.json`).
+- **D0 (threshold rule, fixed before computing).** Logged episodes end at the crash, so a window at step t
+  rolls `min(10, T − t)` logged actions. Without that, no window could both have 10 future actions and be
+  positive. `p_lead` at t is the max of the calibrated lead probabilities over those rollout steps, which is
+  the same statistic as at flight time, truncated at the episode's end. The hidden state is warmed from the
+  last goal change, as in `lead_time.py:model_scores` (lines 52–58). Windows whose rollout crosses a goal
+  change are excluded. The label matches the alarm's reach: with a lead-5 head (label at s means a crash in
+  s…s+4), rollout step k ≤ 10 reaches up to k + 4 steps ahead. The label is therefore "crash within t…t+14".
+  The plan pins that index against `lead_labels` before the threshold is computed. Choose
+  `lead_risk_threshold` so that the fraction of windows with `p_lead ≥ τ` equals the fraction with a positive
+  label (base-rate matching; this is *not* `quantile_threshold`, which matches member firing fractions).
+  Refused if fewer than 50 positive windows.
+  Result: **not computed** — T6a–T6c were not run; arm D was not flown (dropped 2026-11-29 by the user's decision after A, B and C were seen; `results.md` T8).
+- **D1.** D's changed-command fraction is at most 0.5× C's. Fails otherwise.
+  Result: **not tested** — arm D was not flown (dropped 2026-11-29 by the user's decision after A, B and C were seen; `results.md` T8).
+- **D2.** D is not significantly worse on collisions than C (D-vs-C McNemar) and not significantly worse than
+  A (D-vs-A McNemar). Fails if either test shows D with significantly more collisions.
+  Result: **not tested** — arm D was not flown (dropped 2026-11-29 by the user's decision after A, B and C were seen; `results.md` T8).
+- **D3.** D's planner p95 latency, measured by the task 6(c) protocol, is ≤ 100 ms. Fails otherwise. One
+  member was 18–21 ms in phase 04 smoke 6; that was measured on `mixed+mpc`, not lead5.
+  Result: **not tested** — the lead path was not built; arm D was not flown (dropped 2026-11-29 by the user's decision after A, B and C were seen; `results.md` T8).
+
+
+### Pins (plan task P)
+
+1. **D0 label** = `dreamnav.data.lead_labels(collisions, 14)`. `lead_labels(c, k)` marks steps T−k+1 … T true for
+   every crash at T (`data.py`), so the label at t means "a crash in t … t+13". Rollout step j of window t
+   consumes action t+j, and its lead-5 target covers crashes in t+j … t+j+4. The max over j ≤ 9 therefore
+   reaches t … t+13, which is 14 steps. Spec §4's "t … t+14" is one step too far; this pin replaces it.
+2. **D0 rule (as T6c implements it).**
+   - Window t rolls n = min(10, T − t) logged actions, from the hidden state warmed from the last goal change.
+   - Windows with `goal_changed[t:t+n-1].any()` are excluded.
+   - Episodes whose collision flags are not only at the last step are skipped and counted.
+   - The alarm is the max over the n steps of `sigmoid(lead_a · logit + lead_b)`.
+   - τ is the k-th largest alarm, where k is the number of positive windows. Refused if k < 50.
+   - Data: `data/val-mpc-sparse data/val-mpc-challenge`. val-mpc-sparse has 0 crash episodes in 109, so every
+     positive window comes from val-mpc-challenge (169 crash episodes of 180).
+3. **Applied, not shadow.**
+   - D1's "changed-command fraction" and C5's "veto changing the command" count only steps where the veto
+     was applied and the final action differs from the raw one by more than 1e-6. These are the `applied`
+     and `changed_applied` columns of the per-step log.
+   - Shadow firings, logged in A, B and on D's ungated steps, never count toward D1 or C5.
+   - C4's firing fraction counts any firing ray, applied or shadow, in arm C. Every C step is applied.
+
+### Added 2026-11-29 at the user's instruction, before any arm flew (spec §8, A1 and A2)
+
+- **Report-only, no pass condition.** For each crash in A and in C: the peak step-average speed over the
+  last five steps before impact, and whether it exceeds 1.116 m/s (the stopping table's top measured speed).
+  The two arms' shares of overspeed crashes are reported side by side.
+- The veto's stopping table now continues its last segment's slope above 1.116 m/s instead of staying flat
+  (A1). Predictions C1–C5 are unchanged.
+
+## Part 6 — PPO on the challenge courses (committed 2026-11-29, before PPO was trained or flown there)
+
+At the user's instruction, after arms A, B and C were seen and scored. Exploratory: it is not in the phase
+05 spec, which listed PPO on challenge courses as team work. Parts 1–5 stay frozen.
+
+### Set-up (fixed here)
+
+- Training: `dreamnav train-ppo --scenario challenge --transitions 400000 --envs 4 --seed 0 --output
+  runs/ppo-challenge`. The code is unchanged: the same PPO, network and hyperparameters as `runs/ppo`
+  (the sparse-course PPO), random train-split layouts. 400,000 transitions matches the 400,242 training
+  transitions of the world model that arms A–C fly. One seed, one run, no tuning; a rerun for any reason
+  other than a crash of the command is recorded as such.
+- Flight: the same 75 validation courses as A–C (ids 1350000–1350074), `--controllers ppo --seed 0`, to
+  `runs/phase05/PPO`. The existing sparse-trained `runs/ppo/ppo.zip` flies the same courses to
+  `runs/phase05/PPO-sparse` as a reference with no prediction attached.
+- Analysis: `scripts/nav_compare.py` on A, B, C and PPO; significance as in part 5 (exact McNemar,
+  two-sided, p < 0.05; a null result is "not shown").
+- PPO reads only the observation, like A and C. B stays the privileged arm.
+
+### Predictions
+
+- **Q1.** PPO has fewer successes than B, significant. Fails otherwise.
+  Result:
+- **Q2.** PPO's success count is not significantly different from A's. Fails if PPO-vs-A success is
+  significant in either direction. Reason: 400,000 steps of an MLP policy on 32 rays is unlikely to learn
+  to route around walls, which is where A fails too.
+  Result:
+- **Q3.** PPO completes at most 15 of 75 courses. Fails above 15.
+  Result:
