@@ -571,3 +571,55 @@ time was 18 ms and no step missed the deadline.
 
 `sparse-B` against `sparse-C`, collisions and timeouts for every pair, and the two horizons against each
 other are reported without a prediction.
+
+## Part 10 — two more exploratory checks (committed 2026-11-30, before any of these flights)
+
+At the user's instruction (2026-11-30), after the part 9 results were seen. Parts 1–9 stay frozen. Flights
+only: no code or parameter change, no training. The results are **exploratory**. Same rules as part 9:
+`--scenario challenge --split val --layout-offset 350000 --episodes 75 --seed 0` (ids 1350000–1350074), one
+pass each, output under `runs/exploratory/`, a flight repeated only if its command crashes before writing
+results; `scripts/nav_compare.py`, Wilson 95% intervals, exact two-sided McNemar, p < 0.05; a null result
+is "not shown". These 75 courses have been flown by every earlier arm, so nothing here is on fresh courses.
+
+### Set-up (fixed here)
+
+1. **Arm B with the old model.** `B-old`: `--controllers mpc+subgoal --world runs/world-matrix/mixed/seed0/
+   world.pt`, no other flag (as `old-challenge` in part 9), paired against `runs/phase05/B` (67/75).
+   Question: once the planner has a route, does the retrained model still matter? As in part 9, the two
+   models differ in data, lead head, calibration and risk threshold at once.
+2. **Longer horizon with more candidates.** Arm A's exact command (final checkpoint) with
+   `--horizon 20 --candidates 256` (`h20-c256`) and `--horizon 30 --candidates 384` (`h30-c384`): the
+   candidate count is scaled in proportion to the horizon. Elites (16) and iterations (4) are **not**
+   scaled, so a smaller share of the candidates is kept at each iteration; this is a second difference
+   from part 9 and is not separated here. Each is paired against A (`runs/phase05/A`, 12/75) and against
+   the part 9 flight at the same horizon (`h20` 9/75, `h30` 5/75). Question: was the part 9 drop caused
+   by a thinner search? If success recovers with more candidates, the thinner search was at least part
+   of the cause. If it does not, compounding model error is the more likely cause, though too few
+   candidates even after scaling cannot be excluded.
+
+Planning time is expected to grow with both horizon and candidate count, and `h30-c384` is expected to
+exceed the 100 ms control period. As stated in part 9, this does not distort the simulated flight, but
+such a setting would not run at 10 Hz on this machine.
+
+### Predictions
+
+- **Y1.** `B-old` completes at least 45 of 75. Expected: the route does most of the work, whichever model
+  is used.
+  Result:
+- **Y2.** `B-old` completes fewer courses than B (at most 66). Expected: the old model predicts collisions
+  worse, so it still hits more obstacles along the route. Significance is reported, not predicted.
+  Result:
+- **Y3.** `h20-c256` against `h20` is not significant for success, and `h20-c256` against A is not
+  significant. Expected: more candidates do not recover anything.
+  Result:
+- **Y4.** `h30-c384` against `h30` is not significant for success, and `h30-c384` completes at most 11 of
+  75 (stays below A's 12). Expected: the drop at horizon 30 is mainly model error, not a thin search.
+  Result:
+- **Y5.** Mean planning time is 45 to 90 ms for `h20-c256` and 100 to 200 ms for `h30-c384`. The mean
+  `deadline_miss_fraction` of `h30-c384` is above 0.01, so its result is reported as not achievable at
+  10 Hz on this machine, whatever its success count; the same label applies to `h20-c256` if its mean is
+  above 0.01.
+  Result:
+
+Collisions and timeouts for every pair, `B-old` against A and against `old-challenge`, and the two scaled
+flights against each other are reported without a prediction.
