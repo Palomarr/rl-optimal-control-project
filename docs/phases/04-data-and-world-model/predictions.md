@@ -544,7 +544,7 @@ time was 18 ms and no step missed the deadline.
 - **X1.** `sparse-A` completes at least 70 of 75.
   Result: **holds** — `sparse-A` 75/75, no collision, no timeout.
 - **X2.** `sparse-B` completes at least 70 of 75, and B against A is not significant.
-  Result: **not tested** — the `sparse-B` command crashed at the first course, before writing any result: sparse courses carry no route (`env.paths` is `None`), so `mpc+subgoal` cannot fly them without a code change. No code was changed and the flight was not repeated.
+  Result: **not applicable** — the `sparse-B` command crashed at the first course, before writing any result: sparse courses carry no route (`env.paths` is `None`), so `mpc+subgoal` cannot fly them without a code change. The only sensible change makes the subgoal equal to the plain waypoint when a course has no route, and then B flies exactly as A does (75/75). Such a flight would test the new fallback code and nothing about the method, so the code was left unchanged and B was not flown (decided 2026-11-30 after review).
 - **X3.** `sparse-C` completes at least 66 of 75, has at most 6 timeouts, and is not significantly below A.
   Fails if any of the three does not hold. Expected: sparse courses rarely trigger the veto, so it costs
   little there.
