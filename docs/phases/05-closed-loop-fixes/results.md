@@ -474,3 +474,62 @@ What this shows and does not:
 - A against PPO is the like-for-like comparison (both read only the observation): 12 against 0 of 75.
 - The same six arms were then flown once on the 100 reserved test courses:
   [final confirmation](../../final-confirmation.md).
+
+## Exploratory checks
+
+Run on 2026-11-30 at the user's instruction, after phase 05 and the final confirmation closed. Flights only:
+no code, parameter or training change. Predictions X1–X8 were committed first (`predictions.md` part 9,
+commit `0014edf`). These results are **exploratory**: they do not change any conclusion above. All flights
+use validation ids 1350000–1350074, 75 courses, one pass, output `runs/exploratory/`. The challenge
+courses are the ones every phase 05 arm already flew, so checks 2 and 3 are not on fresh courses. The
+sparse courses are fresh.
+
+**1. Sparse courses: do the changes hurt on easy courses?** No sign of it.
+
+| flight | model | success | collision | timeout | vetoed steps |
+|---|---|---|---|---|---|
+| `sparse-A` `mpc` | final | 75/75 | 0 | 0 | 0 |
+| `sparse-C` `mpc+veto` | final | 75/75 | 0 | 0 | 13 |
+| `sparse-old` `mpc` | old | 75/75 | 0 | 0 | 0 |
+
+Every flight completed every course (Wilson 95% interval 0.951–1.000), so no pair differs on any course.
+The veto acted on 13 steps in the whole run and caused no timeout. The retrained model with its lower risk
+threshold (0.232 against 0.85) flies sparse courses as well as the old one. With 75 courses a loss of a
+few percent could not be seen.
+
+Arm B (`mpc+subgoal`) could not be flown: sparse courses carry no route (`env.paths` is `None`), and the
+command crashed at the first course before writing a result (`dreamnav/route_subgoals.py:80`). Flying B on
+sparse courses needs a code change, so X2 is not tested.
+
+**2. Old model on arm A's courses: does the retrained model fly better?** Yes, on these courses.
+
+| flight | success | Wilson 95% | collision | timeout |
+|---|---|---|---|---|
+| A (final model, phase 05) | 12/75 | 0.094–0.259 | 62 | 1 |
+| `old-challenge` (old model) | 3/75 | 0.014–0.111 | 72 | 0 |
+
+9 courses were completed only by A and none only by the old model (exact McNemar p = 0.0039); collisions
+62 against 72 (p = 0.0020). This was predicted to be a null (X5), and that prediction failed. The two
+models differ in training data, the lead head, calibration and the risk threshold at once, so the gain
+belongs to the retrained model as a whole and cannot be credited to the new data alone. Both remain far
+below arm B (67/75).
+
+**3. Longer planning horizon: does looking further ahead help?** No. It does not help at 20 and it hurts
+at 30.
+
+| flight | horizon | success | collision | timeout | A only / this only | McNemar p | mean planning time | fallbacks |
+|---|---|---|---|---|---|---|---|---|
+| A | 10 | 12/75 | 62 | 1 | n/a | n/a | 18.1 ms | 68 |
+| `h20` | 20 | 9/75 | 65 | 1 | 6 / 3 | 0.51 | 36.5 ms | 83 |
+| `h30` | 30 | 5/75 | 68 | 2 | 7 / 0 | 0.016 | 53.6 ms | 149 |
+
+Horizon 20 is not shown to differ from horizon 10 (X6 holds). Horizon 30 is significantly worse (X7
+predicted "not significant" and fails; the direction is the one expected). Planning time grew in proportion
+to the horizon and no step missed the 100 ms deadline (highest per-course 95th percentile 62.9 ms), so
+the result is not an effect of slow planning (X8 holds). The planner fell back more often as the horizon
+grew. This fits the phase 05 reading that arm A fails for lack of a route, not for lack of look-ahead:
+the model was trained with 5-step rollouts, and the same 128 candidates must cover a longer action
+sequence.
+
+Scoring: `runs/exploratory/compare-sparse.json`, `runs/exploratory/compare-challenge.json`
+(`scripts/nav_compare.py`). No figure was added.

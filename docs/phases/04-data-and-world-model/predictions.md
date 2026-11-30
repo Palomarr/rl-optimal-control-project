@@ -497,3 +497,77 @@ frozen. The 100 test courses (challenge, ids 2450000–2450099) have never been 
   Result: **holds** — A 9, each PPO seed 0; discordant 9–0, p = 0.0039 for all three seeds.
 
 C against A is reported without a prediction.
+
+## Part 9 — three exploratory checks (committed 2026-11-30, before any of these flights)
+
+At the user's instruction (2026-11-30), after phase 05 and the final confirmation closed. Parts 1–8 stay
+frozen. These are flights only: no code or parameter change, no training. The results are **exploratory**.
+They do not change any phase 05 conclusion or the final confirmation. The test courses (2450000–2450099)
+are spent and are not flown.
+
+### Set-up (fixed here)
+
+All flights use `--split val --layout-offset 350000 --episodes 75 --seed 0`, so ids 1350000–1350074, one
+pass each, output under `runs/exploratory/`. A flight is repeated only if its command crashes before
+writing results, and that is recorded. "Final checkpoint" is `runs/world-v2-matrix/mixed+mpc-lead5/seed0/
+world-cal.pt` with `--stop-table runs/phase05/stopping-table.json --step-log`, as in the phase 05 flights.
+"Old model" is `runs/world-matrix/mixed/seed0/world.pt` (the phase 04 baseline: no planner-flown data, no
+lead head, not calibrated, risk threshold 0.85), flown as `--controllers mpc --world` with no other flag.
+Analysis: `scripts/nav_compare.py`, Wilson 95% intervals, exact two-sided McNemar, p < 0.05. A null result
+is "not shown", not a reversal.
+
+1. **Sparse check** (`--scenario sparse`). An id names a different course in each scenario, and ids
+   1350000–1350074 have never been flown or logged in the sparse scenario, so these are fresh courses.
+   Four flights on the same 75 courses: `sparse-A` (`mpc`), `sparse-B` (`mpc+subgoal`), `sparse-C`
+   (`mpc+veto`) with the final checkpoint, and `sparse-old` (old model, `mpc`). Question: do the phase 05
+   changes hurt on easy courses, in particular does the veto stall into timeouts? Reference: the old model
+   completed 760 of 761 planner-flown sparse episodes in phase 04.
+2. **Old model on arm A's courses** (`--scenario challenge`). One flight, `old-challenge`, paired against
+   `runs/phase05/A` (12/75). Question: does the retrained model fly better than the old one? The two models
+   differ in training data, the lead head, calibration and the risk threshold (0.232 against 0.85) at once,
+   so a difference could not be credited to the new data alone.
+3. **Longer planning horizon** (`--scenario challenge`). Arm A's exact command with `--horizon 20`
+   (`h20`) and `--horizon 30` (`h30`) instead of the default 10, each paired against `runs/phase05/A`.
+   Candidates, elites and iterations are unchanged (128, 16, 4). The model was trained with 5-step
+   rollouts on 32-step sequences, so both horizons ask for longer predictions than it was trained to make.
+
+Limits, stated before flying: the 75 challenge courses have already been flown by every phase 05 arm and
+were used to judge them, so checks 2 and 3 are not on fresh courses. Nothing is tuned here, and nothing
+is added, dropped or changed after a result is seen. With 75 courses, only large differences can be
+detected. The simulator does not run in real time, so a planner that takes longer than the 100 ms control
+period still flies the same simulated course; a deadline miss therefore does not distort the simulated
+result, but it means the result would not carry over to a real 10 Hz loop. At horizon 10 the mean planning
+time was 18 ms and no step missed the deadline.
+
+### Predictions
+
+- **X1.** `sparse-A` completes at least 70 of 75.
+  Result: **holds** — `sparse-A` 75/75, no collision, no timeout.
+- **X2.** `sparse-B` completes at least 70 of 75, and B against A is not significant.
+  Result: **not tested** — the `sparse-B` command crashed at the first course, before writing any result: sparse courses carry no route (`env.paths` is `None`), so `mpc+subgoal` cannot fly them without a code change. No code was changed and the flight was not repeated.
+- **X3.** `sparse-C` completes at least 66 of 75, has at most 6 timeouts, and is not significantly below A.
+  Fails if any of the three does not hold. Expected: sparse courses rarely trigger the veto, so it costs
+  little there.
+  Result: **holds** — `sparse-C` 75/75, no timeout; the veto acted on 13 steps in the whole run.
+- **X4.** `sparse-old` completes at least 70 of 75, and A against the old model is not significant.
+  Result: **holds** — `sparse-old` 75/75; A and the old model agree on every course.
+- **X5.** `old-challenge` completes 2 to 14 of 75, and A against the old model is not significant.
+  Expected: a null. The old model completed 5 of 50 on the probe courses and 4–6% of the planner-flown
+  challenge episodes; A completed 12 of 75. Fails if the count is outside 2 to 14 or the test is
+  significant in either direction.
+  Result: **fails** — the count is inside the range (3/75) but the test is significant: A 12, old model 3; 9 courses only A completed, 0 only the old model; exact McNemar p = 0.0039. The predicted null was wrong: the retrained model does fly these courses better.
+- **X6.** `h20` against A is not significant for success. Expected: no gain.
+  Result: **holds** — `h20` 9/75 against A 12/75; 6 courses only A, 3 only `h20`; p = 0.51.
+- **X7.** `h30` against A is not significant for success. Expected: no gain, possibly fewer successes,
+  because the same 128 candidates must cover an action sequence three times as long and the model's
+  predictions are least reliable far ahead.
+  Result: **fails** — `h30` 5/75 against A 12/75; 7 courses only A, 0 only `h30`; p = 0.016. The direction is the expected one (fewer successes), but the prediction said the difference would not be significant.
+- **X8.** Planning time grows roughly in proportion to the horizon: mean 27 to 50 ms at horizon 20 and
+  40 to 75 ms at horizon 30. At horizon 20 no course has a 95th-percentile planning time above 100 ms. At
+  horizon 30 the mean `deadline_miss_fraction` over courses is at most 0.01. If a horizon's mean
+  `deadline_miss_fraction` is above 0.01, its result is reported as not achievable at 10 Hz on this
+  machine, whatever its success count.
+  Result: **holds** — mean planning time 36.5 ms at horizon 20 and 53.6 ms at horizon 30; highest per-course 95th percentile 62.9 ms and 62.0 ms; no step missed the 100 ms deadline at either horizon.
+
+`sparse-B` against `sparse-C`, collisions and timeouts for every pair, and the two horizons against each
+other are reported without a prediction.
