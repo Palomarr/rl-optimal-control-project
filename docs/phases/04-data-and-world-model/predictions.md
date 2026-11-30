@@ -605,21 +605,21 @@ such a setting would not run at 10 Hz on this machine.
 
 - **Y1.** `B-old` completes at least 45 of 75. Expected: the route does most of the work, whichever model
   is used.
-  Result:
+  Result: **holds** — `B-old` 49/75 (Wilson 0.541–0.751), against 3/75 for the old model without a route.
 - **Y2.** `B-old` completes fewer courses than B (at most 66). Expected: the old model predicts collisions
   worse, so it still hits more obstacles along the route. Significance is reported, not predicted.
-  Result:
+  Result: **holds** — `B-old` 49, B 67; 21 courses only B completed, 3 only `B-old`; exact McNemar p = 0.00028, so the difference is significant.
 - **Y3.** `h20-c256` against `h20` is not significant for success, and `h20-c256` against A is not
   significant. Expected: more candidates do not recover anything.
-  Result:
+  Result: **holds** — `h20-c256` 12/75 against `h20` 9/75 (4 courses only `h20`, 7 only `h20-c256`, p = 0.55) and against A 12/75 (7 and 7, p = 1).
 - **Y4.** `h30-c384` against `h30` is not significant for success, and `h30-c384` completes at most 11 of
   75 (stays below A's 12). Expected: the drop at horizon 30 is mainly model error, not a thin search.
-  Result:
+  Result: **holds** — `h30-c384` 7/75 against `h30` 5/75 (1 and 3, p = 0.63); 7 is below A's 12 (5 courses only A, 0 only `h30-c384`, p = 0.0625, not significant; collisions 68 against 62, p = 0.031).
 - **Y5.** Mean planning time is 45 to 90 ms for `h20-c256` and 100 to 200 ms for `h30-c384`. The mean
   `deadline_miss_fraction` of `h30-c384` is above 0.01, so its result is reported as not achievable at
   10 Hz on this machine, whatever its success count; the same label applies to `h20-c256` if its mean is
   above 0.01.
-  Result:
+  Result: **holds** — mean planning time 56.4 ms for `h20-c256` (no deadline miss) and 118.0 ms for `h30-c384`, where every step missed the 100 ms deadline (mean `deadline_miss_fraction` 1.0). `h30-c384` is not achievable at 10 Hz on this machine.
 
 Collisions and timeouts for every pair, `B-old` against A and against `old-challenge`, and the two scaled
 flights against each other are reported without a prediction.

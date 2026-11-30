@@ -540,3 +540,51 @@ so it is exploratory.
 
 Scoring: `runs/exploratory/compare-sparse.json`, `runs/exploratory/compare-challenge.json`
 (`scripts/nav_compare.py`). No figure was added.
+
+### Two further checks
+
+Run on 2026-11-30 after the three checks above were seen. Predictions Y1–Y5 were committed first
+(`predictions.md` part 10, commit `f0c30a5`). Flights only, same 75 validation challenge courses, one pass
+each. These courses have been flown by every earlier arm, so both checks are **exploratory**.
+
+**4. Arm B with the old model: once the planner has a route, does the retrained model still matter?**
+Yes. The route gives most of the gain, and the retrained model adds a further, significant part.
+
+| flight | model | route subgoals | success | Wilson 95% | collision |
+|---|---|---|---|---|---|
+| `old-challenge` | old | no | 3/75 | 0.014–0.111 | 72 |
+| A | final | no | 12/75 | 0.094–0.259 | 62 |
+| `B-old` | old | yes | 49/75 | 0.541–0.751 | 26 |
+| B | final | yes | 67/75 | 0.803–0.945 | 8 |
+
+With the old model, adding the route raises success from 3 to 49 (46 courses only `B-old` completed, none
+only `old-challenge`; p < 1e-13). With the route, the retrained model raises it from 49 to 67 (21 courses
+only B, 3 only `B-old`; p = 0.00028), and collisions fall from 26 to 8. Both predictions held (Y1, Y2). As
+before, the two models differ in data, lead head, calibration and risk threshold at once, so the second
+step is credited to the retrained package, not to the data alone.
+
+**5. Longer horizon with more candidates: was the drop caused by a thinner search?** Not shown. Scaling
+the candidate count with the horizon did not bring a significant recovery.
+
+| flight | horizon | candidates | success | against the part 9 flight at this horizon | against A | mean planning time | deadline misses |
+|---|---|---|---|---|---|---|---|
+| A | 10 | 128 | 12/75 | n/a | n/a | 18.1 ms | none |
+| `h20` | 20 | 128 | 9/75 | n/a | p = 0.51 | 36.5 ms | none |
+| `h20-c256` | 20 | 256 | 12/75 | p = 0.55 | p = 1 | 56.4 ms | none |
+| `h30` | 30 | 128 | 5/75 | n/a | p = 0.016 | 53.6 ms | none |
+| `h30-c384` | 30 | 384 | 7/75 | p = 0.63 | p = 0.0625 | 118.0 ms | every step |
+
+At horizon 20 the scaled flight equals A's count (12), but neither horizon-20 flight differs significantly
+from A or from the other. At horizon 30 the scaled flight stays low (7 against 5), with significantly more
+collisions than A (68 against 62, p = 0.031), and it cannot run at 10 Hz on this machine: every planning
+step took longer than 100 ms. All three predictions held (Y3, Y4, Y5). So more candidates do not make a
+longer horizon useful. This points towards compounding model error as the main cause of the horizon-30
+drop, but it does not prove it: elites (16) and iterations (4) were not scaled, the differences between
+flights at the same horizon are within what 75 courses can resolve, and even 384 candidates may be too
+few for a 30-step sequence. The statement above stands: the planner lacks a route, and a longer horizon
+with this model does not supply one.
+
+Scoring: `runs/exploratory/compare-part10.json`. No figure was added.
+
+Not run, noted for later: flying A and B once on a new, never-used challenge validation span, as an
+untouched replication of the main comparison. It needs a new id range and its own predictions first.
