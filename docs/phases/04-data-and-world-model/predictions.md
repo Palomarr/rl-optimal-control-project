@@ -402,10 +402,10 @@ At the user's instruction, after arms A, B and C were seen and scored. Explorato
 ### Predictions
 
 - **Q1.** PPO has fewer successes than B, significant. Fails otherwise.
-  Result:
+  Result: **holds** — PPO 0/75, B 67/75; 67 courses only B completed, 0 only PPO; exact McNemar p < 1e-15 (`compare-ppo.json`).
 - **Q2.** PPO's success count is not significantly different from A's. Fails if PPO-vs-A success is
   significant in either direction. Reason: 400,000 steps of an MLP policy on 32 rays is unlikely to learn
   to route around walls, which is where A fails too.
-  Result:
+  Result: **fails** — PPO is worse than A: 0/75 against 12/75, discordant 12–0, p = 0.00049 (Newcombe −0.259 to −0.078).
 - **Q3.** PPO completes at most 15 of 75 courses. Fails above 15.
-  Result:
+  Result: **holds** — 0 of 75.
