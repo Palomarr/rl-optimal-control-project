@@ -64,6 +64,12 @@ def test_transformer_defaults_and_partial_configs(tmp_path):
     saved = json.loads((tmp_path / "out/training.json").read_text())
     assert saved["model_config"] == dict(d_model=64, layers=2, heads=4, feedforward=128, context=16)
     assert saved["parameters"] == count(TransformerWorldModel(context=16))
+    checkpoint = torch.load(tmp_path / "out/world.pt", weights_only=True)
+    assert checkpoint["model_config"] == saved["model_config"]
+    train_world(tmp_path / "a", tmp_path / "none", architecture="transformer", **SMALL)
+    model, checkpoint = load_world_model(tmp_path / "none/world.pt")
+    assert isinstance(model, TransformerWorldModel)
+    assert checkpoint["model_config"] == dict(d_model=64, layers=2, heads=4, feedforward=128, context=32)
 
 
 def test_the_default_is_still_the_gru(tmp_path):
