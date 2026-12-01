@@ -1062,3 +1062,27 @@ Attribution, fixed now:
 - **Dropping the `tf-small-pcal` flights** (§3.4) requires two things for every `tf-small` seed. First,
   the planner-regime Platt fit improves imagined-step NLL over the teacher-forced refit by less than
   2 %. Second, |Δa| < 0.1 and |Δb| < 0.25. Otherwise they fly.
+
+### Part 16 outcomes (added 2026-12-01, after stage O and all flights; the text above is unchanged)
+
+Arm B successes of 75 on 1370000–1370074, seeds 0 / 1 / 2 — GRU 59 / 71 / 73; `tf-small` (reflown)
+39 / 29 / 65; `tf-small-r22` 68 / 64 / 39; `tf-small-pcal` 46 / 68 / 50 (18 / 3 / 18 timeouts, every
+other flight 0–1). The pcal drop rule said "fly" (imagined NLL 0.106–0.108 against 0.162–0.170;
+|Δa| 0.32–0.40; |Δb| 1.73–1.85).
+
+- Q1: **fails** — k = 1 transformer / GRU state MSE 0.824–0.939; `tf-large` s1 is 17.6 % below (better).
+- Q2: **holds** — `tf-small` growth 1.181 (`tf-large` 1.146).
+- Q3: **holds** — 3 of 3 `tf-small` seeds; gap at k = 2…5 0.0037–0.0046 against |gap| ≤ 0.0006 at k = 1.
+- Q4: **holds** — truncated / full GRU 0.9999–1.0000 at every seed.
+- Q5: **fails** — threshold shifts overlap: GRU 0.191–0.242, `tf-small` 0.222–0.258, `tf-large` 0.193–0.279.
+- Q6: **fails** — no metric reaches ρ ≤ −0.6 (state −0.32, lidar −0.52, collision NLL −0.47, implausible
+  rate +0.88; `best_val_loss` −0.42).
+- Q6b: **fails** — `subgoal` MSE is below `waypoint` for 8 of 9 models; the ratio clause holds.
+- Q7: **fails** — GRU failures 16, 4, 2; seed 2 below 3. Flags the course set, not the models.
+- Q8: **holds** — `tf-small` below the GRU at every seed; "worse" (3 of 3 significant against).
+- Q9: **holds** — 12.7 fewer failures, 2 of 3 seeds significant for `tf-small-r22` (p = 2.4e-6, 7.9e-8),
+  but seed 2 significant against it (29 / 3, p = 2.6e-6). Cause (b) is "supported", seed-dependent.
+- Q10: **holds** — 10.3 fewer failures but 1 seed for (p = 2.2e-10) and 1 against (p = 0.00073):
+  "no difference shown". Cause (c) not shown.
+
+Causes (d), (e), (f): not shown. Full tables: `docs/phases/07-transformer-diagnosis/results.md`.
