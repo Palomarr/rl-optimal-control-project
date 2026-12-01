@@ -1,0 +1,16 @@
+[
+  {
+    "world": "runs/phase07/world/tf-small-r22/seed0/world-cal.pt",
+    "architecture": "transformer",
+    "parameters": 90542,
+    "warmup": 40,
+    "steps": 300,
+    "deadline_ms": 100.0,
+    "mean_ms": 28.189070643347804,
+    "p95_ms": 30.446863400084112,
+    "max_ms": 35.69829200023378,
+    "act_mean_ms": 27.922408426657057,
+    "observe_mean_ms": 0.2666622166907473,
+    "over_deadline_fraction": 0.0
+  }
+]
