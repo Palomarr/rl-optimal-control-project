@@ -16,7 +16,7 @@ check are corrected; a GRU refly at the branch head and the "n independent rollo
 | Task | What | Owner | Status |
 |---|---|---|---|
 | T0 | Goldens on unchanged code (GRU flight, GRU training determinism), test baseline | Claude | done 2026-11-30 at `f13fc5f` (code identical to `ef37e5e`). Baseline 471 passed, 0 failed (125 s). Flight golden `~/dreamnav-golden/p06/gru-B` (`layout_seed_start` 1950000, 3 of 5 successes, 471 step rows, 12 s wall); a repeat flight `gru-B-repeat` is equal row for row. Training golden `smoke-data`, `smoke-train-a`, `smoke-train-b` in the same folder: the two `world.pt` are bit-identical (14 tensors; 3 s each, collect 6 s). `compare_golden.py` and `compare_world.py` each passed the known-good and failed the known-bad (one `success` cell flipped; one weight changed) |
-| T1 | Course span registration + predictions part 15 | Claude | todo |
+| T1 | Course span registration + predictions part 15 | Claude | done 2026-11-30. Courses `1dc9125` (`Register phase 06 courses`); **`PRED` = `1db869e0c5c4d432699fa7cb463c748daab91948`** (`Register predictions for the transformer comparison`), also in `_scripts/p06/fly.sh`. `check_ranges.py data --retired data/flights` exits 0; both range files `i/lf`; `tests/test_phase06_ranges.py` failed before the row was added and passes after; live smoke 1: 75/75 ids of 1360000–1360074 generate with a route (no flight). Full suite 472 passed |
 | T2a | GRU `expand_hidden`; `TransformerBlock`; constructor; single-pass `forward` | tests Claude, code Qwen | todo |
 | T2b | `step` with the key/value cache; `forward` returns the real hidden | tests Claude, code Qwen | todo |
 | T2c | Transformer `expand_hidden`; chunked `forward` | tests Claude, code Qwen | todo |
@@ -1336,3 +1336,7 @@ never resumed and never rerun once `training.json` exists.
   `wsl -d Ubuntu -- bash -lc "bash '/mnt/c/Users/Palomar/Desktop/RL&OC/Project/_scripts/p06/<name>.sh' <args>"`.
 - T0: helper scripts added beyond those named: `golden_train.sh` (step 3), `check_golden.sh` and
   `check_world.sh` (the known-good / known-bad checks; known-bad copies under `/tmp`).
+- T1: `_scripts/p06/fly.sh` did not exist yet, so `PRED` is recorded in a stub `fly.sh` that only
+  holds the `PRED=` line and exits 1; T7 writes the flight logic around that line.
+- T1: the status row for T1 is its own third commit (`Record phase 06 course and prediction
+  registration`), because it has to name the SHA of the predictions commit.
