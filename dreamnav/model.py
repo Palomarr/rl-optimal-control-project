@@ -97,6 +97,50 @@ class TransformerBlock(nn.Module):
         x_new = x_new + self.ff2(torch.nn.functional.silu(self.ff1(self.norm2(x_new))))
         return x_new, keys, values
 
+    def step_shared(self, x, shared_keys, shared_values, keys, values, count):
+        """One new position [n, d_model] for n rollouts that share a prefix.
+
+        shared_keys [heads, width, P] and shared_values [heads, P, width] belong to every rollout; keys and
+        values [n, heads, capacity, width] hold each rollout's own positions, and slot `count` is written here.
+        """
+        n, width = x.shape
+        head_width = width // self.heads
+        h = self.norm1(x)
+        q = self.query(h).view(n, self.heads, head_width)
+        keys[:, :, count] = self.key(h).view(n, self.heads, head_width)
+        values[:, :, count] = self.value(h).view(n, self.heads, head_width)
+        own_keys, own_values = keys[:, :, :count + 1], values[:, :, :count + 1]
+        prefix = shared_keys.shape[-1]
+        scores = torch.cat([(q.transpose(0, 1) @ shared_keys).transpose(0, 1),
+                            (own_keys * q[:, :, None]).sum(-1)], dim=-1) / math.sqrt(head_width)
+        weights = torch.softmax(scores, dim=-1)
+        mixed = ((weights[..., :prefix].transpose(0, 1) @ shared_values).transpose(0, 1)
+                 + (weights[..., prefix:, None] * own_values).sum(2))
+        x = x + self.out(mixed.reshape(n, width))
+        return x + self.ff2(torch.nn.functional.silu(self.ff1(self.norm2(x))))
+
+
+class RolloutBuffers:
+    """Tokens and keys/values that n rollouts add after a shared prefix; `filled` slots are in use."""
+
+    def __init__(self, tokens, caches, filled=0):
+        self.tokens, self.caches, self.filled = tokens, caches, filled
+
+    def copy(self, filled):
+        return RolloutBuffers(self.tokens.clone(), [(keys.clone(), values.clone()) for keys, values in self.caches],
+                              filled)
+
+
+class RolloutHidden:
+    """Hidden state of n rollouts from one history: the history is stored once, not once per rollout.
+
+    Made by `TransformerWorldModel.expand_hidden` for inference. A step writes its position into the buffers
+    in place when this state is their newest one and into a copy otherwise, so an older state stays valid.
+    """
+
+    def __init__(self, prefix_tokens, prefix_caches, buffers, count):
+        self.prefix_tokens, self.prefix_caches, self.buffers, self.count = prefix_tokens, prefix_caches, buffers, count
+
 
 class TransformerWorldModel(nn.Module):
     def __init__(self, mean=None, std=None, lead_steps=None, d_model=64, layers=2, heads=4,
@@ -174,6 +218,14 @@ class TransformerWorldModel(nn.Module):
             raise ValueError("This model has no lead head; build it with lead_steps to enable one.")
         encoded = self.encoder((observation - self.mean) / self.std)
         new_token = self.token_proj(torch.cat([encoded, action], dim=-1))
+        if isinstance(hidden, RolloutHidden):
+            if hidden.count < hidden.buffers.tokens.shape[1]:
+                features, hidden = self._rollout_step(new_token, hidden)
+                prediction, collision = self._decode(observation, features)
+                if return_lead:
+                    return prediction, collision, hidden, self.lead(features).squeeze(-1)
+                return prediction, collision, hidden
+            hidden = self._plain_hidden(hidden)
         if hidden is None:
             tokens, caches, length = new_token[:, None], [None] * len(self.blocks), 0
         else:
@@ -201,11 +253,33 @@ class TransformerWorldModel(nn.Module):
             return prediction, collision, hidden, self.lead(features).squeeze(-1)
         return prediction, collision, hidden
 
+    def _rollout_step(self, new_token, hidden):
+        buffers, count = hidden.buffers, hidden.count
+        if buffers.filled != count:
+            buffers = buffers.copy(count)
+        buffers.tokens[:, count] = new_token
+        x = new_token + self.position.weight[hidden.prefix_tokens.shape[1] + count]
+        for block, (shared_keys, shared_values), (keys, values) in zip(self.blocks, hidden.prefix_caches, buffers.caches):
+            x = block.step_shared(x, shared_keys, shared_values, keys, values, count)
+        buffers.filled = count + 1
+        return self.norm(x), RolloutHidden(hidden.prefix_tokens, hidden.prefix_caches, buffers, count + 1)
+
+    def _plain_hidden(self, hidden):
+        """The (tokens, caches) form of a rollout state, one full copy per rollout."""
+        count, n = hidden.count, hidden.buffers.tokens.shape[0]
+        tokens = torch.cat([hidden.prefix_tokens.expand(n, -1, -1), hidden.buffers.tokens[:, :count]], dim=1)
+        caches = [(torch.cat([shared_keys.transpose(1, 2).expand(n, -1, -1, -1), keys[:, :, :count]], dim=2),
+                   torch.cat([shared_values.expand(n, -1, -1, -1), values[:, :, :count]], dim=2))
+                  for (shared_keys, shared_values), (keys, values) in zip(hidden.prefix_caches, hidden.buffers.caches)]
+        return tokens, caches
+
     def expand_hidden(self, hidden, n, steps):
         if steps >= self.context:
             raise ValueError(f"steps ({steps}) must be smaller than the context ({self.context})")
         if hidden is None:
             return None
+        if isinstance(hidden, RolloutHidden):
+            hidden = self._plain_hidden(hidden)
         tokens, caches = hidden
         keep = self.context - steps
         if tokens.shape[1] > keep:
@@ -215,6 +289,14 @@ class TransformerWorldModel(nn.Module):
             for block in self.blocks:
                 x, keys, values = block.forward_with_cache(x)
                 caches.append((keys, values))
+        if tokens.shape[0] == 1 and steps > 0:
+            # The n rollouts share this history: keep it once and give each rollout room for `steps` positions.
+            heads, head_width = caches[0][0].shape[1], caches[0][0].shape[3]
+            buffers = RolloutBuffers(tokens.new_empty(n, steps, tokens.shape[2]),
+                                     [(tokens.new_empty(n, heads, steps, head_width),
+                                       tokens.new_empty(n, heads, steps, head_width)) for _ in caches])
+            prefix_caches = [(keys[0].transpose(1, 2).contiguous(), values[0]) for keys, values in caches]
+            return RolloutHidden(tokens, prefix_caches, buffers, 0)
         new_tokens = tokens.expand(n, *tokens.shape[1:]).contiguous()
         new_caches = [(keys.expand(n, *keys.shape[1:]).contiguous(),
                        values.expand(n, *values.shape[1:]).contiguous())
