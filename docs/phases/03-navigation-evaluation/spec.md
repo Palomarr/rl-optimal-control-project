@@ -1,5 +1,7 @@
 # Phase 03 — Navigation evaluation (spec, rev 2)
 
+> **Status (2026-12-01).** Halted before execution; never run. Superseded by phase 04 (which built the evaluation harness) and phases 05–06. Kept for the record.
+
 > **Phase 04 note (2026-11-26).** From phase 04 stage D on, `dreamnav evaluate` refuses layout ids
 > 2500000–2999999 (this phase's reserved test layouts) unless `--allow-reserved` is passed
 > (`allow_reserved=True` from Python). Without it the command exits 2 with `... reserved ... Pass
