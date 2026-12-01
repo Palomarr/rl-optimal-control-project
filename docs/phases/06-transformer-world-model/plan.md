@@ -20,7 +20,7 @@ check are corrected; a GRU refly at the branch head and the "n independent rollo
 | T2a | GRU `expand_hidden`; `TransformerBlock`; constructor; single-pass `forward` | tests Claude, code Qwen | done 2026-11-30 (`Add transformer block and single-pass forward`; tests red at `70e9aab`). Qwen run `20261130T210257-15ce`, first candidate accepted, `dreamnav/model.py` only. T2a selection 4 passed; the other 19 tests in the file fail with `NotImplementedError` as intended; 472 pre-existing tests pass |
 | T2b | `step` with the key/value cache; `forward` returns the real hidden | tests Claude, code Qwen | done 2026-11-30 (`Add cached transformer step`). Qwen run `20261130T211018-176f`, first candidate accepted, `dreamnav/model.py` only; Claude removed five dead lines it left in `TransformerBlock.forward` (see Deviations). T2b selection 8 passed; the remaining 15 fail with `NotImplementedError` as intended; 472 pre-existing tests pass. T2a diff review: no findings |
 | T2c | Transformer `expand_hidden`; chunked `forward` | tests Claude, code Qwen | done 2026-11-30 (`c469586`, `Add transformer state expansion and chunked forward`). Known-bads: all 12 plan mutants killed, plus wrong attention scale, `hidden is None` checked before `steps`, and no angle wrap (scratch copy `/tmp/p06-T2`, pristine 23 passed before and after); one extra output-equivalent variant survives and gets no test (see Deviations). Diff review of the whole model: no defect to fix (notes in Deviations). Qwen run `20261130T211434-4ca0`, first candidate accepted unchanged, `dreamnav/model.py` only. Whole file 23 passed; full suite 495 passed (472 + 23); the forbidden-pattern grep finds nothing |
-| T3 | Planner line, loader dispatch, consumers | tests Claude, code Qwen | todo |
+| T3 | Planner line, loader dispatch, consumers | tests Claude, code Qwen | done 2026-11-30 (`f08e3b0`, `Add architecture dispatch and model-side state expansion`; tests red at `207996d`, 6 failing as intended). Qwen run `20261130T212755-a484`, first candidate accepted unchanged: `dreamnav/planner.py` (1 line) and `dreamnav/model.py` (`load_world_model`) only. Selection 30 passed (`test_ensemble.py` unchanged); full suite 501 passed (495 + 6). **Live smoke 2 passed:** GRU refly at `f08e3b0` equals the golden `gru-B` (5 episode rows on 16 columns, 471 step rows on 23 columns; 12 s). Known-bads: the plan's 4 plus 8 extra killed; one survivor that cannot differ on CPU (see Deviations). Diff review: no defect to fix (notes in Deviations) |
 | T4 | `train_world` / `train-world` architecture flags | tests Claude, code Qwen | todo |
 | T5 | `scripts/bench_planner.py` + untrained-model early warning (stop-and-ask) | tests Claude, code Qwen, runs Claude | todo |
 | T6 | One-epoch smokes, 6 trainings, data check, calibration, binding latency gate, smoke flight | Claude | todo |
@@ -1370,3 +1370,30 @@ never resumed and never rerun once `training.json` exists.
   rollout loss in `train.py` exercises only short windows (a 5-token prefix plus the rollout steps),
   while the planner and calibration read near-full windows — to be kept in mind when the results are
   interpreted in T8.
+- T3 tests: the code block is plan lines 673–818 as counted by `sed` (not 673–819); extracted
+  unchanged. Before the red commit they passed (6, and 30 with `test_ensemble.py`) in a scratch copy
+  of the branch head plus the prototype's two T3 changes applied by hand (`apply.py` no longer applies
+  to a tree that already has the real transformer), and the plan's four known-bads were each killed
+  there.
+- T3 known-bads on the real code (scratch `/tmp/p06-T3`, pristine 53 passed before and after): the
+  plan's four, plus the old expand line, expanding only when the hidden is not `None`, `horizon - 1`,
+  `n` and `horizon` swapped, loader default flipped to the transformer, unknown architecture falling
+  back to the GRU, a missing `model_config` falling back to defaults, and no `load_state_dict` — all
+  killed. Survivor: the transformer branch without `.to(device)`. On CPU it cannot change anything
+  (`.to("cpu")` is a no-op); only a GPU-only test could kill it and every run in this phase is on
+  CPU, so no test was added. Two mutants have a single killer: `self.config.horizon` (the horizon-2
+  case of the trimmed-window test) and "expand only when not `None`" (the spy test).
+- T3 and the earlier review findings: the planner line and the loader are as the review asked;
+  `train.py` building the model and the checkpoint carrying `model_config` are T4. The suggested
+  check "planner horizon < context" at planner construction is NOT added (the plan allows one line
+  in `planner.py`): the model raises `ValueError` at the first `act` instead, which the CLI already
+  turns into a usage error. With the default horizon 10 and context 32 it cannot fire.
+- T3 review notes carried forward (no code change now): (1) `evaluate_world` warms up on up to 32
+  steps and then steps 20 more, so for a transformer its forecast errors come from a sliding full
+  window, not the planner's trimmed 22-token window — a caveat for reading open-loop numbers in T8,
+  and slow; (2) calibration and the full-episode evaluation feed 128-step chunks with a carried
+  hidden: correct but one full pass per step (T6 run time); (3) an unknown key inside a
+  checkpoint's `model_config` raises `TypeError`, which the CLI does not catch (only hand-made
+  checkpoints can have one); (4) the flight video label in `evaluate.py` still says "Learned GRU +
+  MPC" (titles are out of scope by rule); (5) `expand_hidden` redoes the trim on every rollout call,
+  about 4 times per `act` per member — another place to look if T5 is over budget.
