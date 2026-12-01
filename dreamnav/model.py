@@ -230,7 +230,15 @@ def prediction_difference(prediction, target):
 
 def load_world_model(path, device="cpu"):
     checkpoint = torch.load(path, map_location=device, weights_only=True)
-    model = GRUWorldModel(lead_steps=checkpoint.get("lead_steps")).to(device)
+    architecture = checkpoint.get("architecture", "gru")
+    if architecture == "gru":
+        model = GRUWorldModel(lead_steps=checkpoint.get("lead_steps")).to(device)
+    elif architecture == "transformer":
+        if not checkpoint.get("model_config"):
+            raise ValueError("transformer checkpoint has no model_config")
+        model = TransformerWorldModel(lead_steps=checkpoint.get("lead_steps"), **checkpoint["model_config"]).to(device)
+    else:
+        raise ValueError(f"unknown architecture: {architecture!r}")
     model.load_state_dict(checkpoint["model"])
     model.eval()
     return model, checkpoint
