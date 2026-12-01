@@ -76,3 +76,21 @@ def test_main_writes_one_record_per_world(tmp_path, capsys):
     assert [row["architecture"] for row in saved] == ["gru", "transformer"]
     assert [row["world"] for row in saved] == [str(gru), str(tf)]
     assert len(capsys.readouterr().out.strip().splitlines()) == 2
+
+
+def test_deadline_counts_the_whole_step_not_act_alone(tmp_path, monkeypatch):
+    module = load("bench_planner")
+    _, tf = worlds(tmp_path)
+    calls = {"observe": 0}
+    observe = dreamnav.planner.CEMPlanner.observe_transition
+
+    def slow_observe(self, observation, action, goal_changed=False):
+        calls["observe"] += 1
+        if calls["observe"] == 4:                               # warm-up is calls 1-2: the second timed step
+            time.sleep(.11)
+        return observe(self, observation, action, goal_changed)
+
+    monkeypatch.setattr(dreamnav.planner.CEMPlanner, "observe_transition", slow_observe)
+    result = module.bench(tf, warmup=2, steps=5)
+    assert result["over_deadline_fraction"] == pytest.approx(.2)
+    assert result["max_ms"] > 100 and result["observe_mean_ms"] > 20
