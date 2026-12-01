@@ -14,7 +14,7 @@ State lives in the status table below; update it in the same commit that closes 
 | T1 | Course span 1370000–1370074, range-doc fixes, predictions part 16 (gate: spec §10 S1–S7 user-approved) | Claude | done 2026-12-01. Red: `tests/test_phase07_ranges.py` 2 failed (KeyError (1370000, 1370074); assert False). **Live smoke 1 passed:** `75/75 generate with a route`; known-bad (`layout_id == layout + 1`) failed. Registered at `6a29845` (`Register phase 07 courses`): `planned-ranges.json` + phase 07 row and the 1340000–1340049 probe row (challenge only, as `seed-ranges.md` says); `seed-ranges.md` + 1370000 row, 1950000 row fixed, phase 07 sentence; `check_ranges` exit 0; CRLF kept; full suite **515 passed**. Gate: §10 approved at `df58d49` (user: "approve plan and S1–S7"), an ancestor of PRED. **`PRED` = `cf89dded54eefb58565668f37f4c3a5abc35cd2d`** (`Register predictions for the transformer diagnosis`; set-up, §10 verbatim, §4 verbatim; spec read from the committed blob). Not yet written into `fly.sh`/`stage_o.sh`: those scripts are created in T6/T10 |
 | T2 | `dreamnav/planner_regime.py` (replay, subgoal substitution, anchors, rollout) | tests Claude, code Qwen | done: 30 tests; 15/16 known-bads killed (#11 equivalent); Qwen first try |
 | T3 | Live check: subgoal replay against a real arm B flight; leg rebuild from `steps.csv` (S2) | Claude | done: (a)–(c) pass on 5 episodes / 471 steps; checker known-bads fail (subgoal_x +1e-3: 1 mismatch; rolled positions: 6); leg rebuild 0/471 disagreements, shifted copy 283; subgoal mode KEPT |
-| T4 | `scripts/planner_regime_eval.py` (metrics, strata, Platt report) | tests Claude, code Qwen | todo |
+| T4 | `scripts/planner_regime_eval.py` (metrics, strata, Platt report) | tests Claude, code Qwen | done: adversarial review no blockers; review fixes folded (Claude): 13 tests; 12/12 known-bads + 3 review mutants (keep/truncate swap, drop either) killed; Qwen first try |
 | T5 | `--rollout-burn` in `batch_loss` / `train_world` / CLI | tests Claude, code Qwen | todo |
 | T6 | Stage O runs O1–O5, the pcal drop decision | Claude | todo |
 | T7 | T-r: train `tf-small-r22` ×3 (smoke first), calibrate, latency gate | Claude | todo |
@@ -91,6 +91,15 @@ Nothing else is droppable. If time runs out before T10, the phase stops and asks
 
   After every delegation, the whole-tree check is `git status --porcelain`. It must list only the
   task's files (plus `?? .claude/`); then restore the parked file and re-check.
+
+  **From T5 on, every delegation goes through `_scripts/p07/qwen_run.sh <block.md>` (Git Bash), never
+  `qwen-delegate.sh` directly.** Cause: after the run, `qwen-delegate.sh` does `git add -AN` on the
+  real tree, which stages the parked file's absence as a deletion (and `.claude/` as intent-to-add); this
+  happened in T2 and T4. The wrapper refuses a non-empty index or a modified `planned-ranges.json`, parks
+  it in `~/p07-parked`, delegates, restores it, `git reset`s that path and `.claude`, and exits 5 unless
+  `git diff --cached` is empty and the file equals HEAD. Validated with fake delegates
+  (`QWEN_RUN_DELEGATE`): known-good (`git add -AN` only) exit 0, index empty; known-bad (also stages a
+  README change) exit 5 with the staged file listed.
 - **Adversarial review and known-bads.** After each accepted diff, an adversarial-review agent attacks
   the diff before the gates run. Then Claude runs the task's **Known-bads**: mutations in a scratch
   copy under `/tmp/p07-<task>`, never in the shared tree. Each mutant must be killed by a test; a
@@ -744,7 +753,8 @@ def platt_report(logits, labels, teacher_logits, teacher_labels, own_a, own_b):
         "positives": int(labels.sum()), "n": len(labels)}
     planner (a, b) = fit_platt(logits, labels); teacher_refit (a, b) = fit_platt(teacher_logits, teacher_labels).
     NaN-logit rule (T2 review NIT 2): before any fit or nll, steps whose planner logit is non-finite are
-    masked out of BOTH logits and labels (joint mask); the count is reported as "nan_masked" (int). The
+    masked out of BOTH logits and labels (joint mask); the count is reported as "nan_masked" (int), and
+    "n", "positives" and every nll are over the kept steps. The
     teacher pair gets the same mask with its own "teacher_nan_masked". A test feeds one NaN logit and
     asserts the fit equals the fit on the remaining steps and nan_masked == 1."""
 
@@ -927,12 +937,35 @@ def test_cli_end_to_end(tmp_path):
     pa, pb = fit_platt(*pr.imagined_logits(loaded, eps, "subgoal", EnvConfig(scenario="challenge")))
     ta, tb = fit_platt(*one_step_logits(loaded, eps))
     assert (got["platt"]["planner"]["a"], got["platt"]["planner"]["b"]) == pytest.approx((pa, pb), abs=1e-9)
-    assert (got["platt"]["teacher_refit"]["a"], got["platt"]["teacher_refit"]["b"]) == pytest.approx((ta, tb), abs=1e-9)
+    # abs 1e-5, not 1e-9: the batched teacher forward differs at float32 rounding when the in-process thread
+    # count (other tests set 1) differs from the subprocess's
+    assert (got["platt"]["teacher_refit"]["a"], got["platt"]["teacher_refit"]["b"]) == pytest.approx((ta, tb), abs=1e-5)
     assert got["platt"]["own"] == {"a": 1.2, "b": -.3}
     again = subprocess.run([sys.executable, str(ROOT / "scripts/planner_regime_eval.py"), "--world", str(world),
                             "--data", str(data), "--mode", "subgoal", "--output", str(out)],
                            capture_output=True, text=True, cwd=ROOT)
     assert again.returncode == 2 and "exists" in (again.stderr + again.stdout)
+
+
+def test_platt_report_masks_nan_logits():                     # T2 review NIT 2
+    rng = np.random.default_rng(1)
+    z = rng.normal(size=200)
+    y = rng.random(200) < 1 / (1 + np.exp(-2 * z))
+    tz = rng.normal(size=150)
+    ty = rng.random(150) < 1 / (1 + np.exp(-tz))
+    zn = z.copy()
+    zn[7] = np.nan
+    rep = ev.platt_report(torch.as_tensor(zn, dtype=torch.float32), y, torch.as_tensor(tz, dtype=torch.float32), ty, 1., 0.)
+    keep = np.arange(200) != 7
+    a, b = fit_platt(torch.as_tensor(z[keep], dtype=torch.float32), y[keep])
+    assert rep["nan_masked"] == 1 and rep["teacher_nan_masked"] == 0
+    assert (rep["planner"]["a"], rep["planner"]["b"]) == pytest.approx((a, b))
+    assert rep["n"] == 199 and rep["positives"] == int(y[keep].sum())
+    assert all(math.isfinite(v) for v in rep["imagined_nll"].values())
+
+def test_nll_clips_certain_risks():                            # known-bad 4 survived the block above
+    d = record(10, 1, True, 0., 0., [1.], [0], [True])
+    assert 15. < ev.step_metrics([d], STD, 1)["collision_nll"] < 17.          # clip bound, float32 or float64
 ```
 
 Selection: `pytest.sh tests/test_planner_regime_eval.py tests/test_planner_regime.py`.
@@ -947,7 +980,8 @@ Delegation: files `scripts/planner_regime_eval.py` (new) only. Known-bads:
 7. `positives` counted over records instead of labels;
 8. `--fit-platt` fitting on calibrated logits (a, b from the checkpoint);
 9. existing output overwritten;
-10. lidar record mean over all rows instead of rows with a valid ray (killed by B's lidar value).
+10. lidar record mean over all rows instead of rows with a valid ray (killed by B's lidar value);
+11. NaN logits not masked before the fit (T2 review NIT 2; killed by `test_platt_report_masks_nan_logits`).
 
 ---
 
@@ -1220,7 +1254,9 @@ plus `artifacts/stage-o-summary.json`.
      `gru-B`/`tf-small-B`/`tf-large-B`, seeds 0–2), with ρ computed by ranking (average ranks for ties)
      and Pearson on ranks, written in the script. The metrics are `rollout_mse.all.{state,lidar}`,
      `pooled.all.{collision_nll,implausible_rate}` (S6), and `best_val_loss` read from the nine
-     `training.json` files: `$L5/seed{s}/training.json` and `$TF6/tf-{small,large}/seed{s}/training.json`;
+     `training.json` files: `$L5/seed{s}/training.json` and `$TF6/tf-{small,large}/seed{s}/training.json`.
+     The nine O1 outputs' `std_sha` must be equal (one normaliser, so `rollout_mse.state` is on one
+     scale); if they differ, O5 still reports ρ but marks the state metrics "per-checkpoint scale";
    - the arm B h distribution (S2): `legs_from_steps.py` (validated in T3) over the nine phase 06 arm B
      `steps.csv` files (`runs/phase06/<model>-seed<s>-B/steps.csv`), reported per model as the share of
      steps with h > 22 and the share of steps on legs reaching h > 22. If T3's rebuild validation
@@ -1635,3 +1671,8 @@ Each finding was checked against the code before it was folded in. None were rej
 - **T2 known-bads.** 15 of 16 killed (`_scripts/p07/t2_mutants.py`, scratch copy `/tmp/p07-t2`; the runner mutates the last occurrence, because the docstrings repeat the code text: a first run that mutated the docstrings reported false survivors). #11 (truncate overwriting the walked hidden) is an **equivalent mutant**: with `truncate` set every anchor rebuilds its own hidden, so the walked hidden is never read; no public-API test can kill it. Recorded, not tested.
 - **T2 review NIT 2 (plan change).** `imagined_logits` can return NaN logits (a non-finite rollout step; `rollout` records logits raw). T4 `platt_report` and T8 `calibrate --regime planner` now mask non-finite logits jointly with their labels before the `std < 1e-6` refusal, `fit_platt` and `nll`, and report the count (`nan_masked`); each task adds a test feeding a NaN logit.
 - **T3 (form only).** `--log-episodes` wrote to `/tmp/p07-t3/log/val` as expected. Scripts: `_scripts/p07/t3_fly.sh`, `t3_check.py`, `t3_bad.py` (writes all three known-bad fixtures to `/tmp/p07-t3-bad`), `legs_from_steps.py`, `t3_legs_compare.py`, drivers `t3_check.sh` / `t3_check2.sh` (the second reruns the checker cases with pybullet's banner filtered out). The leg rebuild also writes `controller` and the known-good compare covers `h` as well as `leg`.
+- **T4 known-bad 4 survivor (test added).** No fixture risk reached the clip bounds, so NLL without clipping survived; `test_nll_clips_certain_risks` (risk 1.0, label 0) was added to the T4 literal block and the test file. Its first literal pinned -log(1e-7) exactly and failed on correct code (`np.clip` on a float32 risk clips at float32(1 - 1e-7)); fixed to `15 < nll < 17`, which still kills the unclipped mutant.
+- **T4 test tolerance (test fix).** `test_cli_end_to_end` passed alone but failed in the full suite: the teacher refit differed from the in-process fit beyond `abs=1e-9`, because earlier tests set `torch.set_num_threads(1)` in-process while the subprocess runs with the default thread count, and the batched `one_step_logits` forward rounds differently. The teacher assertion is now `abs=1e-5`; the planner assertion, which steps one token at a time, stays at `1e-9`.
+- **T4 (delegation hygiene).** Qwen first try (run `20261201T152441-0efd`). Applying its patch again staged a deletion of the parked `data/planned-ranges.json` and an intent-to-add of `.claude/autoclear.json`; both unstaged and `git diff --cached --stat` checked empty before hand-back. Known-bads: `_scripts/p07/t4_mutants.py` in `/tmp/p07-t4`; #5 split into 5a (rollout over all records) and 5b (pooled over regular only); #8 implemented as fitting on `a * z + b` (the raw logits do not depend on the replay's a, b, so swapping the replay's (1, 0) would be an equivalent mutant).
+- **T4 adversarial review (folded on Claude, no re-delegation; all small).** No blockers. SHOULD-FIX 1: no CLI test reached `--keep`/`--truncate`; added `test_cli_truncate_reaches_replay` (waypoint, `--truncate 3`, equals `summarize(replay(..., truncate=3))` and differs from the untruncated value) and `test_cli_keep_on_a_gru_is_refused` (non-zero exit, "keep" in stderr, no output written); both pass on the existing code, and in a scratch copy (`_scripts/p07/t4_review_mutants.sh`, `/tmp/p07-t4m`, with a no-op control that survives) the swap `args.keep`↔`args.truncate`, dropping `truncate` and dropping `keep` are each killed. NIT 2: Brier now uses the raw risk and the NLL clip runs in float64 (`min(max(r, 1e-7), 1 - 1e-7)`); `test_nll_clips_certain_risks` re-pinned to -log(1e-7) (rel 1e-9) and `test_brier_uses_the_raw_risk` added (risk 1, label 0 → exactly 1.0); both red first. NIT 4: a `ValueError` from `platt_report` is recorded as `platt = {"error": message}` and the metrics are kept (`test_cli_keeps_metrics_when_the_fit_fails`, red first). NIT 5: output gains `std_sha` (sha256 of `model.std` as float32), and T6 O5 now requires the nine to match. NIT 6: output gains `dirty` (`git status --porcelain` non-empty). NIT 7: teacher tolerance tightened to `abs=1e-6` (measured gap ~2e-7). NIT 3 (reuse the first replay's logits for the fit) not taken: the plan prescribes the second replay and known-bad #8 depends on it.
+- **Delegation hygiene (structural fix, from T5).** Cause of the T2/T4 staged deletion found: `qwen-delegate.sh`'s post-run `git add -AN` on the real tree. It is shared tooling outside this project, so it is not changed; `_scripts/p07/qwen_run.sh` wraps it (Conventions, parking note) and was validated against a known-good and a known-bad fake delegate.
