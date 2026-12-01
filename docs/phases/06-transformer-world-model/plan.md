@@ -21,7 +21,7 @@ check are corrected; a GRU refly at the branch head and the "n independent rollo
 | T2b | `step` with the key/value cache; `forward` returns the real hidden | tests Claude, code Qwen | done 2026-11-30 (`Add cached transformer step`). Qwen run `20261130T211018-176f`, first candidate accepted, `dreamnav/model.py` only; Claude removed five dead lines it left in `TransformerBlock.forward` (see Deviations). T2b selection 8 passed; the remaining 15 fail with `NotImplementedError` as intended; 472 pre-existing tests pass. T2a diff review: no findings |
 | T2c | Transformer `expand_hidden`; chunked `forward` | tests Claude, code Qwen | done 2026-11-30 (`c469586`, `Add transformer state expansion and chunked forward`). Known-bads: all 12 plan mutants killed, plus wrong attention scale, `hidden is None` checked before `steps`, and no angle wrap (scratch copy `/tmp/p06-T2`, pristine 23 passed before and after); one extra output-equivalent variant survives and gets no test (see Deviations). Diff review of the whole model: no defect to fix (notes in Deviations). Qwen run `20261130T211434-4ca0`, first candidate accepted unchanged, `dreamnav/model.py` only. Whole file 23 passed; full suite 495 passed (472 + 23); the forbidden-pattern grep finds nothing |
 | T3 | Planner line, loader dispatch, consumers | tests Claude, code Qwen | done 2026-11-30 (`f08e3b0`, `Add architecture dispatch and model-side state expansion`; tests red at `207996d`, 6 failing as intended). Qwen run `20261130T212755-a484`, first candidate accepted unchanged: `dreamnav/planner.py` (1 line) and `dreamnav/model.py` (`load_world_model`) only. Selection 30 passed (`test_ensemble.py` unchanged); full suite 501 passed (495 + 6). **Live smoke 2 passed:** GRU refly at `f08e3b0` equals the golden `gru-B` (5 episode rows on 16 columns, 471 step rows on 23 columns; 12 s). Known-bads: the plan's 4 plus 8 extra killed; one survivor that cannot differ on CPU (see Deviations). Diff review: no defect to fix (notes in Deviations) |
-| T4 | `train_world` / `train-world` architecture flags | tests Claude, code Qwen | todo |
+| T4 | `train_world` / `train-world` architecture flags | tests Claude, code Qwen | done 2026-11-30 (`7492411`, `Add architecture flags to world-model training`; tests red at `fc8a94b`, 5 failing as intended). Qwen run `20261130T214420-d044`, first candidate accepted unchanged: `dreamnav/train.py` and `dreamnav/cli.py` only. Selection 51 passed; full suite 506 passed (501 + 5). **Live smoke passed:** GRU training at `7492411` reproduces the golden `smoke-train-a/world.pt` (14 tensors equal, same checkpoint keys); `training.json` shows `gru`, `model_config` null, 95853 parameters. Known-bads: 17 of 18 killed (GRU init order by the training golden only, as planned); the survivor got a test (see Deviations). Diff review: no defect to fix (notes in Deviations) |
 | T5 | `scripts/bench_planner.py` + untrained-model early warning (stop-and-ask) | tests Claude, code Qwen, runs Claude | todo |
 | T6 | One-epoch smokes, 6 trainings, data check, calibration, binding latency gate, smoke flight | Claude | todo |
 | T7 | 18 flights | Claude | todo |
@@ -1397,3 +1397,26 @@ never resumed and never rerun once `training.json` exists.
   checkpoints can have one); (4) the flight video label in `evaluate.py` still says "Learned GRU +
   MPC" (titles are out of scope by rule); (5) `expand_hidden` redoes the trim on every rollout call,
   about 4 times per `act` per member — another place to look if T5 is over budget.
+- T4 tests: extracted unchanged (plan lines 877–988). Before the red commit they passed (5, and 51
+  with the two existing training test files) in a scratch copy of the branch head plus the
+  prototype's T4 changes; six of seven pre-check mutants were killed there, the seventh being the
+  GRU init order that only the training golden catches.
+- T4 known-bads on the real code (scratch `/tmp/p06-T4`, pristine 57 passed and golden equal before
+  and after; the mutation agent was interrupted once by a session limit and resumed from a fresh
+  extract): the plan's four plus fourteen extra. Survivor: the checkpoint storing the config that
+  was passed in instead of `model.model_config` (with a partial config the checkpoint would then
+  depend on future constructor defaults; with none it would store `{}`, which the loader refuses).
+  **Test changed after the red commit:** `test_transformer_defaults_and_partial_configs` gained
+  five lines (checkpoint config equals the full `training.json` config; a transformer trained with
+  no config loads and carries the five default values). Checked both ways: passes on the real code,
+  fails on the mutant (`t4_survivor.sh`). No assertion was weakened.
+- T4 review notes carried forward (no code change now): (1) only `context` is checked early; other
+  bad sizes surface when the model is built, after the output folder exists — `--heads 3` gives a
+  clean error, `--heads 0` a `ZeroDivisionError` traceback, negative sizes a `RuntimeError`, and
+  `--layers 0` / `--feedforward 0` / `--d-model 0` train a degenerate model without complaint. The
+  T6 trainings use fixed, valid sizes, so this is left as a known gap; (2) the early check
+  hard-codes the default context 32 rather than reading it from the class; (3) a sequence length
+  below the context is accepted, leaving the later position embeddings untrained (not the case at
+  32/32); (4) size flags given with `--architecture gru` are ignored without a message, and the
+  parser help still says "Train a GRU dynamics model"; (5) calibration and full-episode evaluation
+  of a transformer are one full pass per step — budget time in T6.
