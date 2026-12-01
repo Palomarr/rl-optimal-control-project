@@ -280,4 +280,15 @@ stated direction**.
 
 ## 7. Amendments after approval
 
-(none)
+Recorded 2026-11-30 while writing and reviewing the plan (`plan.md` rev 2):
+
+- **A1.** `expand_hidden` raises `ValueError` for `steps >= context` even when `hidden` is None (the
+  check comes first).
+- **A2.** The latency benchmark feeds a fixed synthetic observation stream. Reviewed: `act` does not
+  short-circuit on it, there are zero fallbacks, and the window is full after warm-up.
+- **A3.** The gradient-equality test uses a tolerance of 1e-4; output equivalences stay at 1e-5.
+- **A4.** Tests are written and committed red by Claude; Qwen writes only code.
+- **A5.** The benchmark is run on untrained models in T5, before any training. It is an early
+  stop-and-ask point: if `tf-large` has p95 of 100 ms or more there, the user decides whether it is
+  trained at all.
+- **A6.** R7 is reported with `best_val_base_loss` alongside `best_val_loss`.
