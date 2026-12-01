@@ -405,3 +405,49 @@ Each finding was checked against the code or files before it was folded.
 
 No finding was rejected. Finding 5 is folded with one correction: short windows are clamped, not
 dropped. Finding 6 is folded without re-measuring the reviewer's percentages.
+
+## 10. Amendments (pending user approval)
+
+Found while writing the plan and its adversarial review (2026-12-01). They are not in force until the
+user approves them, and they must be approved before `predictions.md` part 16 is committed (plan T1
+step 4). Part 16 quotes this section verbatim.
+
+- **S1 (corrects §3.3 and review-log row 5).** `EpisodeWindows.__getitem__` pads every window to
+  `length` (32) with a zero mask, so T is always 32.
+  - With `--rollout-burn 22 --rollout-steps 10`, a window with 22 or fewer valid steps has every
+    imagined step on padding and contributes **no** rollout loss. The rev 1 reviewer's "dropped" was
+    right, and rev 2's "clamped to T−1" was wrong.
+  - A window with 23–31 valid steps contributes only its valid imagined steps.
+  - T7 records the share of training windows with at least 23 valid steps.
+- **S2 (arm B h distribution).** The distribution comes from the nine phase 06 arm B flights.
+  - Each `steps.csv` row's leg is rebuilt from its `x, y, z` (the position before the step), the
+    regenerated `challenge_layout` goals, and the env's reach rule: the leg advances after step t iff
+    `‖goal_leg − pos_{t+1}‖ < goal_radius` and there is no collision.
+  - The rebuild is validated on a logged arm B flight (known-good) and on a row-shifted copy
+    (known-bad). If validation fails, the distribution is reported as "not measured".
+  - It does not come from `val-mpc-challenge`, which is plain `mpc` and weighted towards collisions.
+- **S3 (`subgoal`-mode targets).** Target channels 41:44 are shifted by `s_t − goal_leg`, so the goal
+  offset is scored against the subgoal that the planner holds fixed through its rollout.
+  `state_no_goal` (channels 32:41) is reported alongside, so no conclusion rests on the goal channels
+  alone.
+- **S4 (`--regime planner` refusals).** Nothing is written in any of these cases:
+  - imagined logits with `std < 1e-6` (the §5 constant-logit known-bad, kept);
+  - an already calibrated input (today's check, applying to both regimes);
+  - any episode whose goals do not match `challenge_layout` (`layout`);
+  - labels without both classes (today's `fit_platt`);
+  - a slope ≤ 0 (today's check).
+- **S5 (O2 keep-5).** Implemented as `expand_hidden(hidden, 1, context − 5)`, with no model change. It
+  is pinned in tests to `tests/reference_transformer.py` `reference_outputs` on explicit windows.
+- **S6 (metric definitions, pinning O1 and O5).**
+  - `rollout_mse` = {state (channels 32:44, std-normalized, angles wrapped), state_no_goal (32:41),
+    lidar (valid rays, raw)}. It is each regular anchor's mean over k = 1…10, averaged over the
+    regular anchors of the stratum. It is the **primary offline metric**; state and lidar are both
+    reported.
+  - `pooled` collision NLL, Brier and implausible rate are taken over all anchors (regular and
+    collision-end) and all their steps, each step weighted once.
+  - O5 correlates `rollout_mse.all.state`, `rollout_mse.all.lidar`, `pooled.all.collision_nll`,
+    `pooled.all.implausible_rate` and `best_val_loss` (from the nine checkpoints' `training.json`)
+    with the phase 06 arm B successes.
+- **S7 (Q9 with two seeds).** If the `tf-small-r22` seed 2 flight is dropped (the second item in the
+  drop order), Q9's "improvement" needs mean failures at least 8 below `tf-small` over seeds 0–1
+  **and both** seed-paired McNemar tests significant in its favour. Otherwise "no difference shown".
