@@ -1157,9 +1157,12 @@ correct implementation (the assumption is that eight unslept steps of the tiny m
   1376 / 1492). Qwen's implementation may differ either way.
   - GRU mean outside 10–30 ms: the benchmark is wrong; fix before going on.
   - `tf-small` p95 ≥ 100 ms: **stop and ask the user.**
-  - `tf-large` p95 ≥ 100 ms: **stop and ask the user before T6**, offering: (1) do not train it and
-    record "failed the latency gate"; (2) let Claude optimise the implementation once (recorded as a
-    takeover, tests unchanged) and re-bench; (3) train it for validation loss only, no flights.
+  - `tf-large` p95 ≥ 100 ms (user decision 2026-11-30, no stop needed): Claude optimises the
+    implementation **once** (recorded as a takeover; tests unchanged and all green afterwards; the
+    architecture, layer sizes, context and planner settings are not changed; the change is committed
+    before any training, so both sizes train and fly on the same code) and re-benches all three
+    models. Still p95 ≥ 100 ms after that one attempt: `tf-large` is not trained and is recorded as
+    "failed the latency gate" with both sets of numbers (spec 2.6). No second attempt.
   - Numbers go into this task's status note either way.
 
 Commits: `Add failing planner benchmark tests`, `Add planner latency benchmark`.
