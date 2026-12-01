@@ -57,6 +57,12 @@ def _main():
     train.add_argument("--seed", type=int, default=0)
     train.add_argument("--patience", type=int, default=None)
     train.add_argument("--lead-steps", type=int, default=None)
+    train.add_argument("--architecture", choices=["gru", "transformer"], default="gru")
+    train.add_argument("--d-model", type=int, default=64)
+    train.add_argument("--layers", type=int, default=2)
+    train.add_argument("--heads", type=int, default=4)
+    train.add_argument("--feedforward", type=int, default=128)
+    train.add_argument("--context", type=int, default=32)
     ppo = sub.add_parser("train-ppo", help="Train the matched PPO baseline")
     environment_args(ppo)
     ppo.add_argument("--output", default="runs/ppo")
@@ -131,7 +137,11 @@ def _main():
             from .train import train_world
             result = train_world(args.data, args.output, args.epochs, args.batch_size, args.sequence_length,
                                  args.seed, args.device, args.rollout_steps, args.train_transitions,
-                                 val_data=args.val_data, patience=args.patience, lead_steps=args.lead_steps)
+                                 val_data=args.val_data, patience=args.patience, lead_steps=args.lead_steps,
+                                 architecture=args.architecture,
+                                 model_config=dict(d_model=args.d_model, layers=args.layers, heads=args.heads,
+                                                   feedforward=args.feedforward, context=args.context)
+                                 if args.architecture == "transformer" else None)
         elif args.command == "train-ppo":
             from .train import train_ppo
             result = train_ppo(config, args.output, args.transitions, args.seed, args.envs)
