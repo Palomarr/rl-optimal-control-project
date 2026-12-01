@@ -406,11 +406,10 @@ Each finding was checked against the code or files before it was folded.
 No finding was rejected. Finding 5 is folded with one correction: short windows are clamped, not
 dropped. Finding 6 is folded without re-measuring the reviewer's percentages.
 
-## 10. Amendments (pending user approval)
+## 10. Amendments (approved by the user 2026-12-01)
 
-Found while writing the plan and its adversarial review (2026-12-01). They are not in force until the
-user approves them, and they must be approved before `predictions.md` part 16 is committed (plan T1
-step 4). Part 16 quotes this section verbatim.
+Found while writing the plan and its adversarial review (2026-12-01). Approved by the user 2026-12-01 ("approve plan and S1–S7"); in force from then. Part 16 quotes
+this section verbatim.
 
 - **S1 (corrects §3.3 and review-log row 5).** `EpisodeWindows.__getitem__` pads every window to
   `length` (32) with a zero mask, so T is always 32.
