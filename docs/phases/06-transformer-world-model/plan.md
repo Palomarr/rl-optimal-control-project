@@ -19,7 +19,7 @@ check are corrected; a GRU refly at the branch head and the "n independent rollo
 | T1 | Course span registration + predictions part 15 | Claude | done 2026-11-30. Courses `1dc9125` (`Register phase 06 courses`); **`PRED` = `1db869e0c5c4d432699fa7cb463c748daab91948`** (`Register predictions for the transformer comparison`), also in `_scripts/p06/fly.sh`. `check_ranges.py data --retired data/flights` exits 0; both range files `i/lf`; `tests/test_phase06_ranges.py` failed before the row was added and passes after; live smoke 1: 75/75 ids of 1360000–1360074 generate with a route (no flight). Full suite 472 passed |
 | T2a | GRU `expand_hidden`; `TransformerBlock`; constructor; single-pass `forward` | tests Claude, code Qwen | done 2026-11-30 (`Add transformer block and single-pass forward`; tests red at `70e9aab`). Qwen run `20261130T210257-15ce`, first candidate accepted, `dreamnav/model.py` only. T2a selection 4 passed; the other 19 tests in the file fail with `NotImplementedError` as intended; 472 pre-existing tests pass |
 | T2b | `step` with the key/value cache; `forward` returns the real hidden | tests Claude, code Qwen | done 2026-11-30 (`Add cached transformer step`). Qwen run `20261130T211018-176f`, first candidate accepted, `dreamnav/model.py` only; Claude removed five dead lines it left in `TransformerBlock.forward` (see Deviations). T2b selection 8 passed; the remaining 15 fail with `NotImplementedError` as intended; 472 pre-existing tests pass. T2a diff review: no findings |
-| T2c | Transformer `expand_hidden`; chunked `forward` | tests Claude, code Qwen | code landed 2026-11-30 (`Add transformer state expansion and chunked forward`), known-bads and diff review pending. Qwen run `20261130T211434-4ca0`, first candidate accepted unchanged, `dreamnav/model.py` only. Whole file 23 passed; full suite 495 passed (472 + 23); the forbidden-pattern grep finds nothing |
+| T2c | Transformer `expand_hidden`; chunked `forward` | tests Claude, code Qwen | done 2026-11-30 (`c469586`, `Add transformer state expansion and chunked forward`). Known-bads: all 12 plan mutants killed, plus wrong attention scale, `hidden is None` checked before `steps`, and no angle wrap (scratch copy `/tmp/p06-T2`, pristine 23 passed before and after); one extra output-equivalent variant survives and gets no test (see Deviations). Diff review of the whole model: no defect to fix (notes in Deviations). Qwen run `20261130T211434-4ca0`, first candidate accepted unchanged, `dreamnav/model.py` only. Whole file 23 passed; full suite 495 passed (472 + 23); the forbidden-pattern grep finds nothing |
 | T3 | Planner line, loader dispatch, consumers | tests Claude, code Qwen | todo |
 | T4 | `train_world` / `train-world` architecture flags | tests Claude, code Qwen | todo |
 | T5 | `scripts/bench_planner.py` + untrained-model early warning (stop-and-ask) | tests Claude, code Qwen, runs Claude | todo |
@@ -1354,3 +1354,19 @@ never resumed and never rerun once `training.json` exists.
   shape unpack, an unused `norm1` call and an unused `split` helper before the call to
   `forward_with_cache`). Claude deleted them by hand instead of re-delegating; behaviour is unchanged
   and the T2b selection was re-run after the edit.
+- T2: the adversarial diff review ran twice, not three times: once on the T2a diff (no findings) and
+  once on the whole model after T2c, which covers the T2b code (T2c does not change it).
+- T2c known-bads: an extra mutant beyond the plan's list survives — in `step`'s full-window branch the
+  incoming hidden's cache list is overwritten in place. It cannot change any output: a full window's
+  cached keys/values are never read again (`step` and any trimming `expand_hidden` recompute from the
+  tokens). Only a test that looks inside the hidden could kill it, and the hidden is opaque by rule,
+  so no test was added. The same in-place write in the part-filled branch, and an in-place token
+  write in the full branch, are both killed.
+- T2 review notes carried forward (no code change now): (1) `expand_hidden` with `n == 1` returns the
+  input's own tensors (harmless while nothing writes in place); (2) `forward` with no hidden and
+  `T > context` steps token by token from the start, so a training `--sequence-length` above the
+  context would be slow; (3) every cached `step` builds a one-element index tensor and every step on a
+  full window is a full pass — first places to look if T5's latency bench is over budget; (4) the
+  rollout loss in `train.py` exercises only short windows (a 5-token prefix plus the rollout steps),
+  while the planner and calibration read near-full windows — to be kept in mind when the results are
+  interpreted in T8.
