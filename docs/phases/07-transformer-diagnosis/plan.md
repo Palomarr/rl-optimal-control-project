@@ -12,7 +12,7 @@ State lives in the status table below; update it in the same commit that closes 
 |---|---|---|---|
 | T0 | Baseline, re-check goldens at HEAD, calibration golden | Claude | done 2026-12-01 at `df58d49`. Baseline **513 passed**. GRU flight golden `~/dreamnav-golden/p07/gru-B` equals p06's (`steps.csv` 471 rows, 23 columns); `compare_golden.py` passed on itself and failed on a flipped `success` cell. Training golden `p07/smoke-train-a` (from `p06/smoke-data`) equals p06's (14 tensors); `compare_world.py` failed on one changed weight. Calibration golden (new) `p07/cal-a` = `cal-b` for both `cal-gru0.pt` (16 tensors) and `cal-tfs0.pt` (49 tensors), so calibration is deterministic and no 1e-12 fallback was needed; `compare_ckpt.py` failed on `collision_a` + 1e-9. GRU seed 0 calibration: a 0.70838, b −2.42410, threshold 0.23230 |
 | T1 | Course span 1370000–1370074, range-doc fixes, predictions part 16 (gate: spec §10 S1–S7 user-approved) | Claude | done 2026-12-01. Red: `tests/test_phase07_ranges.py` 2 failed (KeyError (1370000, 1370074); assert False). **Live smoke 1 passed:** `75/75 generate with a route`; known-bad (`layout_id == layout + 1`) failed. Registered at `6a29845` (`Register phase 07 courses`): `planned-ranges.json` + phase 07 row and the 1340000–1340049 probe row (challenge only, as `seed-ranges.md` says); `seed-ranges.md` + 1370000 row, 1950000 row fixed, phase 07 sentence; `check_ranges` exit 0; CRLF kept; full suite **515 passed**. Gate: §10 approved at `df58d49` (user: "approve plan and S1–S7"), an ancestor of PRED. **`PRED` = `cf89dded54eefb58565668f37f4c3a5abc35cd2d`** (`Register predictions for the transformer diagnosis`; set-up, §10 verbatim, §4 verbatim; spec read from the committed blob). Not yet written into `fly.sh`/`stage_o.sh`: those scripts are created in T6/T10 |
-| T2 | `dreamnav/planner_regime.py` (replay, subgoal substitution, anchors, rollout) | tests Claude, code Qwen | todo |
+| T2 | `dreamnav/planner_regime.py` (replay, subgoal substitution, anchors, rollout) | tests Claude, code Qwen | done: 30 tests; 15/16 known-bads killed (#11 equivalent); Qwen first try |
 | T3 | Live check: subgoal replay against a real arm B flight; leg rebuild from `steps.csv` (S2) | Claude | todo |
 | T4 | `scripts/planner_regime_eval.py` (metrics, strata, Platt report) | tests Claude, code Qwen | todo |
 | T5 | `--rollout-burn` in `batch_loss` / `train_world` / CLI | tests Claude, code Qwen | todo |
@@ -742,7 +742,11 @@ def platt_report(logits, labels, teacher_logits, teacher_labels, own_a, own_b):
         "own": {"a": own_a, "b": own_b},
         "imagined_nll": {"planner": nll(logits, labels, planner a, b), "teacher_refit": ..., "own": ...},
         "positives": int(labels.sum()), "n": len(labels)}
-    planner (a, b) = fit_platt(logits, labels); teacher_refit (a, b) = fit_platt(teacher_logits, teacher_labels)."""
+    planner (a, b) = fit_platt(logits, labels); teacher_refit (a, b) = fit_platt(teacher_logits, teacher_labels).
+    NaN-logit rule (T2 review NIT 2): before any fit or nll, steps whose planner logit is non-finite are
+    masked out of BOTH logits and labels (joint mask); the count is reported as "nan_masked" (int). The
+    teacher pair gets the same mask with its own "teacher_nan_masked". A test feeds one NaN logit and
+    asserts the fit equals the fit on the remaining steps and nan_masked == 1."""
 
 def main(argv=None):
     """--world PATH --data DIR [DIR ...] --mode {waypoint,subgoal} [--keep K] [--truncate N]
@@ -1295,6 +1299,10 @@ def calibrate(world, data, output, uncalibrated_threshold=None, regime="teacher"
     # "planner": every episode must satisfy planner_regime.layout_matches, else ValueError containing
     #            "layout" naming the first failing layout_id; nothing written.
     #            logits, labels = imagined_logits(model, episodes, "subgoal", EnvConfig(**checkpoint["env_config"]))
+    #            NaN-logit rule (T2 review NIT 2): steps with a non-finite logit are masked out of logits AND
+    #            labels (joint mask) BEFORE the std refusal and the fit; calibration["nan_masked"] = count.
+    #            A test monkeypatches imagined_logits to return one NaN logit among separable ones and asserts
+    #            the written (a, b) equals fit_platt on the finite steps and nan_masked == 1.
     #            float(logits.std()) < 1e-6 -> ValueError containing "constant" (spec §5 known-bad), nothing written
     #            then today's fit, a <= 0 refusal, threshold and file writing, with calibration["regime"] = "planner"
     #            and calibration["transitions"] = len(labels) (the number of imagined steps).
@@ -1623,3 +1631,6 @@ Each finding was checked against the code before it was folded in. None were rej
 - **T0 (form only).** `check_golden.sh` / `check_world.sh` were not copied; their known-good/known-bad steps are inlined in `_scripts/p07/t0_goldens.sh`. `golden_train.sh` trains one run from `$G6/smoke-data` (no recollection), as T0 step 3 asks. A shared header is `_scripts/p07/header.inc`.
 - **T1 (form only).** The T1 status row is committed after `PRED`, since `PRED` cannot contain its own SHA. `add_part16.py` reads the spec from the committed blob (`git show HEAD:...`): the working copy has mixed CRLF/LF endings, the blob is LF-only.
 - **T1 (noted, not fixed).** In `seed-ranges.md`, the paragraph "The same ids in the **sparse** scenario …" refers to the phase 05 ids 1350000–1350074 but already sat after the phase 06 sentence; the phase 07 sentence (placed after the phase 06 one, as planned) moves it one line further. Out of scope here.
+- **T2 (tests not committed red).** At the orchestrator's direction the red tests and Qwen's diff stay uncommitted together until the adversarial diff review; red was recorded instead (`ImportError: cannot import name 'planner_regime'`). Tests are the plan's literal block, unchanged (diffed). Qwen first try (run `20261201T150701-e3cc`); Qwen's patch apply also staged a deletion of the parked `data/planned-ranges.json` and an intent-to-add of `.claude/autoclear.json` in the index; both were unstaged (`git reset -- <path>`) and `planned-ranges.json` is identical to HEAD.
+- **T2 known-bads.** 15 of 16 killed (`_scripts/p07/t2_mutants.py`, scratch copy `/tmp/p07-t2`; the runner mutates the last occurrence, because the docstrings repeat the code text: a first run that mutated the docstrings reported false survivors). #11 (truncate overwriting the walked hidden) is an **equivalent mutant**: with `truncate` set every anchor rebuilds its own hidden, so the walked hidden is never read; no public-API test can kill it. Recorded, not tested.
+- **T2 review NIT 2 (plan change).** `imagined_logits` can return NaN logits (a non-finite rollout step; `rollout` records logits raw). T4 `platt_report` and T8 `calibrate --regime planner` now mask non-finite logits jointly with their labels before the `std < 1e-6` refusal, `fit_platt` and `nll`, and report the count (`nan_masked`); each task adds a test feeding a NaN logit.
