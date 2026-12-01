@@ -119,6 +119,13 @@ def test_threshold_and_platt_report():
     expected = float(np.mean(np.log1p(np.exp(-(2 * y - 1) * (.9 * z32 - .1)))))
     assert rep["imagined_nll"]["own"] == pytest.approx(expected, rel=1e-6)
     assert rep["imagined_nll"]["planner"] <= rep["imagined_nll"]["own"] + 1e-9
+    # spec §3.2 O4 / §4: every calibration's NLL is on the imagined steps (z, y), not on the teacher steps
+    t_expected = float(np.mean(np.log1p(np.exp(-(2 * y - 1) * (ta * z32 + tb)))))
+    assert rep["imagined_nll"]["teacher_refit"] == pytest.approx(t_expected, rel=1e-6)
+    assert rep["imagined_nll"]["planner"] <= rep["imagined_nll"]["teacher_refit"] + 1e-9
+    ty32 = tz.astype(np.float32).astype(np.float64)
+    assert rep["teacher_nll_on_teacher_steps"] == pytest.approx(
+        float(np.mean(np.log1p(np.exp(-(2 * ty - 1) * (ta * ty32 + tb))))), rel=1e-6)
 
 
 def write_val(root, episodes, first_id):

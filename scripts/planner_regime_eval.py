@@ -171,7 +171,9 @@ def nll(logits, labels, a, b):
 def platt_report(logits, labels, teacher_logits, teacher_labels, own_a, own_b):
     """{"planner": {"a", "b", "threshold"}, "teacher_refit": {"a", "b", "threshold"},
         "own": {"a": own_a, "b": own_b},
-        "imagined_nll": {"planner": nll(logits, labels, planner a, b), "teacher_refit": ..., "own": ...},
+        "imagined_nll": {"planner": nll(logits, labels, planner a, b),
+                         "teacher_refit": nll(logits, labels, teacher a, b), "own": nll(logits, labels, own_a, own_b)},
+        "teacher_nll_on_teacher_steps": nll(teacher_logits, teacher_labels, teacher a, b),
         "positives": int(labels.sum()), "n": len(labels)}
     planner (a, b) = fit_platt(logits, labels); teacher_refit (a, b) = fit_platt(teacher_logits, teacher_labels).
     NaN-logit rule (T2 review NIT 2): before any fit or nll, steps whose planner logit is non-finite are
@@ -196,8 +198,9 @@ def platt_report(logits, labels, teacher_logits, teacher_labels, own_a, own_b):
         "teacher_refit": {"a": float(t_a), "b": float(t_b), "threshold": threshold(t_a, t_b)},
         "own": {"a": float(own_a), "b": float(own_b)},
         "imagined_nll": {"planner": nll(kept_z, kept_y, a, b),
-                         "teacher_refit": nll(kept_t_z, kept_t_y, t_a, t_b),
+                         "teacher_refit": nll(kept_z, kept_y, t_a, t_b),
                          "own": nll(kept_z, kept_y, own_a, own_b)},
+        "teacher_nll_on_teacher_steps": nll(kept_t_z, kept_t_y, t_a, t_b),
         "positives": int(kept_y.sum()),
         "n": int(len(kept_y)),
         "nan_masked": nan_masked,
