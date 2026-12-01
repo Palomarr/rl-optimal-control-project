@@ -1,0 +1,44 @@
+[
+  {
+    "world": "runs/world-v2-matrix/mixed+mpc-lead5/seed0/world-cal.pt",
+    "architecture": "gru",
+    "parameters": 95982,
+    "warmup": 40,
+    "steps": 300,
+    "deadline_ms": 100.0,
+    "mean_ms": 18.86238370027665,
+    "p95_ms": 21.194773349998286,
+    "max_ms": 23.601795997819863,
+    "act_mean_ms": 18.755556733497844,
+    "observe_mean_ms": 0.10682696677880206,
+    "over_deadline_fraction": 0.0
+  },
+  {
+    "world": "runs/phase06/world/tf-small/seed0/world-cal.pt",
+    "architecture": "transformer",
+    "parameters": 90542,
+    "warmup": 40,
+    "steps": 300,
+    "deadline_ms": 100.0,
+    "mean_ms": 29.556780426428304,
+    "p95_ms": 32.80086474696873,
+    "max_ms": 35.88485299405875,
+    "act_mean_ms": 29.242154649837175,
+    "observe_mean_ms": 0.31462577659112867,
+    "over_deadline_fraction": 0.0
+  },
+  {
+    "world": "runs/phase06/world/tf-large/seed0/world-cal.pt",
+    "architecture": "transformer",
+    "parameters": 430574,
+    "warmup": 40,
+    "steps": 300,
+    "deadline_ms": 100.0,
+    "mean_ms": 71.55463353342687,
+    "p95_ms": 77.35290580385481,
+    "max_ms": 82.71216600405751,
+    "act_mean_ms": 70.89511131666465,
+    "observe_mean_ms": 0.659522216762222,
+    "over_deadline_fraction": 0.0
+  }
+]

@@ -10,7 +10,7 @@ from torch.utils.data import DataLoader
 
 from .config import config_dict, layout_seed, save_json
 from .data import EpisodeWindows, cap_episodes, lead_labels, read_episodes, training_statistics
-from .model import GRUWorldModel, prediction_difference
+from .model import GRUWorldModel, TransformerWorldModel, prediction_difference
 
 
 def seed_everything(seed):
@@ -69,13 +69,22 @@ def check_training_input(directory, manifest, episodes):
 
 
 def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, device="cpu",
-                rollout_steps=5, train_transitions=None, val_data=None, patience=None, lead_steps=None):
+                rollout_steps=5, train_transitions=None, val_data=None, patience=None, lead_steps=None,
+                architecture="gru", model_config=None):
     if epochs < 1 or batch_size < 1 or length < 2 or rollout_steps < 0:
         raise ValueError("Use positive epochs/batch size, sequence length >= 2 and rollout_steps >= 0.")
     if patience is not None and patience < 1:
         raise ValueError("patience must be a positive integer when given.")
     if lead_steps is not None and lead_steps < 1:
         raise ValueError("lead_steps must be a positive integer when given.")
+    if architecture not in ("gru", "transformer"):
+        raise ValueError(f"architecture must be 'gru' or 'transformer', got {architecture!r}.")
+    if architecture == "gru" and model_config is not None:
+        raise ValueError("model_config is only accepted when architecture is 'transformer'.")
+    if architecture == "transformer":
+        context = (model_config or {}).get("context", 32)
+        if length > context:
+            raise ValueError(f"sequence length ({length}) exceeds the transformer context ({context})")
     seed_everything(seed)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -153,7 +162,10 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
     if train_ids & val_ids:
         raise ValueError("Training and validation layouts overlap.")
     mean, std = training_statistics(training)
-    model = GRUWorldModel(mean, std, lead_steps=lead_steps).to(device)
+    if architecture == "transformer":
+        model = TransformerWorldModel(mean, std, lead_steps=lead_steps, **(model_config or {})).to(device)
+    else:
+        model = GRUWorldModel(mean, std, lead_steps=lead_steps).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=3e-4)
     train_loader = DataLoader(EpisodeWindows(training, length, lead_steps=lead_steps), batch_size=batch_size, shuffle=True)
     val_loader = DataLoader(EpisodeWindows(validation, length, lead_steps=lead_steps), batch_size=batch_size)
@@ -225,7 +237,9 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
                           "env_config": env_configs[0], "train_transitions": total,
                           "train_layout_ids": sorted({layout for source in sources for layout in source["train_layout_ids"]}),
                           "val_layout_ids": sorted({layout for source in val_records for layout in source["val_layout_ids"]}),
-                          "seed": seed, "architecture": "gru", "schema_version": 2, "data_sources": sources}
+                          "seed": seed, "architecture": architecture, "schema_version": 2, "data_sources": sources}
+            if architecture == "transformer":
+                checkpoint["model_config"] = dict(model.model_config)
             if lead_steps is not None:
                 checkpoint["lead_steps"] = int(lead_steps)
             if val_sources is not None:
@@ -239,6 +253,9 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
               "validation_transitions": sum(len(ep["actions"]) for ep in validation),
               "collision_positive_transitions": int(positives), "positive_weight": float(pos_weight),
               "seed": seed, "sequence_length": length, "rollout_training_steps": rollout_steps,
+              "architecture": architecture,
+              "model_config": dict(model.model_config) if architecture == "transformer" else None,
+              "parameters": int(sum(p.numel() for p in model.parameters())),
               "best_val_loss": best,
               "data_sources": [{key: value for key, value in source.items()
                                 if key not in ("train_layout_ids", "val_layout_ids")} for source in sources]}

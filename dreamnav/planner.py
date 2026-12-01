@@ -54,7 +54,7 @@ class CEMPlanner:
 
     def _member_rollout(self, model, hidden, a, b, observation, actions, n, horizon):
         obs = observation[None].expand(n, -1)
-        hidden = None if hidden is None else hidden.expand(-1, n, -1).contiguous()
+        hidden = model.expand_hidden(hidden, n, horizon)
         score = torch.zeros(n, device=self.device)
         valid = torch.ones(n, dtype=torch.bool, device=self.device)
         survival = torch.ones(n, device=self.device)

@@ -1,0 +1,217 @@
+{
+  "successes": {
+    "gru-A": [
+      8,
+      2,
+      4
+    ],
+    "gru-B": [
+      58,
+      65,
+      68
+    ],
+    "tf-small-A": [
+      7,
+      5,
+      12
+    ],
+    "tf-small-B": [
+      36,
+      25,
+      55
+    ],
+    "tf-large-A": [
+      8,
+      1,
+      4
+    ],
+    "tf-large-B": [
+      19,
+      57,
+      64
+    ]
+  },
+  "pairs": {
+    "tf-small-A": [
+      {
+        "seed": 0,
+        "gru_only": 6,
+        "tf_only": 5,
+        "mcnemar_p": 1.0
+      },
+      {
+        "seed": 1,
+        "gru_only": 1,
+        "tf_only": 4,
+        "mcnemar_p": 0.375
+      },
+      {
+        "seed": 2,
+        "gru_only": 1,
+        "tf_only": 9,
+        "mcnemar_p": 0.021484375
+      }
+    ],
+    "tf-small-B": [
+      {
+        "seed": 0,
+        "gru_only": 32,
+        "tf_only": 10,
+        "mcnemar_p": 0.0009406740282429382
+      },
+      {
+        "seed": 1,
+        "gru_only": 44,
+        "tf_only": 4,
+        "mcnemar_p": 1.5138326148189662e-09
+      },
+      {
+        "seed": 2,
+        "gru_only": 18,
+        "tf_only": 5,
+        "mcnemar_p": 0.010622024536132812
+      }
+    ],
+    "tf-large-A": [
+      {
+        "seed": 0,
+        "gru_only": 8,
+        "tf_only": 8,
+        "mcnemar_p": 1.0
+      },
+      {
+        "seed": 1,
+        "gru_only": 2,
+        "tf_only": 1,
+        "mcnemar_p": 1.0
+      },
+      {
+        "seed": 2,
+        "gru_only": 2,
+        "tf_only": 2,
+        "mcnemar_p": 1.0
+      }
+    ],
+    "tf-large-B": [
+      {
+        "seed": 0,
+        "gru_only": 45,
+        "tf_only": 6,
+        "mcnemar_p": 1.8323628836469652e-08
+      },
+      {
+        "seed": 1,
+        "gru_only": 13,
+        "tf_only": 5,
+        "mcnemar_p": 0.09625244140625
+      },
+      {
+        "seed": 2,
+        "gru_only": 11,
+        "tf_only": 7,
+        "mcnemar_p": 0.480682373046875
+      }
+    ]
+  },
+  "verdicts": {
+    "tf-small-A": {
+      "gru_mean": 4.666666666666667,
+      "tf_mean": 8.0,
+      "significant_for_tf": 1,
+      "significant_for_gru": 0,
+      "verdict": "no difference shown"
+    },
+    "tf-small-B": {
+      "gru_mean": 63.666666666666664,
+      "tf_mean": 38.666666666666664,
+      "significant_for_tf": 0,
+      "significant_for_gru": 3,
+      "verdict": "worse"
+    },
+    "tf-large-A": {
+      "gru_mean": 4.666666666666667,
+      "tf_mean": 4.333333333333333,
+      "significant_for_tf": 0,
+      "significant_for_gru": 0,
+      "verdict": "no difference shown"
+    },
+    "tf-large-B": {
+      "gru_mean": 63.666666666666664,
+      "tf_mean": 46.666666666666664,
+      "significant_for_tf": 0,
+      "significant_for_gru": 1,
+      "verdict": "no difference shown"
+    }
+  },
+  "predictions": {
+    "R1": "failed",
+    "R2": "held",
+    "R3": "failed",
+    "R4": "failed",
+    "R5": "failed",
+    "R6": "held",
+    "R7": "held"
+  },
+  "r7_rows": [
+    {
+      "model": "tf-small",
+      "seed": 0,
+      "gru_val": 0.3662112864720471,
+      "tf_val": 0.3759036745656939,
+      "ratio": 1.0264666558669449,
+      "gru_base": 0.316834477817311,
+      "tf_base": 0.32865353618912835,
+      "base_ratio": 1.037303573945738
+    },
+    {
+      "model": "tf-small",
+      "seed": 1,
+      "gru_val": 0.3786922994562808,
+      "tf_val": 0.37967598317738843,
+      "ratio": 1.0025975804697376,
+      "gru_base": 0.3258009115781854,
+      "tf_base": 0.32825268092839155,
+      "base_ratio": 1.0075253606207843
+    },
+    {
+      "model": "tf-small",
+      "seed": 2,
+      "gru_val": 0.3657194225884536,
+      "tf_val": 0.3724741649759166,
+      "ratio": 1.0184697392871698,
+      "gru_base": 0.31759005949339447,
+      "tf_base": 0.32217118154992075,
+      "base_ratio": 1.0144246393096619
+    },
+    {
+      "model": "tf-large",
+      "seed": 0,
+      "gru_val": 0.3662112864720471,
+      "tf_val": 0.37125868952887897,
+      "ratio": 1.0137827621465652,
+      "gru_base": 0.316834477817311,
+      "tf_base": 0.3198643894318272,
+      "base_ratio": 1.0095630741811605
+    },
+    {
+      "model": "tf-large",
+      "seed": 1,
+      "gru_val": 0.3786922994562808,
+      "tf_val": 0.37393409945070744,
+      "ratio": 0.987435181511731,
+      "gru_base": 0.3258009115781854,
+      "tf_base": 0.3160807306275648,
+      "base_ratio": 0.9701652739289898
+    },
+    {
+      "model": "tf-large",
+      "seed": 2,
+      "gru_val": 0.3657194225884536,
+      "tf_val": 0.36503177311490564,
+      "ratio": 0.9981197348812351,
+      "gru_base": 0.31759005949339447,
+      "tf_base": 0.31305643149158535,
+      "base_ratio": 0.9857249058454759
+    }
+  ]
+}

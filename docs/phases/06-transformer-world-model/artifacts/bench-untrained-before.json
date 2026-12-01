@@ -1,0 +1,44 @@
+[
+  {
+    "world": "runs/world-v2-matrix/mixed+mpc-lead5/seed0/world-cal.pt",
+    "architecture": "gru",
+    "parameters": 95982,
+    "warmup": 40,
+    "steps": 300,
+    "deadline_ms": 100.0,
+    "mean_ms": 18.085663609817857,
+    "p95_ms": 19.552934797320635,
+    "max_ms": 24.969239995698445,
+    "act_mean_ms": 17.98507217312969,
+    "observe_mean_ms": 0.10059143668816735,
+    "over_deadline_fraction": 0.0
+  },
+  {
+    "world": "/tmp/p06-untrained/tf-small.pt",
+    "architecture": "transformer",
+    "parameters": 90542,
+    "warmup": 40,
+    "steps": 300,
+    "deadline_ms": 100.0,
+    "mean_ms": 50.405677366652526,
+    "p95_ms": 58.969748604431516,
+    "max_ms": 65.22858399694087,
+    "act_mean_ms": 50.00477903660794,
+    "observe_mean_ms": 0.4008983300445834,
+    "over_deadline_fraction": 0.0
+  },
+  {
+    "world": "/tmp/p06-untrained/tf-large.pt",
+    "architecture": "transformer",
+    "parameters": 430574,
+    "warmup": 40,
+    "steps": 300,
+    "deadline_ms": 100.0,
+    "mean_ms": 160.17332218657734,
+    "p95_ms": 171.4260824435769,
+    "max_ms": 193.95926799916197,
+    "act_mean_ms": 159.4116270365339,
+    "observe_mean_ms": 0.7616951500434274,
+    "over_deadline_fraction": 1.0
+  }
+]

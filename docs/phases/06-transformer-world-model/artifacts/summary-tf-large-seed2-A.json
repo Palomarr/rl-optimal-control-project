@@ -1,0 +1,72 @@
+{
+  "env_config": {
+    "physics_hz": 240,
+    "control_hz": 60,
+    "navigation_hz": 10,
+    "max_steps": 600,
+    "waypoints": 3,
+    "scenario": "challenge",
+    "max_speed_xy": 0.8,
+    "max_speed_z": 0.4,
+    "max_yaw_rate": 0.6,
+    "lidar_range": 5.0,
+    "goal_radius": 0.3,
+    "progress_weight": 5.0,
+    "collision_weight": 20.0,
+    "smoothness_weight": 0.03,
+    "clearance_weight": 0.1,
+    "clearance_distance": 0.3,
+    "time_cost": 0.01,
+    "goal_bonus": 5.0
+  },
+  "mpc_config": {
+    "horizon": 10,
+    "candidates": 128,
+    "elites": 16,
+    "iterations": 4,
+    "discount": 0.99,
+    "min_std": 0.08,
+    "risk_threshold": 0.85
+  },
+  "mpc_planner": {
+    "members": [
+      "runs/phase06/world/tf-large/seed2/world-cal.pt"
+    ],
+    "calibration": [
+      [
+        0.7770313544507761,
+        -2.884280694878431
+      ]
+    ],
+    "risk_threshold": 0.1770532025161838,
+    "uncalibrated": false,
+    "disagreement_weight": 0.0
+  },
+  "rule": null,
+  "arm": "mpc",
+  "privileged": [],
+  "checkpoint_sha256": {
+    "runs/phase06/world/tf-large/seed2/world-cal.pt": "289495d0a398ab0b751afa7274ab6e8dd1ac7f09ce4ac63d7b1c802ae279c9fa"
+  },
+  "veto": {
+    "stop_table": "runs/phase05/stopping-table.json",
+    "stop_table_sha256": "7ff36e793312f04f06dfcc1774988760e6fcbe2a13646ba1b77356f04fcc410c",
+    "margin": 0.057
+  },
+  "lead": null,
+  "split": "val",
+  "layout_seed_start": 1360000,
+  "controllers": {
+    "mpc": {
+      "episodes": 75,
+      "success_rate": 0.05333333333333334,
+      "collision_rate": 0.92,
+      "mean_waypoints": 0.6266666666666667,
+      "mean_latency_ms": 67.41202305451041,
+      "mean_path_length_success_m": 8.91801477342691,
+      "mean_duration_success_s": 11.075,
+      "training_transitions": 400242
+    }
+  },
+  "note": "One checkpoint/training seed per controller; repeat for training-seed dispersion. Timing excludes rendering."
+}
