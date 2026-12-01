@@ -53,6 +53,7 @@ def _main():
     train.add_argument("--batch-size", type=int, default=64)
     train.add_argument("--sequence-length", type=int, default=32)
     train.add_argument("--rollout-steps", type=int, default=5)
+    train.add_argument("--rollout-burn", type=int, default=None)
     train.add_argument("--device", default="cpu")
     train.add_argument("--seed", type=int, default=0)
     train.add_argument("--patience", type=int, default=None)
@@ -138,6 +139,7 @@ def _main():
             result = train_world(args.data, args.output, args.epochs, args.batch_size, args.sequence_length,
                                  args.seed, args.device, args.rollout_steps, args.train_transitions,
                                  val_data=args.val_data, patience=args.patience, lead_steps=args.lead_steps,
+                                 rollout_burn=args.rollout_burn,
                                  architecture=args.architecture,
                                  model_config=dict(d_model=args.d_model, layers=args.layers, heads=args.heads,
                                                    feedforward=args.feedforward, context=args.context)

@@ -19,7 +19,8 @@ def seed_everything(seed):
     torch.set_num_threads(1)
 
 
-def batch_loss(model, batch, positive_weight, rollout_steps=0, lead_weight=None, return_parts=False):
+def batch_loss(model, batch, positive_weight, rollout_steps=0, lead_weight=None, return_parts=False,
+               rollout_burn=None):
     obs, actions, target, mask = (batch[k] for k in ["observations", "actions", "next_observations", "mask"])
     if lead_weight is not None:
         prediction, collision, _, lead_logits = model(obs, actions, return_lead=True)
@@ -39,11 +40,11 @@ def batch_loss(model, batch, positive_weight, rollout_steps=0, lead_weight=None,
         loss = loss + lead_loss
     if rollout_steps:
         # Warm up recurrent state before the open-loop rollout.
-        burn = min(5, obs.shape[1] - 1)
+        burn = min(5, obs.shape[1] - 1) if rollout_burn is None else rollout_burn
         _, _, hidden = model(obs[:, :burn], actions[:, :burn]) if burn else (None, None, None)
         current = obs[:, burn]
         rollout_loss = torch.zeros((), device=obs.device)
-        count = min(rollout_steps, obs.shape[1] - burn)
+        count = min(rollout_steps, obs.shape[1] - burn) if rollout_burn is None else rollout_steps
         for k in range(count):
             t = burn + k
             current, _, hidden = model.step(current, actions[:, t], hidden)
@@ -70,13 +71,21 @@ def check_training_input(directory, manifest, episodes):
 
 def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, device="cpu",
                 rollout_steps=5, train_transitions=None, val_data=None, patience=None, lead_steps=None,
-                architecture="gru", model_config=None):
+                architecture="gru", model_config=None, rollout_burn=None):
     if epochs < 1 or batch_size < 1 or length < 2 or rollout_steps < 0:
         raise ValueError("Use positive epochs/batch size, sequence length >= 2 and rollout_steps >= 0.")
     if patience is not None and patience < 1:
         raise ValueError("patience must be a positive integer when given.")
     if lead_steps is not None and lead_steps < 1:
         raise ValueError("lead_steps must be a positive integer when given.")
+    if rollout_burn is not None and rollout_burn < 1:
+        raise ValueError(f"rollout_burn must be at least 1, got {rollout_burn}")
+    if rollout_burn is not None and rollout_steps < 1:
+        raise ValueError(f"rollout_burn requires rollout_steps >= 1, got {rollout_steps}")
+    if rollout_burn is not None and rollout_burn + rollout_steps > length:
+        raise ValueError(f"rollout_burn + rollout_steps ({rollout_burn} + {rollout_steps}) exceeds the "
+                         f"sequence length {length}")
+    burn_kw = {} if rollout_burn is None else {"rollout_burn": rollout_burn}
     if architecture not in ("gru", "transformer"):
         raise ValueError(f"architecture must be 'gru' or 'transformer', got {architecture!r}.")
     if architecture == "gru" and model_config is not None:
@@ -188,9 +197,10 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
             optimizer.zero_grad()
             if lead_steps is not None:
                 loss, base, lead = batch_loss(model, batch, pos_weight, rollout_steps,
-                                              lead_weight=lead_weight, return_parts=True)
+                                              lead_weight=lead_weight, return_parts=True,
+                                              **burn_kw)
             else:
-                loss = batch_loss(model, batch, pos_weight, rollout_steps)
+                loss = batch_loss(model, batch, pos_weight, rollout_steps, **burn_kw)
             if not torch.isfinite(loss):
                 raise RuntimeError("Nonfinite world-model loss; inspect data/normalization.")
             loss.backward()
@@ -204,20 +214,23 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
         with torch.inference_mode():
             if lead_steps is not None:
                 val_parts = [batch_loss(model, {k: v.to(device) for k, v in batch.items()}, pos_weight, rollout_steps,
-                                         lead_weight=lead_weight, return_parts=True) for batch in val_loader]
+                                         lead_weight=lead_weight, return_parts=True,
+                                         **burn_kw) for batch in val_loader]
                 val_losses = [total_loss.item() for total_loss, _, _ in val_parts]
                 val_base_losses = [base_loss.item() for _, base_loss, _ in val_parts]
                 val_lead_losses = [lead_loss.item() for _, _, lead_loss in val_parts]
                 val_source_losses = ([float(np.mean([batch_loss(model, {k: v.to(device) for k, v in batch.items()},
                                                   pos_weight, rollout_steps,
-                                                  lead_weight=lead_weight, return_parts=True)[0].item()
+                                                  lead_weight=lead_weight, return_parts=True,
+                                                  **burn_kw)[0].item()
                                                   for batch in loader]))
                                       for loader in val_source_loaders] if val_source_loaders else None)
             else:
-                val_losses = [batch_loss(model, {k: v.to(device) for k, v in batch.items()}, pos_weight, rollout_steps).item()
+                val_losses = [batch_loss(model, {k: v.to(device) for k, v in batch.items()}, pos_weight, rollout_steps,
+                                         **burn_kw).item()
                               for batch in val_loader]
                 val_source_losses = ([float(np.mean([batch_loss(model, {k: v.to(device) for k, v in batch.items()},
-                                              pos_weight, rollout_steps).item() for batch in loader]))
+                                              pos_weight, rollout_steps, **burn_kw).item() for batch in loader]))
                                       for loader in val_source_loaders] if val_source_loaders else None)
         if lead_steps is not None:
             row = {"epoch": epoch + 1, "train_loss": float(np.mean(losses)), "val_loss": float(np.mean(val_losses)),
@@ -242,6 +255,8 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
                 checkpoint["model_config"] = dict(model.model_config)
             if lead_steps is not None:
                 checkpoint["lead_steps"] = int(lead_steps)
+            if rollout_burn is not None:
+                checkpoint["rollout_burn"] = int(rollout_burn)
             if val_sources is not None:
                 checkpoint["val_sources"] = val_sources
             torch.save(checkpoint, output / "world.pt")
@@ -256,7 +271,7 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
               "architecture": architecture,
               "model_config": dict(model.model_config) if architecture == "transformer" else None,
               "parameters": int(sum(p.numel() for p in model.parameters())),
-              "best_val_loss": best,
+              "best_val_loss": best, "rollout_burn": rollout_burn,
               "data_sources": [{key: value for key, value in source.items()
                                 if key not in ("train_layout_ids", "val_layout_ids")} for source in sources]}
     if lead_steps is not None:
