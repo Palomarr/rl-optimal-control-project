@@ -130,7 +130,23 @@ class TransformerWorldModel(nn.Module):
         if return_lead and self.lead_steps is None:
             raise ValueError("This model has no lead head; build it with lead_steps to enable one.")
         if hidden is not None or observations.shape[1] > self.context:
-            raise NotImplementedError("T2c")
+            length = observations.shape[1]
+            predictions, collisions, leads = [], [], []
+            for t in range(length):
+                if return_lead:
+                    prediction, collision, hidden, lead = self.step(
+                        observations[:, t], actions[:, t], hidden, return_lead)
+                    leads.append(lead)
+                else:
+                    prediction, collision, hidden = self.step(
+                        observations[:, t], actions[:, t], hidden, return_lead)
+                predictions.append(prediction)
+                collisions.append(collision)
+            prediction = torch.stack(predictions, dim=1)
+            collision = torch.stack(collisions, dim=1)
+            if return_lead:
+                return prediction, collision, hidden, torch.stack(leads, dim=1)
+            return prediction, collision, hidden
         encoded = self.encoder((observations - self.mean) / self.std)
         length = observations.shape[1]
         tokens = self.token_proj(torch.cat([encoded, actions], dim=-1))
@@ -186,7 +202,24 @@ class TransformerWorldModel(nn.Module):
         return prediction, collision, hidden
 
     def expand_hidden(self, hidden, n, steps):
-        raise NotImplementedError("T2c")
+        if steps >= self.context:
+            raise ValueError(f"steps ({steps}) must be smaller than the context ({self.context})")
+        if hidden is None:
+            return None
+        tokens, caches = hidden
+        keep = self.context - steps
+        if tokens.shape[1] > keep:
+            tokens = tokens[:, -keep:]
+            x = tokens + self.position(torch.arange(keep, device=tokens.device))
+            caches = []
+            for block in self.blocks:
+                x, keys, values = block.forward_with_cache(x)
+                caches.append((keys, values))
+        new_tokens = tokens.expand(n, *tokens.shape[1:]).contiguous()
+        new_caches = [(keys.expand(n, *keys.shape[1:]).contiguous(),
+                       values.expand(n, *values.shape[1:]).contiguous())
+                      for keys, values in caches]
+        return new_tokens, new_caches
 
 
 def prediction_difference(prediction, target):
