@@ -22,6 +22,7 @@ different course in each scenario, so overlap is judged per (scenario, id). `scr
 | 2450000–2450099 | test | sparse, challenge | E1 final courses (stage E) |
 | 1350050–1350074 | val | challenge | phase 05 fix-arm courses |
 | 1360000–1360074 | val | challenge | phase 06 transformer comparison courses |
+| 1370000–1370074 | val | challenge | phase 07 transformer diagnosis courses |
 
 The challenge pre-scan (2026-11-26, `prescan_layouts.py`) found both stage E spans (1350000–1350049, 2450000–2450099) generable from their nominal starts; 1350050–1350074 was not pre-scanned.
 
@@ -71,7 +72,7 @@ No set was topped up or merged, so every used range is one contiguous span.
 | 900200–900201 | train | T5 MPC logging run, both scenarios |
 | 900300–900304 | train | T7 timing runs, both scenarios |
 | 900400 onward | train | T8 smokes |
-| 1950000 onward | val | reserved for val-split smokes; none run so far |
+| 1950000 onward | val | reserved for val-split smokes; used by the phase 06 and 07 goldens and smokes (1950000–1950004) |
 
 Smokes and timing runs never use the test split.
 
@@ -79,6 +80,7 @@ Smokes and timing runs never use the test split.
 
 1350000–1350074 (val) are the phase 05 courses: flown by all four arms (A, B, C, D) on the same courses, never logged to `data/`.
 1360000–1360074 (val, challenge) are the phase 06 courses: these 75 ids are flown by the GRU and both transformers (arms A and B) in phase 06, never logged to `data/`.
+1370000–1370074 (val, challenge) are the phase 07 courses: these 75 ids are flown in arm B only by the GRU, `tf-small`, `tf-small-r22` and `tf-small-pcal` in phase 07, never logged to `data/`.
 The same ids in the **sparse** scenario (different courses) are the exploratory sparse check of 2026-11-30 (`predictions.md` part 9): three `evaluate` flights (`mpc`, `mpc+veto`, old-model `mpc`; `mpc+subgoal` cannot fly sparse courses), never logged to `data/`, output `runs/exploratory/sparse-*`. The challenge ids were also reflown there by the old model and at horizons 20 and 30. Part 10 reflew the challenge ids again (old model with route subgoals; horizons 20 and 30 with more candidates).
 
 | Ids | Split | Scenario | Use |

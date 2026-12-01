@@ -1,0 +1,201 @@
+{
+  "successes": {
+    "gru": [
+      59,
+      71,
+      73
+    ],
+    "tf-small": [
+      39,
+      29,
+      65
+    ],
+    "tf-small-r22": [
+      68,
+      64,
+      39
+    ],
+    "tf-small-pcal": [
+      46,
+      68,
+      50
+    ]
+  },
+  "seeds": {
+    "gru": [
+      0,
+      1,
+      2
+    ],
+    "tf-small": [
+      0,
+      1,
+      2
+    ],
+    "tf-small-r22": [
+      0,
+      1,
+      2
+    ],
+    "tf-small-pcal": [
+      0,
+      1,
+      2
+    ]
+  },
+  "pairs": {
+    "tf-small-r22 vs tf-small": [
+      {
+        "seed": 0,
+        "base_only": 5,
+        "arm_only": 34,
+        "p": 2.4299079086631536e-06
+      },
+      {
+        "seed": 1,
+        "base_only": 5,
+        "arm_only": 40,
+        "p": 7.878384167270269e-08
+      },
+      {
+        "seed": 2,
+        "base_only": 29,
+        "arm_only": 3,
+        "p": 2.5560148060321808e-06
+      }
+    ],
+    "tf-small-pcal vs tf-small": [
+      {
+        "seed": 0,
+        "base_only": 10,
+        "arm_only": 17,
+        "p": 0.24778856337070465
+      },
+      {
+        "seed": 1,
+        "base_only": 2,
+        "arm_only": 41,
+        "p": 2.1532287064474076e-10
+      },
+      {
+        "seed": 2,
+        "base_only": 17,
+        "arm_only": 2,
+        "p": 0.000728607177734375
+      }
+    ],
+    "tf-small vs gru": [
+      {
+        "seed": 0,
+        "base_only": 29,
+        "arm_only": 9,
+        "p": 0.0016580525261815637
+      },
+      {
+        "seed": 1,
+        "base_only": 42,
+        "arm_only": 0,
+        "p": 4.547473508864641e-13
+      },
+      {
+        "seed": 2,
+        "base_only": 10,
+        "arm_only": 2,
+        "p": 0.03857421875
+      }
+    ],
+    "tf-small-r22 vs gru": [
+      {
+        "seed": 0,
+        "base_only": 6,
+        "arm_only": 15,
+        "p": 0.0783538818359375
+      },
+      {
+        "seed": 1,
+        "base_only": 10,
+        "arm_only": 3,
+        "p": 0.09228515625
+      },
+      {
+        "seed": 2,
+        "base_only": 35,
+        "arm_only": 1,
+        "p": 1.076841726899147e-09
+      }
+    ],
+    "tf-small-pcal vs gru": [
+      {
+        "seed": 0,
+        "base_only": 25,
+        "arm_only": 12,
+        "p": 0.04703102743951604
+      },
+      {
+        "seed": 1,
+        "base_only": 6,
+        "arm_only": 3,
+        "p": 0.5078125
+      },
+      {
+        "seed": 2,
+        "base_only": 24,
+        "arm_only": 1,
+        "p": 1.5497207641601562e-06
+      }
+    ]
+  },
+  "verdicts": {
+    "tf-small-r22 vs tf-small": {
+      "base_mean": 44.333333333333336,
+      "arm_mean": 57.0,
+      "failures_below": 12.666666666666664,
+      "significant_for_arm": 2,
+      "significant_against_arm": 1,
+      "verdict": "improvement",
+      "role": "confirmatory Q9"
+    },
+    "tf-small-pcal vs tf-small": {
+      "base_mean": 44.333333333333336,
+      "arm_mean": 54.666666666666664,
+      "failures_below": 10.333333333333329,
+      "significant_for_arm": 1,
+      "significant_against_arm": 1,
+      "verdict": "no difference shown",
+      "role": "confirmatory Q10"
+    },
+    "tf-small vs gru": {
+      "base_mean": 67.66666666666667,
+      "arm_mean": 44.333333333333336,
+      "failures_below": -23.333333333333336,
+      "significant_for_arm": 0,
+      "significant_against_arm": 3,
+      "verdict": "worse",
+      "role": "descriptive Q8"
+    },
+    "tf-small-r22 vs gru": {
+      "base_mean": 67.66666666666667,
+      "arm_mean": 57.0,
+      "failures_below": -10.666666666666671,
+      "significant_for_arm": 0,
+      "significant_against_arm": 1,
+      "verdict": "no difference shown",
+      "role": "descriptive"
+    },
+    "tf-small-pcal vs gru": {
+      "base_mean": 67.66666666666667,
+      "arm_mean": 54.666666666666664,
+      "failures_below": -13.000000000000007,
+      "significant_for_arm": 0,
+      "significant_against_arm": 2,
+      "verdict": "worse",
+      "role": "descriptive"
+    }
+  },
+  "predictions": {
+    "Q7 (sanity)": "failed",
+    "Q8 (descriptive)": "held",
+    "Q9 (confirmatory)": "held",
+    "Q10 (confirmatory)": "held"
+  }
+}

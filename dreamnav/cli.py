@@ -53,6 +53,7 @@ def _main():
     train.add_argument("--batch-size", type=int, default=64)
     train.add_argument("--sequence-length", type=int, default=32)
     train.add_argument("--rollout-steps", type=int, default=5)
+    train.add_argument("--rollout-burn", type=int, default=None)
     train.add_argument("--device", default="cpu")
     train.add_argument("--seed", type=int, default=0)
     train.add_argument("--patience", type=int, default=None)
@@ -119,6 +120,8 @@ def _main():
     source.add_argument("--ensemble", nargs="+", help="Two or more calibrated world checkpoints")
     calibrate.add_argument("--data", nargs="+", required=True)
     calibrate.add_argument("--output", required=True)
+    calibrate.add_argument("--regime", choices=["teacher", "planner"], default="teacher",
+                           help="Calibrate on teacher-forced one-step logits (default) or on the planner's imagined steps")
     args = parser.parse_args()
     started = time.perf_counter()
     print("Loading PyTorch... Please wait; first startup can take longer.", file=sys.stderr, flush=True)
@@ -138,6 +141,7 @@ def _main():
             result = train_world(args.data, args.output, args.epochs, args.batch_size, args.sequence_length,
                                  args.seed, args.device, args.rollout_steps, args.train_transitions,
                                  val_data=args.val_data, patience=args.patience, lead_steps=args.lead_steps,
+                                 rollout_burn=args.rollout_burn,
                                  architecture=args.architecture,
                                  model_config=dict(d_model=args.d_model, layers=args.layers, heads=args.heads,
                                                    feedforward=args.feedforward, context=args.context)
@@ -199,7 +203,9 @@ def _main():
         elif args.command == "calibrate":
             from .calibrate import calibrate as calibrate_world, ensemble_threshold
             if args.world is not None:
-                result = calibrate_world(args.world, args.data, args.output)
+                result = calibrate_world(args.world, args.data, args.output, regime=args.regime)
+            elif args.regime != "teacher":
+                raise ValueError("--regime planner applies to --world only, not to --ensemble.")
             else:
                 result = ensemble_threshold(args.ensemble, args.data, args.output)
         else:

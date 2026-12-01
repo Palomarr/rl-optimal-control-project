@@ -927,3 +927,162 @@ the transformer); `tf-small` arm B **worse** (38.7 against 63.7; all three seeds
 GRU, p = 0.00094, 1.5e-9, 0.011); `tf-large` arm A no difference shown (4.3 against 4.7); `tf-large`
 arm B no difference shown (46.7 against 63.7; only seed 0 significant for the GRU, p = 1.8e-8, 0.096,
 0.48). Full tables: `docs/phases/06-transformer-world-model/results.md`.
+
+## Part 16 — transformer diagnosis (committed 2026-12-01, before any stage O run or flight)
+
+Phase 07 asks why the untuned transformer world models of part 15 flew worse than the GRU in arm B.
+Spec: `docs/phases/07-transformer-diagnosis/spec.md`; plan: `plan.md` in the same directory.
+
+**Flights.** Arm B (`mpc+subgoal`) only, on the new, never-used challenge validation span
+1370000–1370074 (75 courses): `evaluate --scenario challenge --controllers mpc+subgoal --split val
+--layout-offset 370000 --episodes 75 --seed 0 --stop-table runs/phase05/stopping-table.json --step-log`,
+run by `_scripts/p07/fly.sh`. Four arms, three training seeds (0, 1, 2) each, one flight per arm and seed,
+all on the same 75 courses:
+
+- `gru`: `runs/world-v2-matrix/mixed+mpc-lead5/seed{s}/world-cal.pt` (reflown, not retrained);
+- `tf-small`: `runs/phase06/world/tf-small/seed{s}/world-cal.pt` (reflown, not retrained);
+- `tf-small-r22` (T-r): `runs/phase07/world/tf-small-r22/seed{s}/world-cal.pt`, `tf-small` retrained with
+  `--rollout-burn 22 --rollout-steps 10`, otherwise phase 06's recipe; flies only if its seed 0 passes
+  the 100 ms latency gate;
+- `tf-small-pcal` (T-c): `runs/phase07/world/tf-small-pcal/seed{s}/world-pcal.pt`, the phase 06
+  `tf-small` weights recalibrated with `calibrate --regime planner`; dropped only by the pcal drop rule
+  below, evaluated in stage O before any flight.
+
+**Stage O (offline, no flights).** `scripts/planner_regime_eval.py` on the two challenge validation sets
+`data/val-challenge-v2` and `data/val-mpc-challenge`, for the nine phase 06 checkpoints (GRU, `tf-small`,
+`tf-large` × seeds 0–2). Modes: `subgoal` (the arm B route subgoal replayed into the observation, primary)
+and `waypoint` (the logged waypoint); `--keep 5` for the six transformers (O2); `--truncate 22` for the
+three GRUs (O3); a planner-regime Platt fit in `subgoal` mode (O4). Anchors: regular (every 5th step of
+every segment with at least 10 steps left) and collision-end (every step t in [end−10, end−1] of each
+segment that ends in a collision, scored only for k ≤ end − t), each counted once. Strata: history
+length h ≤ 22 and h > 22, weighted by the arm B h distribution of S2. `subgoal` mode is dropped, as the
+spec's disclosed narrowing, if the T3 live check or the goals check over every episode fails.
+
+**Approved amendments.** Spec §10, approved by the user on 2026-12-01 (spec commit `df58d490a9e23cd5d7228f7cd78f4a04e1ec1715`),
+verbatim:
+
+Found while writing the plan and its adversarial review (2026-12-01). Approved by the user 2026-12-01 ("approve plan and S1–S7"); in force from then. Part 16 quotes
+this section verbatim.
+
+- **S1 (corrects §3.3 and review-log row 5).** `EpisodeWindows.__getitem__` pads every window to
+  `length` (32) with a zero mask, so T is always 32.
+  - With `--rollout-burn 22 --rollout-steps 10`, a window with 22 or fewer valid steps has every
+    imagined step on padding and contributes **no** rollout loss. The rev 1 reviewer's "dropped" was
+    right, and rev 2's "clamped to T−1" was wrong.
+  - A window with 23–31 valid steps contributes only its valid imagined steps.
+  - T7 records the share of training windows with at least 23 valid steps.
+- **S2 (arm B h distribution).** The distribution comes from the nine phase 06 arm B flights.
+  - Each `steps.csv` row's leg is rebuilt from its `x, y, z` (the position before the step), the
+    regenerated `challenge_layout` goals, and the env's reach rule: the leg advances after step t iff
+    `‖goal_leg − pos_{t+1}‖ < goal_radius` and there is no collision.
+  - The rebuild is validated on a logged arm B flight (known-good) and on a row-shifted copy
+    (known-bad). If validation fails, the distribution is reported as "not measured".
+  - It does not come from `val-mpc-challenge`, which is plain `mpc` and weighted towards collisions.
+- **S3 (`subgoal`-mode targets).** Target channels 41:44 are shifted by `s_t − goal_leg`, so the goal
+  offset is scored against the subgoal that the planner holds fixed through its rollout.
+  `state_no_goal` (channels 32:41) is reported alongside, so no conclusion rests on the goal channels
+  alone.
+- **S4 (`--regime planner` refusals).** Nothing is written in any of these cases:
+  - imagined logits with `std < 1e-6` (the §5 constant-logit known-bad, kept);
+  - an already calibrated input (today's check, applying to both regimes);
+  - any episode whose goals do not match `challenge_layout` (`layout`);
+  - labels without both classes (today's `fit_platt`);
+  - a slope ≤ 0 (today's check).
+- **S5 (O2 keep-5).** Implemented as `expand_hidden(hidden, 1, context − 5)`, with no model change. It
+  is pinned in tests to `tests/reference_transformer.py` `reference_outputs` on explicit windows.
+- **S6 (metric definitions, pinning O1 and O5).**
+  - `rollout_mse` = {state (channels 32:44, std-normalized, angles wrapped), state_no_goal (32:41),
+    lidar (valid rays, raw)}. It is each regular anchor's mean over k = 1…10, averaged over the
+    regular anchors of the stratum. It is the **primary offline metric**; state and lidar are both
+    reported.
+  - `pooled` collision NLL, Brier and implausible rate are taken over all anchors (regular and
+    collision-end) and all their steps, each step weighted once.
+  - O5 correlates `rollout_mse.all.state`, `rollout_mse.all.lidar`, `pooled.all.collision_nll`,
+    `pooled.all.implausible_rate` and `best_val_loss` (from the nine checkpoints' `training.json`)
+    with the phase 06 arm B successes.
+- **S7 (Q9 with two seeds).** If the `tf-small-r22` seed 2 flight is dropped (the second item in the
+  drop order), Q9's "improvement" needs mean failures at least 8 below `tf-small` over seeds 0–1
+  **and both** seed-paired McNemar tests significant in its favour. Otherwise "no difference shown".
+
+**Predictions.** Spec §4, verbatim:
+
+Counts are of 75 on 1370000–1370074; arm B is counted in failures, as in phase 06. "Mean" is over three
+seeds.
+
+- **Q1 (O1, near step).** At k = 1 (`subgoal` mode, regular anchors), every transformer's state MSE is
+  within 15 % of the GRU mean, which matches E2.
+- **Q2 (O1, growth; descriptive).** The `tf-small` mean / GRU mean ratio of state MSE at k = 10 is at
+  least 1.15 times the ratio at k = 1. Growth with k is reported as a description only. It is not
+  specific to cause (b): any compounding error grows with k.
+- **Q3 (O2, position variant).** For at least 2 of 3 `tf-small` seeds, rollout MSE over **k = 1…5**
+  (positions 5–9 under keep-5, the trained positions) is lower with 5 kept tokens than with 22,
+  **and** the gap at k = 2…5 is larger than at k = 1. The k = 1 comparison is the context control:
+  there, both settings differ only in how much real history they hold. If keep-5 is worse at k = 1 by
+  as much as or more than at k = 2…5, the difference is read as context loss, not a position effect.
+- **Q4 (O3, short context).** On h > 22 anchors, the GRU truncated to 22 tokens has rollout MSE no more
+  than 5 % above the full-history GRU at every seed.
+- **Q5 (O4, calibration shift).** For every transformer seed, the planner-regime threshold differs from
+  the teacher-forced refit (same two sets) by more than for any GRU seed (absolute difference).
+- **Q6 (O5, tracking; descriptive).** O1 rollout MSE or collision NLL has Spearman ρ ≤ −0.6 against
+  phase 06 arm B successes over the nine checkpoints (more error, fewer successes), and `best_val_loss`
+  does not. `tf-large` seed 0 is the worst of the six transformers on whichever metric meets this.
+- **Q6b (cause f; descriptive).** For every model, rollout MSE in `subgoal` mode is higher than in
+  `waypoint` mode, and the transformer / GRU ratio is larger in `subgoal` mode.
+- **Q7 (GRU baseline; sanity check, not a finding).** Each GRU seed has 3–22 arm B failures. Phase 06
+  had 17/10/7 and earlier phases up to 18. A miss flags the course set, not the models.
+- **Q8 (original `tf-small` reflown; descriptive).** Fewer successes than the GRU at every seed.
+- **Q9 (T-r, confirmatory).** `tf-small-r22` "improves" on `tf-small`: mean failures at least 8 below,
+  and at least 2 of 3 seed-paired McNemar tests significant in its favour.
+- **Q10 (T-c, confirmatory).** `tf-small-pcal` shows "no difference" from `tf-small` by the same rule.
+  Calibration does act on flight, through every step's risk in the CEM score and survival product (E5),
+  not only through the fallback. But a Platt refit is a monotone map of the same logits: it rescales
+  the risk's weight against progress and clearance more than it reorders candidates. Low confidence.
+
+**Decision rules.** These are phase 06's rules (paired exact McNemar from `scripts/nav_compare.py`,
+seed s against seed s, significant at 0.05 in the stated direction), applied to arm B:
+
+- **Improvement:** mean failures at least 8 below the comparison **and** 2 of 3 paired tests
+  significant for it.
+- **Worse:** at least 8 above **and** 2 of 3 significant against it.
+- Otherwise "no difference shown".
+
+**Multiplicity.** Only the two fix-versus-`tf-small` comparisons (Q9, Q10) are confirmatory, with three
+tests each and no correction. All comparisons with the GRU are reported with the same statistics but
+labelled **descriptive**: Q8, and each fix against the GRU ("did it close the gap?").
+
+Attribution, fixed now:
+
+- Cause (b) is **supported** if Q9's improvement rule is met.
+- Cause (c) is supported if T-c meets it.
+- Cause (d): the result is **consistent with** short context mattering if Q4 fails. It is never
+  "supported": truncation of the GRU is not the transformer.
+- Cause (e) reads "consistent with a worse model, not luck" if Q6 holds.
+- Cause (f) reads "consistent with the subgoal input mattering" if Q6b holds.
+- A cause whose test is null is reported as "not shown", never as "ruled out".
+- **Dropping the `tf-small-pcal` flights** (§3.4) requires two things for every `tf-small` seed. First,
+  the planner-regime Platt fit improves imagined-step NLL over the teacher-forced refit by less than
+  2 %. Second, |Δa| < 0.1 and |Δb| < 0.25. Otherwise they fly.
+
+### Part 16 outcomes (added 2026-12-01, after stage O and all flights; the text above is unchanged)
+
+Arm B successes of 75 on 1370000–1370074, seeds 0 / 1 / 2 — GRU 59 / 71 / 73; `tf-small` (reflown)
+39 / 29 / 65; `tf-small-r22` 68 / 64 / 39; `tf-small-pcal` 46 / 68 / 50 (18 / 3 / 18 timeouts, every
+other flight 0–1). The pcal drop rule said "fly" (imagined NLL 0.106–0.108 against 0.162–0.170;
+|Δa| 0.32–0.40; |Δb| 1.73–1.85).
+
+- Q1: **fails** — k = 1 transformer / GRU state MSE 0.824–0.939; `tf-large` s1 is 17.6 % below (better).
+- Q2: **holds** — `tf-small` growth 1.181 (`tf-large` 1.146).
+- Q3: **holds** — 3 of 3 `tf-small` seeds; gap at k = 2…5 0.0037–0.0046 against |gap| ≤ 0.0006 at k = 1.
+- Q4: **holds** — truncated / full GRU 0.9999–1.0000 at every seed.
+- Q5: **fails** — threshold shifts overlap: GRU 0.191–0.242, `tf-small` 0.222–0.258, `tf-large` 0.193–0.279.
+- Q6: **fails** — no metric reaches ρ ≤ −0.6 (state −0.32, lidar −0.52, collision NLL −0.47, implausible
+  rate +0.88; `best_val_loss` −0.42).
+- Q6b: **fails** — `subgoal` MSE is below `waypoint` for 8 of 9 models; the ratio clause holds.
+- Q7: **fails** — GRU failures 16, 4, 2; seed 2 below 3. Flags the course set, not the models.
+- Q8: **holds** — `tf-small` below the GRU at every seed; "worse" (3 of 3 significant against).
+- Q9: **holds** — 12.7 fewer failures, 2 of 3 seeds significant for `tf-small-r22` (p = 2.4e-6, 7.9e-8),
+  but seed 2 significant against it (29 / 3, p = 2.6e-6). Cause (b) is "supported", seed-dependent.
+- Q10: **holds** — 10.3 fewer failures but 1 seed for (p = 2.2e-10) and 1 against (p = 0.00073):
+  "no difference shown". Cause (c) not shown.
+
+Causes (d), (e), (f): not shown. Full tables: `docs/phases/07-transformer-diagnosis/results.md`.
