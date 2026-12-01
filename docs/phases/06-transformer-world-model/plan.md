@@ -15,7 +15,7 @@ check are corrected; a GRU refly at the branch head and the "n independent rollo
 
 | Task | What | Owner | Status |
 |---|---|---|---|
-| T0 | Goldens on unchanged code (GRU flight, GRU training determinism), test baseline | Claude | todo |
+| T0 | Goldens on unchanged code (GRU flight, GRU training determinism), test baseline | Claude | done 2026-11-30 at `f13fc5f` (code identical to `ef37e5e`). Baseline 471 passed, 0 failed (125 s). Flight golden `~/dreamnav-golden/p06/gru-B` (`layout_seed_start` 1950000, 3 of 5 successes, 471 step rows, 12 s wall); a repeat flight `gru-B-repeat` is equal row for row. Training golden `smoke-data`, `smoke-train-a`, `smoke-train-b` in the same folder: the two `world.pt` are bit-identical (14 tensors; 3 s each, collect 6 s). `compare_golden.py` and `compare_world.py` each passed the known-good and failed the known-bad (one `success` cell flipped; one weight changed) |
 | T1 | Course span registration + predictions part 15 | Claude | todo |
 | T2a | GRU `expand_hidden`; `TransformerBlock`; constructor; single-pass `forward` | tests Claude, code Qwen | todo |
 | T2b | `step` with the key/value cache; `forward` returns the real hidden | tests Claude, code Qwen | todo |
@@ -1325,4 +1325,14 @@ never resumed and never rerun once `training.json` exists.
 
 ## Deviations / takeovers
 
-(none)
+- T0: run at `f13fc5f`, not `ef37e5e`; the two commits in between change only `plan.md` and
+  `spec.md` (`git diff --stat ef37e5e f13fc5f -- dreamnav scripts tests` is empty).
+- T0: the `collect` flags in step 3 (`--data`, `--split`, `--transitions`, `--max-steps`) were checked
+  against `python -m dreamnav collect --help` and are correct as written; nothing renamed.
+- T0: the golden flight was flown twice (`gru-B`, then `gru-B-repeat`, same five ids) to show it is
+  reproducible on unchanged code before any code change; the plan asked for one run.
+- Conventions: `wsl -d Ubuntu -- bash "<path with &>"` fails from PowerShell (the path is cut at
+  `&`). The working form is
+  `wsl -d Ubuntu -- bash -lc "bash '/mnt/c/Users/Palomar/Desktop/RL&OC/Project/_scripts/p06/<name>.sh' <args>"`.
+- T0: helper scripts added beyond those named: `golden_train.sh` (step 3), `check_golden.sh` and
+  `check_world.sh` (the known-good / known-bad checks; known-bad copies under `/tmp`).
