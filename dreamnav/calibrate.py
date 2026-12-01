@@ -12,6 +12,7 @@ from .config import EnvConfig, MPCConfig, save_json
 from .data import read_episodes, segments
 from .evaluate import validate_config
 from .model import load_world_model
+from .planner_regime import imagined_logits, layout_matches
 from .train import check_training_input
 
 
@@ -79,8 +80,15 @@ def _read_validation_data(checkpoint, data):
     return directories, episodes
 
 
-def calibrate(world, data, output, uncalibrated_threshold=None):
-    """Fit a Platt calibration on validation data and save a calibrated checkpoint."""
+def calibrate(world, data, output, uncalibrated_threshold=None, regime="teacher"):
+    """Fit a Platt calibration on validation data and save a calibrated checkpoint.
+
+    regime "teacher" (default): teacher-forced one-step logits, exactly as before.
+    regime "planner": the logits the planner sees on imagined steps (planner_regime.imagined_logits,
+    subgoal mode) on challenge validation episodes whose goals match their layouts.
+    """
+    if regime not in ("teacher", "planner"):
+        raise ValueError(f"Unknown calibration regime {regime!r}; choose 'teacher' or 'planner'.")
     output = Path(output)
     if output.exists():
         raise ValueError(f"{output} already exists; choose another output path.")
@@ -88,7 +96,22 @@ def calibrate(world, data, output, uncalibrated_threshold=None):
     if "collision_a" in checkpoint:
         raise ValueError(f"{world} is already calibrated; calibrate its uncalibrated source instead.")
     directories, episodes = _read_validation_data(checkpoint, data)
-    logits, labels = one_step_logits(model, episodes)
+    nan_masked = 0
+    if regime == "planner":
+        for episode in episodes:
+            if not layout_matches(episode):
+                raise ValueError(f"Episode of layout {int(episode['layout_id'])} does not match its challenge "
+                                 f"layout; planner-regime calibration needs challenge episodes with goals and positions.")
+        logits, labels = imagined_logits(model, episodes, "subgoal", EnvConfig(**checkpoint["env_config"]))
+        finite = torch.isfinite(logits)
+        nan_masked = int((~finite).sum())
+        keep = finite.numpy()
+        logits = logits[finite]
+        labels = np.asarray(labels)[keep]
+        if logits.numel() == 0 or float(logits.std()) < 1e-6:
+            raise ValueError(f"The imagined collision logits are constant; refusing to write {output}.")
+    else:
+        logits, labels = one_step_logits(model, episodes)
     a, b = fit_platt(logits, labels)
     if a <= 0:
         raise ValueError(f"The fitted calibration slope a={a:.6f} is not positive; refusing to write {output}.")
@@ -104,6 +127,9 @@ def calibrate(world, data, output, uncalibrated_threshold=None):
         "nll_after": float(F.binary_cross_entropy_with_logits(a * z + b, y)),
         "uncalibrated_threshold": float(threshold_input),
     }
+    if regime == "planner":
+        calibration["regime"] = "planner"
+        calibration["nan_masked"] = nan_masked
     checkpoint = dict(checkpoint)
     checkpoint["collision_a"] = float(a)
     checkpoint["collision_b"] = float(b)

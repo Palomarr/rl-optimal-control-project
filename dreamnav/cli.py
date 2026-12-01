@@ -120,6 +120,8 @@ def _main():
     source.add_argument("--ensemble", nargs="+", help="Two or more calibrated world checkpoints")
     calibrate.add_argument("--data", nargs="+", required=True)
     calibrate.add_argument("--output", required=True)
+    calibrate.add_argument("--regime", choices=["teacher", "planner"], default="teacher",
+                           help="Calibrate on teacher-forced one-step logits (default) or on the planner's imagined steps")
     args = parser.parse_args()
     started = time.perf_counter()
     print("Loading PyTorch... Please wait; first startup can take longer.", file=sys.stderr, flush=True)
@@ -201,7 +203,9 @@ def _main():
         elif args.command == "calibrate":
             from .calibrate import calibrate as calibrate_world, ensemble_threshold
             if args.world is not None:
-                result = calibrate_world(args.world, args.data, args.output)
+                result = calibrate_world(args.world, args.data, args.output, regime=args.regime)
+            elif args.regime != "teacher":
+                raise ValueError("--regime planner applies to --world only, not to --ensemble.")
             else:
                 result = ensemble_threshold(args.ensemble, args.data, args.output)
         else:
