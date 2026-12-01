@@ -309,3 +309,62 @@ def test_a_batched_rollout_equals_independent_rollouts():
     together = rollout(starts[:, 0], plans)
     for i in range(4):
         close(together[i:i + 1], rollout(starts[i:i + 1, 0], plans[i:i + 1]))
+
+
+def replayed(model, obs, act, history):
+    hidden = None
+    for t in range(history):
+        _, _, hidden = model.step(obs[:, t], act[:, t], hidden)
+    return hidden
+
+
+def test_an_older_rollout_state_survives_a_branch():
+    model = make()
+    obs, act = inputs(1, 12)
+    hidden = replayed(model, obs, act, 10)
+    starts, plans = inputs(4, 3, seed=2)
+    _, other = inputs(4, 3, seed=5)
+
+    def rollout(actions):
+        state, current, out = model.expand_hidden(hidden, 4, 3), starts[:, 0], []
+        for j in range(3):
+            current, _, state = model.step(current, actions[:, j], state)
+            out.append(current)
+        return out
+
+    straight = rollout(plans)
+    branched = rollout(torch.stack([plans[:, 0], other[:, 1], other[:, 2]], 1))
+    first, _, state1 = model.step(starts[:, 0], plans[:, 0], model.expand_hidden(hidden, 4, 3))
+    second, _, state2 = model.step(first, plans[:, 1], state1)
+    side, _, side_state = model.step(first, other[:, 1], state1)          # a second step from the same state
+    close(side, branched[1])
+    close(model.step(second, plans[:, 2], state2)[0], straight[2])        # the first branch is untouched
+    close(model.step(side, other[:, 2], side_state)[0], branched[2])
+    assert torch.equal(model.step(first, plans[:, 1], state1)[0], second)
+
+
+def test_a_rollout_state_can_run_past_its_steps_and_be_expanded_again():
+    model = make()
+    obs, act = inputs(1, 12)
+    hidden = replayed(model, obs, act, 3)
+    starts, plans = inputs(4, 9, seed=2)
+    state, current, fed = model.expand_hidden(hidden, 4, 2), starts[:, 0], []
+    for j in range(9):                                          # 3 + 9 tokens: past the 2 steps, then past the context
+        fed.append(current)
+        current, collision, state, lead = model.step(current, plans[:, j], state, return_lead=True)
+        window_obs = torch.cat([obs[:, :3].expand(4, -1, -1), torch.stack(fed, 1)], 1)[:, -8:]
+        window_act = torch.cat([act[:, :3].expand(4, -1, -1), plans[:, :j + 1]], 1)[:, -8:]
+        want = ref.reference_outputs(model, window_obs, window_act)
+        close(current, want[0])
+        close(collision, want[1])
+        close(lead, want[2])
+    one = model.expand_hidden(hidden, 1, 4)
+    for j in range(2):
+        _, _, one = model.step(obs[:, 3 + j], act[:, 3 + j], one)
+    again = model.expand_hidden(one, 4, 2)                      # 5 tokens, keep 6: nothing is trimmed
+    got = model.step(starts[:, 0], plans[:, 0], again)
+    window_obs = torch.cat([obs[:, :5].expand(4, -1, -1), starts[:, :1]], 1)
+    window_act = torch.cat([act[:, :5].expand(4, -1, -1), plans[:, :1]], 1)
+    want = ref.reference_outputs(model, window_obs, window_act)
+    close(got[0], want[0])
+    close(got[1], want[1])
