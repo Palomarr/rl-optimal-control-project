@@ -22,7 +22,7 @@ check are corrected; a GRU refly at the branch head and the "n independent rollo
 | T2c | Transformer `expand_hidden`; chunked `forward` | tests Claude, code Qwen | done 2026-11-30 (`c469586`, `Add transformer state expansion and chunked forward`). Known-bads: all 12 plan mutants killed, plus wrong attention scale, `hidden is None` checked before `steps`, and no angle wrap (scratch copy `/tmp/p06-T2`, pristine 23 passed before and after); one extra output-equivalent variant survives and gets no test (see Deviations). Diff review of the whole model: no defect to fix (notes in Deviations). Qwen run `20261130T211434-4ca0`, first candidate accepted unchanged, `dreamnav/model.py` only. Whole file 23 passed; full suite 495 passed (472 + 23); the forbidden-pattern grep finds nothing |
 | T3 | Planner line, loader dispatch, consumers | tests Claude, code Qwen | done 2026-11-30 (`f08e3b0`, `Add architecture dispatch and model-side state expansion`; tests red at `207996d`, 6 failing as intended). Qwen run `20261130T212755-a484`, first candidate accepted unchanged: `dreamnav/planner.py` (1 line) and `dreamnav/model.py` (`load_world_model`) only. Selection 30 passed (`test_ensemble.py` unchanged); full suite 501 passed (495 + 6). **Live smoke 2 passed:** GRU refly at `f08e3b0` equals the golden `gru-B` (5 episode rows on 16 columns, 471 step rows on 23 columns; 12 s). Known-bads: the plan's 4 plus 8 extra killed; one survivor that cannot differ on CPU (see Deviations). Diff review: no defect to fix (notes in Deviations) |
 | T4 | `train_world` / `train-world` architecture flags | tests Claude, code Qwen | done 2026-11-30 (`7492411`, `Add architecture flags to world-model training`; tests red at `fc8a94b`, 5 failing as intended). Qwen run `20261130T214420-d044`, first candidate accepted unchanged: `dreamnav/train.py` and `dreamnav/cli.py` only. Selection 51 passed; full suite 506 passed (501 + 5). **Live smoke passed:** GRU training at `7492411` reproduces the golden `smoke-train-a/world.pt` (14 tensors equal, same checkpoint keys); `training.json` shows `gru`, `model_config` null, 95853 parameters. Known-bads: 17 of 18 killed (GRU init order by the training golden only, as planned); the survivor got a test (see Deviations). Diff review: no defect to fix (notes in Deviations) |
-| T5 | `scripts/bench_planner.py` + untrained-model early warning (stop-and-ask) | tests Claude, code Qwen, runs Claude | todo |
+| T5 | `scripts/bench_planner.py` + untrained-model early warning (stop-and-ask) | tests Claude, code Qwen, runs Claude | done 2026-11-30 (`d386e66`, `Add planner latency benchmark`; tests red at `52fed6a`, 2 failing as intended). Qwen run `20261130T231203-ce84`, first candidate accepted, `scripts/bench_planner.py` only; Claude made a small hand cleanup (see Deviations). **Early warning, untrained models, 300 steps, 1 thread (mean / p95 ms):** before — GRU 18.1 / 19.6, `tf-small` 50.4 / 59.0, `tf-large` 160.2 / 171.4 (every step over 100 ms); GRU inside 10–30 ms, `tf-small` under the deadline, `tf-large` over, so Claude took the one allowed optimisation (`9c95d31`, `Store the shared history once for transformer planner rollouts`, recorded takeover, `dreamnav/model.py` only, no existing test changed). After, on an idle machine — GRU 17.7 / 18.3, `tf-small` 27.2 / 29.2, **`tf-large` 66.6 / 70.5** (max 76.3, no step over 100 ms): both sizes pass the early warning and both are trained. Files: `artifacts/bench-untrained-before.json`, `artifacts/bench-untrained-after.json`. Known-bads: the plan's six all killed (one only after a new test, `a6acfd8`), 21 of 31 benchmark mutants killed in all; two more real gaps got tests (`bfc3918`); 15 of 17 mutants of the optimisation killed, the other two only cost speed; new tests for the optimisation in `4c85ed4`. Diff review of both commits: no wrong-result defect (notes in Deviations). Full suite 513 passed (506 + 7) |
 | T6 | One-epoch smokes, 6 trainings, data check, calibration, binding latency gate, smoke flight | Claude | todo |
 | T7 | 18 flights | Claude | todo |
 | T8 | Scoring, results, gates, GRU refly, merge, handoff | Claude | todo |
@@ -1420,3 +1420,38 @@ never resumed and never rerun once `training.json` exists.
   32/32); (4) size flags given with `--architecture gru` are ignored without a message, and the
   parser help still says "Train a GRU dynamics model"; (5) calibration and full-episode evaluation
   of a transformer are one full pass per step — budget time in T6.
+- T5 tests: extracted unchanged (plan lines 1045–1122 by `sed`). Before the red commit both passed three times in a scratch copy
+  with the review's prototype `bench_planner.py`; seven of eight pre-check mutants were killed there. The survivor (over-deadline
+  fraction computed on `act` alone, a plan known-bad: the sleeps sit inside `act`, so the two definitions agree) got its own test
+  after the implementation landed (`a6acfd8`, a sleep inside `observe_transition`; passes on the real code, fails on the mutant).
+- T5: Qwen's accepted `bench_planner.py` reused one observation array and changed it in place between steps, and imported
+  `torch` inside `bench`. Neither was wrong (the model copies the observation when it normalises it), but Claude replaced them by
+  hand with an `observation_at(k)` helper and a module-level import instead of re-delegating; the two tests were re-run after it.
+- T5 known-bads on the real benchmark (scratch `/tmp/p06-T5`): 31 mutants, 21 killed. Survivors that were real gaps and got tests
+  (`bfc3918`): `calibration=[(a, b)]` dropped; `main` ignoring `--warmup` / `--steps`. Survivors left without a test: `max_ms`
+  replaced by p95 (with ten steps and two slept ones they coincide); the synthetic observation's counter, index or lidar value
+  wrong, and `observe_transition` given a zero action (input details, not timing); the seed ignored (it changes the planner's
+  noise, not its cost); the path resolved (temp paths are already absolute); `deadline_ms` as the int 100.
+- **T5 takeover — the one latency optimisation (`9c95d31`).** Profile of the first implementation on `tf-large`: about a third of
+  a control step was `torch.cat` growing each of the 128 candidates' key/value caches by one position per rollout step, plus the
+  128-fold copy of the history in `expand_hidden`. Change, in `dreamnav/model.py` only: `expand_hidden` on a batch-1 hidden now
+  returns a `RolloutHidden` — the history's tokens, keys and values stored once and shared, plus per-rollout buffers with `steps`
+  slots; `TransformerBlock.step_shared` attends over the shared part with one matrix product per layer and writes the new
+  position into its slot. A step writes in place only when its state is the buffers' newest one and into a copy otherwise, so an
+  older state stays valid; a rollout that runs past its `steps`, or is expanded again, is converted back to the plain
+  `(tokens, caches)` form. Architecture, layer sizes, context, planner settings, `planner.py` and the GRU are unchanged; outputs
+  equal the first implementation up to float rounding (largest difference seen by the review 2.9e-6). The review's prototype was
+  not consulted. No existing test was changed and all pass; two tests were added (`4c85ed4`: a branch from an older state; a
+  rollout past its steps and a second expansion) and validated on 17 mutants of the new code: 15 killed, 7 of them only by the
+  new tests. The two survivors (buffers copied on every step; the shared path switched off) give the same outputs and cost only
+  speed, so their guard is the latency benchmark, not a unit test. The first re-bench (66.7 / 72.4 ms for `tf-large`) ran while a
+  mutation subagent was working; the recorded numbers are a repeat on an idle machine.
+- T5 review notes carried forward (no code change now): (1) a `RolloutHidden` is for inference: with gradients enabled a rollout
+  of two or more steps fails at `backward()` ("modified by an inplace operation"), and a state made under `inference_mode` and
+  then stepped outside it raises; both are loud, and the only caller (`planner.py`) runs wholly under `inference_mode`; (2)
+  expanding a rollout state again with n > 1 falls back to the plain form (correct, slower; the planner never does it); (3) the
+  benchmark's warm-up never calls `act` (as specified), so the first timed step carries first-call costs — visible in `max_ms`
+  only; (4) the benchmark times one member with default planner settings: an ensemble flight costs about members × the number;
+  (5) the benchmark does not record planner fallbacks; the review's probe of the bench observation gave none on the GRU and on an
+  untrained transformer, and only a non-finite observation would shorten the timed work; (6) transformer outputs differ from the
+  first implementation in the last float digits, which is harmless because no transformer was trained or flown before `9c95d31`.
