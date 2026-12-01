@@ -10,7 +10,7 @@ State lives in the status table below; update it in the same commit that closes 
 
 | Task | What | Owner | Status |
 |---|---|---|---|
-| T0 | Baseline, re-check goldens at HEAD, calibration golden | Claude | todo |
+| T0 | Baseline, re-check goldens at HEAD, calibration golden | Claude | done 2026-12-01 at `df58d49`. Baseline **513 passed**. GRU flight golden `~/dreamnav-golden/p07/gru-B` equals p06's (`steps.csv` 471 rows, 23 columns); `compare_golden.py` passed on itself and failed on a flipped `success` cell. Training golden `p07/smoke-train-a` (from `p06/smoke-data`) equals p06's (14 tensors); `compare_world.py` failed on one changed weight. Calibration golden (new) `p07/cal-a` = `cal-b` for both `cal-gru0.pt` (16 tensors) and `cal-tfs0.pt` (49 tensors), so calibration is deterministic and no 1e-12 fallback was needed; `compare_ckpt.py` failed on `collision_a` + 1e-9. GRU seed 0 calibration: a 0.70838, b −2.42410, threshold 0.23230 |
 | T1 | Course span 1370000–1370074, range-doc fixes, predictions part 16 (gate: spec §10 S1–S7 user-approved) | Claude | todo |
 | T2 | `dreamnav/planner_regime.py` (replay, subgoal substitution, anchors, rollout) | tests Claude, code Qwen | todo |
 | T3 | Live check: subgoal replay against a real arm B flight; leg rebuild from `steps.csv` (S2) | Claude | todo |
