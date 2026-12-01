@@ -94,3 +94,28 @@ def test_deadline_counts_the_whole_step_not_act_alone(tmp_path, monkeypatch):
     result = module.bench(tf, warmup=2, steps=5)
     assert result["over_deadline_fraction"] == pytest.approx(.2)
     assert result["max_ms"] > 100 and result["observe_mean_ms"] > 20
+
+
+def test_bench_plans_with_the_checkpoint_calibration(tmp_path, monkeypatch):
+    module = load("bench_planner")
+    gru, tf = worlds(tmp_path)
+    seen = []
+    act = dreamnav.planner.CEMPlanner.act
+
+    def recording_act(self, observation):
+        seen.append(self.calibration)
+        return act(self, observation)
+
+    monkeypatch.setattr(dreamnav.planner.CEMPlanner, "act", recording_act)
+    module.bench(tf, warmup=1, steps=1)
+    module.bench(gru, warmup=1, steps=1)
+    assert seen == [[(1.5, -.2)], [(1.0, 0.0)]]
+
+
+def test_main_passes_warmup_and_steps(tmp_path):
+    module = load("bench_planner")
+    _, tf = worlds(tmp_path)
+    assert module.main(["--world", str(tf), "--warmup", "2", "--steps", "3",
+                        "--output", str(tmp_path / "bench.json")]) == 0
+    saved = json.loads((tmp_path / "bench.json").read_text())
+    assert [(row["warmup"], row["steps"]) for row in saved] == [(2, 3)]
