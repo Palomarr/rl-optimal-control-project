@@ -907,3 +907,23 @@ stated direction**.
 - **Worse, either arm:** the transformer's three-seed mean is at least 8 successes below the GRU's
   **and** at least two of three paired tests are significant in the GRU's favour.
 - Anything else is reported as "no difference shown". A size that did not fly is "not scored".
+
+### Part 15 outcomes (added 2026-12-01, after all flights; the text above is unchanged)
+
+Successes of 75, seeds 0 / 1 / 2 — GRU: arm A 8 / 2 / 4, arm B 58 / 65 / 68. `tf-small`: arm A
+7 / 5 / 12, arm B 36 / 25 / 55. `tf-large`: arm A 8 / 1 / 4, arm B 19 / 57 / 64. Both sizes passed the
+latency gate (p95 32.8 ms and 77.4 ms; GRU 21.2 ms) and flew.
+
+- R1: **fails** — GRU arm A seed 1 has 2 successes, below 3.
+- R2: **holds** — GRU arm B failures 17, 10, 7.
+- R3: **fails** — `tf-large` seed 1 has 1 success, below 2. The improvement rule is not met, as predicted.
+- R4: **fails** — `tf-small` mean failures 36.3, above 30 (`tf-large` 28.3). The improvement rule is not met.
+- R5: **fails** — arm B minus arm A: `tf-small` 29, 20, 43; `tf-large` 11, 56, 60; three of six below 35.
+- R6: **holds** — `tf-small` passes; `tf-large` mean 71.6 ms against 29.6 ms.
+- R7: **holds** — `best_val_loss` ratios to the GRU 0.987 to 1.026.
+
+Decision rules: `tf-small` arm A no difference shown (means 8.0 against 4.7; one seed significant for
+the transformer); `tf-small` arm B **worse** (38.7 against 63.7; all three seeds significant for the
+GRU, p = 0.00094, 1.5e-9, 0.011); `tf-large` arm A no difference shown (4.3 against 4.7); `tf-large`
+arm B no difference shown (46.7 against 63.7; only seed 0 significant for the GRU, p = 1.8e-8, 0.096,
+0.48). Full tables: `docs/phases/06-transformer-world-model/results.md`.

@@ -1,0 +1,75 @@
+{
+  "env_config": {
+    "physics_hz": 240,
+    "control_hz": 60,
+    "navigation_hz": 10,
+    "max_steps": 600,
+    "waypoints": 3,
+    "scenario": "challenge",
+    "max_speed_xy": 0.8,
+    "max_speed_z": 0.4,
+    "max_yaw_rate": 0.6,
+    "lidar_range": 5.0,
+    "goal_radius": 0.3,
+    "progress_weight": 5.0,
+    "collision_weight": 20.0,
+    "smoothness_weight": 0.03,
+    "clearance_weight": 0.1,
+    "clearance_distance": 0.3,
+    "time_cost": 0.01,
+    "goal_bonus": 5.0
+  },
+  "mpc_config": {
+    "horizon": 10,
+    "candidates": 128,
+    "elites": 16,
+    "iterations": 4,
+    "discount": 0.99,
+    "min_std": 0.08,
+    "risk_threshold": 0.85
+  },
+  "mpc_planner": {
+    "members": [
+      "runs/world-v2-matrix/mixed+mpc-lead5/seed0/world-cal.pt"
+    ],
+    "calibration": [
+      [
+        0.7083797342588894,
+        -2.424100203303861
+      ]
+    ],
+    "risk_threshold": 0.23230453395898185,
+    "uncalibrated": false,
+    "disagreement_weight": 0.0
+  },
+  "rule": null,
+  "arm": "mpc+subgoal",
+  "privileged": [
+    "map A* path",
+    "true position"
+  ],
+  "checkpoint_sha256": {
+    "runs/world-v2-matrix/mixed+mpc-lead5/seed0/world-cal.pt": "47598535a89ccd91f2519a1cb62373a9aee2d7548aa2fca6b9b47dbbd235e2d1"
+  },
+  "veto": {
+    "stop_table": "runs/phase05/stopping-table.json",
+    "stop_table_sha256": "7ff36e793312f04f06dfcc1774988760e6fcbe2a13646ba1b77356f04fcc410c",
+    "margin": 0.057
+  },
+  "lead": null,
+  "split": "val",
+  "layout_seed_start": 1360000,
+  "controllers": {
+    "mpc+subgoal": {
+      "episodes": 75,
+      "success_rate": 0.7733333333333333,
+      "collision_rate": 0.21333333333333335,
+      "mean_waypoints": 2.6666666666666665,
+      "mean_latency_ms": 19.430440820114935,
+      "mean_path_length_success_m": 11.079103048792176,
+      "mean_duration_success_s": 12.651724137931035,
+      "training_transitions": 400242
+    }
+  },
+  "note": "One checkpoint/training seed per controller; repeat for training-seed dispersion. Timing excludes rendering."
+}
