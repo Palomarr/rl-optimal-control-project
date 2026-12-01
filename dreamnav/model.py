@@ -63,18 +63,39 @@ class TransformerBlock(nn.Module):
         self.ff2 = nn.Linear(feedforward, d_model)
 
     def forward(self, x):
-        batch, length, width = x.shape
-        h = self.norm1(x)
+        return self.forward_with_cache(x)[0]
+
+    def _split_qkv(self, h):
+        batch, length, width = h.shape
 
         def split(t):
             return t.view(batch, length, self.heads, width // self.heads).transpose(1, 2)
 
-        q, k, v = split(self.query(h)), split(self.key(h)), split(self.value(h))
+        return split(self.query(h)), split(self.key(h)), split(self.value(h)), width
+
+    def forward_with_cache(self, x):
+        """One causal pass over every position; returns (x, keys, values) with keys/values head-split."""
+        batch, length, width = x.shape
+        h = self.norm1(x)
+        q, k, v, width = self._split_qkv(h)
         scores = q @ k.transpose(-1, -2) / math.sqrt(width // self.heads)
         future = torch.triu(torch.ones(length, length, dtype=torch.bool, device=x.device), 1)
         mixed = torch.softmax(scores.masked_fill(future, float("-inf")), dim=-1) @ v
         x = x + self.out(mixed.transpose(1, 2).reshape(batch, length, width))
-        return x + self.ff2(torch.nn.functional.silu(self.ff1(self.norm2(x))))
+        x = x + self.ff2(torch.nn.functional.silu(self.ff1(self.norm2(x))))
+        return x, k, v
+
+    def step_cached(self, x_new, cached_keys, cached_values):
+        """Compute one new position [B, 1, d_model] against cached head-split keys/values; returns (x_new, keys, values)."""
+        h = self.norm1(x_new)
+        q, k, v, width = self._split_qkv(h)
+        keys = k if cached_keys is None else torch.cat([cached_keys, k], dim=2)
+        values = v if cached_values is None else torch.cat([cached_values, v], dim=2)
+        scores = q @ keys.transpose(-1, -2) / math.sqrt(width // self.heads)
+        mixed = torch.softmax(scores, dim=-1) @ values
+        x_new = x_new + self.out(mixed.transpose(1, 2).reshape(x_new.shape[0], 1, width))
+        x_new = x_new + self.ff2(torch.nn.functional.silu(self.ff1(self.norm2(x_new))))
+        return x_new, keys, values
 
 
 class TransformerWorldModel(nn.Module):
@@ -112,22 +133,57 @@ class TransformerWorldModel(nn.Module):
             raise NotImplementedError("T2c")
         encoded = self.encoder((observations - self.mean) / self.std)
         length = observations.shape[1]
-        x = self.token_proj(torch.cat([encoded, actions], dim=-1))
-        x = x + self.position(torch.arange(length, device=x.device))
+        tokens = self.token_proj(torch.cat([encoded, actions], dim=-1))
+        x = tokens + self.position(torch.arange(length, device=tokens.device))
+        caches = []
         for block in self.blocks:
-            x = block(x)
+            x, keys, values = block.forward_with_cache(x)
+            caches.append((keys, values))
         features = self.norm(x)
+        prediction, collision = self._decode(observations, features)
+        hidden = (tokens, caches)
+        if return_lead:
+            return prediction, collision, hidden, self.lead(features).squeeze(-1)
+        return prediction, collision, hidden
+
+    def _decode(self, observations, features):
         prediction = observations + self.delta(features) * self.std
         # Keep Euler angles in [-pi, pi].
         angles = torch.atan2(torch.sin(prediction[..., 35:38]), torch.cos(prediction[..., 35:38]))
         prediction = torch.cat([prediction[..., :35], angles, prediction[..., 38:]], dim=-1)
-        collision = self.collision(features).squeeze(-1)
-        if return_lead:
-            return prediction, collision, None, self.lead(features).squeeze(-1)
-        return prediction, collision, None
+        return prediction, self.collision(features).squeeze(-1)
 
     def step(self, observation, action, hidden=None, return_lead=False):
-        raise NotImplementedError("T2b")
+        if return_lead and self.lead_steps is None:
+            raise ValueError("This model has no lead head; build it with lead_steps to enable one.")
+        encoded = self.encoder((observation - self.mean) / self.std)
+        new_token = self.token_proj(torch.cat([encoded, action], dim=-1))
+        if hidden is None:
+            tokens, caches, length = new_token[:, None], [None] * len(self.blocks), 0
+        else:
+            tokens, caches = hidden
+            length = tokens.shape[1]
+        if length < self.context:
+            x = new_token[:, None] + self.position(torch.tensor([length], device=new_token.device))
+            new_caches = []
+            for block, cached in zip(self.blocks, caches):
+                keys, values = (None, None) if cached is None else cached
+                x, keys, values = block.step_cached(x, keys, values)
+                new_caches.append((keys, values))
+            new_tokens = torch.cat([tokens, new_token[:, None]], dim=1) if length else new_token[:, None]
+        else:
+            new_tokens = torch.cat([tokens[:, 1:], new_token[:, None]], dim=1)
+            x = new_tokens + self.position(torch.arange(self.context, device=new_tokens.device))
+            new_caches = []
+            for block in self.blocks:
+                x, keys, values = block.forward_with_cache(x)
+                new_caches.append((keys, values))
+        features = self.norm(x)[:, -1]
+        prediction, collision = self._decode(observation, features)
+        hidden = (new_tokens, new_caches)
+        if return_lead:
+            return prediction, collision, hidden, self.lead(features).squeeze(-1)
+        return prediction, collision, hidden
 
     def expand_hidden(self, hidden, n, steps):
         raise NotImplementedError("T2c")
