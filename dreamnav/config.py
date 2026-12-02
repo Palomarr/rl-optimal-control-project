@@ -63,10 +63,13 @@ class MPCConfig:
     discount: float = 0.99
     min_std: float = 0.08
     risk_threshold: float = 0.85
+    collision_weight: float | None = None  # None -> the EnvConfig's collision_weight
 
     def __post_init__(self):
         if self.horizon < 1 or self.iterations < 1 or not 2 <= self.elites <= self.candidates:
             raise ValueError("MPC needs positive horizon/iterations and 2 <= elites <= candidates.")
+        if self.collision_weight is not None and not self.collision_weight >= 0:
+            raise ValueError("collision_weight must be None or >= 0.")
 
 
 def save_json(path, value):

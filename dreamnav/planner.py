@@ -61,6 +61,7 @@ class CEMPlanner:
         previous = self.previous_action[None].expand(n, -1)
         predictions, risks = [], []
         cfg = self.env_config
+        collision_weight = cfg.collision_weight if self.config.collision_weight is None else self.config.collision_weight
         for k in range(horizon):
             prediction, logits, hidden = model.step(obs, actions[:, k], hidden)
             risk = collision_probability(logits, a, b)
@@ -76,7 +77,7 @@ class CEMPlanner:
             progress = obs[:, 41:44].norm(dim=-1) - prediction[:, 41:44].norm(dim=-1)
             clearance = (cfg.clearance_distance - prediction[:, :32].min(-1).values).clamp_min(0)
             smoothness = (actions[:, k] - previous).square().sum(-1)
-            reward = (cfg.progress_weight * progress - cfg.collision_weight * risk
+            reward = (cfg.progress_weight * progress - collision_weight * risk
                       - cfg.smoothness_weight * smoothness - cfg.clearance_weight * clearance - cfg.time_cost)
             score += self.config.discount ** k * survival * reward
             # Stop scoring progress after arrival or collision.
