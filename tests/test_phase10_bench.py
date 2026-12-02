@@ -89,7 +89,7 @@ def test_bench_ensemble_refuses_one_member_and_a_member_count_mismatch(tmp_path)
     _, tf1, tf2 = worlds(tmp_path)
     with pytest.raises(ValueError, match="at least 2"):
         module.bench_ensemble([tf1], ensemble(tmp_path, [tf1]), warmup=1, steps=1)
-    with pytest.raises(ValueError, match="members"):
+    with pytest.raises(ValueError, match="lists 3 members but 2 worlds"):
         module.bench_ensemble([tf1, tf2], ensemble(tmp_path, [tf1, tf2, tf1]), warmup=1, steps=1)
 
 
@@ -100,6 +100,33 @@ def test_bench_ensemble_refuses_worlds_that_are_not_the_config_members(tmp_path)
         module.bench_ensemble([tf1, tf2], ensemble(tmp_path, [tf2, tf1]), warmup=1, steps=1)
     with pytest.raises(ValueError, match="differ"):
         module.bench_ensemble([tf1, tf2], ensemble(tmp_path, [gru, tf2]), warmup=1, steps=1)
+    missing = tmp_path / "missing.pt"                            # checked before any checkpoint is loaded
+    with pytest.raises(ValueError, match="differ"):
+        module.bench_ensemble([tf1, missing], ensemble(tmp_path, [missing, tf1]), warmup=1, steps=1)
+
+
+def recording_seed(monkeypatch):
+    seeds = []
+    init = dreamnav.planner.CEMPlanner.__init__
+
+    def seed_recording_init(self, model, env_config, config=None, seed=0, **kwargs):
+        seeds.append(seed)
+        return init(self, model, env_config, config, seed, **kwargs)
+
+    monkeypatch.setattr(dreamnav.planner.CEMPlanner, "__init__", seed_recording_init)
+    return seeds
+
+
+def test_bench_ensemble_forwards_the_seed(tmp_path, monkeypatch):
+    module = load("bench_planner")
+    _, tf1, tf2 = worlds(tmp_path)
+    config = ensemble(tmp_path, [tf1, tf2])
+    seeds = recording_seed(monkeypatch)
+    module.bench_ensemble([tf1, tf2], config, warmup=1, steps=1, seed=7)
+    assert seeds == [7]
+    assert module.main(["--world", str(tf1), str(tf2), "--ensemble-config", str(config), "--warmup", "1",
+                        "--steps", "1", "--seed", "7", "--output", str(tmp_path / "bench.json")]) == 0
+    assert seeds == [7, 7]
 
 
 def test_main_with_an_ensemble_config_writes_one_row(tmp_path, capsys):
@@ -111,7 +138,8 @@ def test_main_with_an_ensemble_config_writes_one_row(tmp_path, capsys):
     saved = json.loads((tmp_path / "bench.json").read_text())
     assert len(saved) == 1 and tuple(saved[0]) == module.ENSEMBLE_KEYS
     assert saved[0]["members"] == [str(tf1), str(tf2)] and (saved[0]["warmup"], saved[0]["steps"]) == (1, 2)
-    assert len(capsys.readouterr().out.strip().splitlines()) == 1
+    out = capsys.readouterr().out.strip().splitlines()
+    assert len(out) == 1 and out[0].startswith(f"{config}: ensemble of 2 transformer mean")
 
 
 def test_main_refuses_an_ensemble_config_with_one_world(tmp_path):
