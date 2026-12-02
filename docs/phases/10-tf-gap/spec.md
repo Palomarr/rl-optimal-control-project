@@ -247,3 +247,8 @@ Adversarial review, 13 findings, all folded:
   **Answer (2026-12-02): keep arm S.**
 - Q3: confirm optimizer recipe changes (AdamW, warmup, cosine, weight decay, dropout) stay set aside (§3.8).
   **Answer (2026-12-02): yes, optimizer changes stay out.**
+
+**Pending correction (plan rev 2, not yet approved; the user is asked at plan approval):** T4's threshold
+"ρ ≥ 0.83" would become ρ ≥ 29/35 (0.8286), the exact one-sided 5 % critical value at n = 6 (p = 0.029),
+decided in exact arithmetic. With n = 6 and no ties no ρ lies between 29/35 and 0.83, so the change only
+admits ρ = 29/35 exactly (Σd² = 6). The approved §4 text above is unchanged until the user confirms.

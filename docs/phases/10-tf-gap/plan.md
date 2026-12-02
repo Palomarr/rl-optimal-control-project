@@ -1,9 +1,9 @@
-# Phase 10 — close the transformer–GRU gap: task plan (rev 1)
+# Phase 10 — close the transformer–GRU gap: task plan (rev 2)
 
 Spec: `spec.md` rev 2 (`2e9b854`), approved by the user 2026-12-02 (approval and Q1–Q3 answers recorded in
 `c56813f`: Q1 fly arm E even if E0 fails, labelled a non-deployable upper bound; Q2 keep arm S; Q3 optimizer
 changes stay out). Branch `yikai-tf-gap` from local main `4cda808`. Nothing is pushed; `origin` is never
-touched. State lives in the status table below; update it in the same commit that closes a task.
+touched. Rev 2 folds the adversarial plan review (ledger at the end). State lives in the status table below; update it in the same commit that closes a task.
 
 ## Status
 
@@ -11,7 +11,7 @@ touched. State lives in the status table below; update it in the same commit tha
 |---|---|---|---|
 | T0 | Baseline, `_scripts/p10` set-up, `qwen_run.sh` (whole-dir parking) validated, goldens at HEAD | Claude | todo |
 | T1 | **Riskiest:** transformer ensemble through `CEMPlanner` (pin tests (i)–(iii)); live smokes: real `calibrate --ensemble` E-a + 5-course E-a flight | tests + smokes Claude; code Qwen only if a test exposes a defect | todo |
-| T2 | `bench_planner.py --ensemble-config`; live smoke 2 = gate E0 on E-a | tests Claude, code Qwen | todo |
+| T2 | `bench_planner.py --ensemble-config` (member paths must equal the config's); live smoke 2 = gate E0 on E-a | tests Claude, code Qwen | todo |
 | T3 | `scripts/phase10_rules.py` (gap sign, gap closed, T0–T5, Spearman, screen, compound); M1 fixtures on real phase 08 flights | tests + M1 run Claude, code Qwen | todo |
 | T4 | Register span 1400000–1400149 | Claude | todo |
 | T5 | Predictions Part 19 → `PRED` | Claude | todo |
@@ -42,13 +42,11 @@ this plan).
 - **Gate outcomes are not drops.** E0 fails → arm E still flies, every E result labelled "not deployable
   at 10 Hz" (Q1). S0 fails → all six seeds still fly; T4/T5 "not testable" (spec §3.4).
 - **Deadline drop (T9 only), fixed now.** Deadline = T9 launch + 3 h 15 min (spec estimate 2.5 h + 30 %),
-  written into the T9 row at launch. Droppable names, dropped in this order, are the last four in
-  `t9_names.txt`: (1) `gru-ens-B` (G-E; T6 descriptive only → reported "not flown"), then
-  (2) `tf-small-seed11-B`, (3) `tf-small-seed10-B`, (4) `tf-small-seed9-B` (any of these dropped → T4 and
-  T5 "not testable: not flown", screening compound "not testable"). A name is dropped only if it has not
-  started at the deadline; dropped names go into `_scripts/p10/skip.txt`. Nothing else is droppable: if
-  any of `gru-B-seed0..2`, `tf-small-seed0..8-B`, `ens-a-B`, `ens-b-B`, `ens-c-B` has not started at the
-  deadline, the phase stops and asks. A running flight is never killed.
+  written into the T9 row at launch. **The only automatic drop is `gru-ens-B`** (G-E, the last name in
+  `t9_names.txt`; T6 descriptive only → reported "not flown"): if it has not started at the deadline it goes
+  into `_scripts/p10/skip.txt`. If any other name has not started at the deadline — including
+  `tf-small-seed9..11-B` (dropping one would make T4/T5 "not testable") — the phase stops and asks the user;
+  nothing else is dropped without that answer. A running flight is never killed.
 
 ## Conventions (every task)
 
@@ -61,6 +59,11 @@ this plan).
   G9=~/dreamnav-golden/p09; G10=~/dreamnav-golden/p10; R10=runs/phase10; R8W=runs/phase08/world
   S='/mnt/c/Users/Palomar/Desktop/RL&OC/Project/_scripts/p10'; S9='/mnt/c/Users/Palomar/Desktop/RL&OC/Project/_scripts/p09'
   S8='/mnt/c/Users/Palomar/Desktop/RL&OC/Project/_scripts/p08'
+  # parking guard: never train, fly or score while data/ or runs/ is parked
+  for d in data runs; do
+    [ -e /mnt/c/Users/Palomar/p10-parked/$d ] && { echo "p10-parked/$d exists: run _scripts/p10/unpark.sh"; exit 7; }
+    [ -d $d ] || { echo "$d/ missing from the repo: run _scripts/p10/unpark.sh"; exit 7; }
+  done
   ```
 - **Tests are Claude's; code is Qwen's.** Claude writes the literal tests below, runs them, records the red
   line (missing attribute / unexpected keyword / missing module — not a fixture error; a fixture-plumbing
@@ -80,7 +83,13 @@ this plan).
   mostly git-ignored, so a post-run `git status` cannot see damage there. `_scripts/p10/qwen_run.sh`
   therefore parks **both directories whole**, by same-volume rename (Git Bash `mv -T`) to
   `C:/Users/Palomar/p10-parked/{data,runs}` before the delegate and back after (details in T0). It refuses
-  (exit 3, nothing moved) if any WSL `dreamnav` process is running. Delegation (T1 on a defect, T2, T3)
+  (exit 3, nothing moved) if any WSL `dreamnav` process is running. It is always launched with the Bash
+  tool's `run_in_background` (a foreground timeout must not kill it mid-park); it restores from a
+  `trap restore EXIT INT TERM`; every `mv` is followed by a check that its source is gone and its destination
+  exists. `_scripts/p10/unpark.sh` (standalone) restores by hand after a `kill -9` or a crash; the
+  `header.inc` guard (exit 7) stops every WSL script while anything is parked. The continuation-note
+  convention gains a line `parked: yes/no` (yes = a delegation was in flight: run `unpark.sh` first).
+  Delegation (T1 on a defect, T2, T3)
   happens before T6, so no training or flight can be running. Outside the mount and never parked:
   `~/dreamnav-golden/p10`, `~/p10-smoke`, `~/p10-logs` (WSL home), `_scripts/p10/` (outside the repo).
   `docs/phases/04-data-and-world-model/predictions.md` is tracked: any delegate edit shows in the post-run
@@ -97,6 +106,10 @@ this plan).
   `check_flight.py`, `screen.py`, `score10.py`) is validated on a known-good and a known-bad; both results go
   in the status row.
 - **Long runs** (T6 training, T8, T9) are detached: `nohup setsid bash <script> <args> > ~/p10-logs/<name>.out 2>&1 &`.
+- **Smokes are skip-and-verify.** Every smoke script (T0 goldens, `t1_smoke.sh`, `e0.sh`, `t6_smoke.sh`,
+  T7 `SMOKE=1` flights) checks for its output first: if present it skips the run and runs the same checks
+  on the existing output (printing `exists: verified` or the failure); it never overwrites. All smoke
+  outputs live under `~/p10-smoke/` (never `/tmp`).
 - **Cold resume.** Every output is committed or written to a path named in its task; a task finding its
   output already present reads its status row instead of rerunning. A flight directory without
   `summary.json` is aborted: move it to `$R10/aborted/<NAME>-<timestamp>`, refly, record under Deviations.
@@ -123,12 +136,23 @@ this plan).
      existing directory); `git reset -q -- data runs .claude`; fail (bad=1) unless `data` and `runs` exist,
      `git diff --quiet HEAD -- data runs`, the index is empty, and the sentinel
      `runs/phase06/world/tf-small/seed0/world-cal.pt` sha256 equals the value taken before parking.
+   - every `mv` is followed by `[ ! -e <src> ] && [ -d <dst> ]` (else bad=1 and stop moving).
+   - the restore steps live in a function `restore`, installed by `trap restore EXIT INT TERM` right after
+     the pre-checks; `restore` is idempotent (moves back only what is parked) and clears the trap.
    - exit 5 on bad, else the delegate's exit code.
-   Validation with fake delegates (`QWEN_RUN_DELEGATE`): p09's `fake/good.sh` → exit 0, index empty, both
-   dirs back; p09's `fake/bad.sh` → exit 5 naming its file; new `fake/bad_runs.sh` (creates `runs/evil.txt`)
-   → exit 5, `created-*` quarantine holds `evil.txt`, real `runs/` restored, sentinel sha256 unchanged;
-   known-bad of the pre-check: a `sleep 30` started as `wsl -e bash -c "exec -a dreamnav-probe sleep 30" &`
-   → exit 3, nothing moved. Afterwards status shows only `?? .claude/` and `C:/Users/Palomar/p10-parked`
+   `_scripts/p10/unpark.sh` (Git Bash, standalone): for each of `data`, `runs`: parked and absent from the
+   repo → `mv -T` back and verify; parked **and** present → exit 4 naming it (never merges); neither parked
+   → nothing. Then `git reset -q -- data runs .claude` and the sentinel/`git diff` checks as above.
+   Validation with fake delegates (`QWEN_RUN_DELEGATE`), each launched with `run_in_background`: p09's
+   `fake/good.sh` → exit 0, index empty, both dirs back; p09's `fake/bad.sh` → exit 5 naming its file; new
+   `fake/bad_runs.sh` (creates `runs/evil.txt`) → exit 5, `created-*` quarantine holds `evil.txt`, real
+   `runs/` restored, sentinel sha256 unchanged; known-bad of the pre-check: a `sleep 30` started as
+   `wsl -e bash -c "exec -a dreamnav-probe sleep 30" &` → exit 3, nothing moved. **Trap:** new
+   `fake/slow.sh` (`sleep 120`); once `C:/Users/Palomar/p10-parked/runs` exists, `kill -TERM` the
+   `qwen_run.sh` process → both dirs back, sentinel unchanged, parked dir empty. **Unpark:** park by hand
+   (`mv -T runs C:/Users/Palomar/p10-parked/runs`), confirm a `header.inc`-sourcing no-op script exits 7,
+   run `unpark.sh` → exit 0 and `runs/` back; known-bad: with both `runs/` and a parked `runs` present →
+   exit 4, nothing moved. Afterwards status shows only `?? .claude/` and `C:/Users/Palomar/p10-parked`
    holds no `data`/`runs`.
 4. `_scripts/p10/ast_same.py <rev> <path> <name>...`: exit 0 iff for each top-level `def`/assignment
    `<name>` in `<path>`, `ast.dump` at `git show <rev>:<path>` equals the working tree's; prints the first
@@ -184,7 +208,7 @@ def make(seed):
     torch.manual_seed(seed)
     model = TransformerWorldModel(mean=np.linspace(-.5, .5, 44), std=np.linspace(.5, 2., 44), lead_steps=5, **TINY)
     with torch.no_grad():
-        model.delta.weight.normal_(std=.3)
+        model.delta.weight.normal_(std=.02)
         model.collision.weight.mul_(8)
         model.lead.weight.mul_(8)
     return model.eval()
@@ -192,8 +216,9 @@ def make(seed):
 
 def history(steps=STEPS, seed=7):
     rng = np.random.default_rng(seed)
-    return (rng.normal(size=(steps, 44)).astype(np.float32),
-            rng.uniform(-1, 1, (steps, 4)).astype(np.float32))
+    observations = rng.normal(size=(steps, 44)).astype(np.float32)
+    observations[:, :32] = rng.uniform(1, 4, (steps, 32))         # plausible ranges: candidates stay valid
+    return observations, rng.uniform(-1, 1, (steps, 4)).astype(np.float32)
 
 
 def observed(models, calibration=None):
@@ -259,10 +284,13 @@ def test_each_member_is_scored_with_its_own_calibration():
     assert not torch.allclose(swapped, risks)
 ```
 
-Run: 3 tests. If all pass at HEAD, commit `Add transformer ensemble tests` (no code change; spec §5's
-`git diff 4cda808 -- dreamnav/` stays empty). If the `finite.sum() >= 4` fixture check fails, Claude changes
-only `candidates()`'s generator seed (and records it). If any other assertion fails at HEAD, that is the
-defect the spec allows: commit the tests red, record the red line, and delegate.
+Run: 3 tests; verified by the plan review and again while folding rev 2 (3 passed at HEAD in WSL with
+this fixture: `delta.weight` std .02, ranges uniform 1–4 m). If all pass at HEAD, commit `Add transformer
+ensemble tests` (no code change; spec §5's `git diff 4cda808 -- dreamnav/` stays empty). **A fixture
+failure is never a planner defect:** if an assertion fails because of the fixture (e.g. too few valid
+candidates), Claude makes fixture-only edits (inputs, weights, seeds) and records them; nothing is routed to
+Qwen. Only an assertion that fails with a sound fixture (states mix, score ≠ mean) is the defect the spec
+allows: commit the tests red, record the red line, and delegate.
 
 ### Delegation block (to Qwen; only on a defect)
 
@@ -292,10 +320,11 @@ byte-identical.
 
 (1) `observe_transition` passes `self.hiddens[0]` to every member; (2) `score = scores[0]`; (3) `valid =
 valids[0]` (no AND over members); (4) `zip(self.models, self.hiddens, reversed(self.calibration))`;
-(5) risks of member 0 only. Each must fail a test in `tests/test_phase10_ensemble.py`, except (3): it is
-killed there only if some candidate is valid under exactly one member; if it survives the new file, it must
-fail `tests/test_ensemble.py::test_a_candidate_must_be_valid_under_every_member` (shared code path) —
-record which.
+(5) risks of member 0 only. (1), (2), (4), (5) must fail a test in `tests/test_phase10_ensemble.py`
+(checked while folding rev 2: 3, 1, 1 and 2 failures). (3) survives the new file (every candidate is valid
+under both members in this fixture) and is killed by
+`tests/test_ensemble.py::test_a_candidate_must_be_valid_under_every_member` (shared code path); run both
+files for it.
 
 ## T2 — `bench_planner.py --ensemble-config` (tests Claude, code Qwen)
 
@@ -309,7 +338,8 @@ def bench_ensemble(worlds, ensemble_config, warmup=40, steps=300, seed=0):
     """One CEMPlanner over all members, timed exactly as bench() times one model.
     len(worlds) < 2 -> ValueError("--ensemble-config needs at least 2 --world entries").
     config = json.loads(Path(ensemble_config).read_text());
-    len(config["members"]) != len(worlds) -> ValueError(f"ensemble config lists {len(config['members'])} members but {len(worlds)} worlds were given").
+    len(config["members"]) != len(worlds) -> ValueError(f"ensemble config lists {len(config['members'])} members but {len(worlds)} worlds were given");
+    then [str(w) for w in worlds] != config["members"] -> ValueError("--world paths differ from the ensemble config members (same paths, same order)").
     torch.set_num_threads(1); models, metadata = each load_world_model(world), in order;
     calibration = [checkpoint_calibration(m)[:2] for m in metadata];
     threshold = float(config["risk_threshold"]);
@@ -427,6 +457,15 @@ def test_bench_ensemble_refuses_one_member_and_a_member_count_mismatch(tmp_path)
         module.bench_ensemble([tf1, tf2], ensemble(tmp_path, [tf1, tf2, tf1]), warmup=1, steps=1)
 
 
+def test_bench_ensemble_refuses_worlds_that_are_not_the_config_members(tmp_path):
+    module = load("bench_planner")
+    gru, tf1, tf2 = worlds(tmp_path)
+    with pytest.raises(ValueError, match="differ"):
+        module.bench_ensemble([tf1, tf2], ensemble(tmp_path, [tf2, tf1]), warmup=1, steps=1)
+    with pytest.raises(ValueError, match="differ"):
+        module.bench_ensemble([tf1, tf2], ensemble(tmp_path, [gru, tf2]), warmup=1, steps=1)
+
+
 def test_main_with_an_ensemble_config_writes_one_row(tmp_path, capsys):
     module = load("bench_planner")
     _, tf1, tf2 = worlds(tmp_path)
@@ -471,23 +510,24 @@ unchanged; do not edit `KEYS`, `observation_at` or `bench`; do not touch `tests/
 
 ### Acceptance
 
-- 6 new tests pass; existing `tests/test_bench_planner.py` unchanged and green; full suite = T1 + 6.
+- 7 new tests pass; existing `tests/test_bench_planner.py` unchanged and green; full suite = T1 + 7.
 - `ast_same.py 4cda808 scripts/bench_planner.py KEYS observation_at bench` exit 0 (bench untouched).
 - **Live smoke 2 = gate E0 (real, in this task, nothing else running):** `_scripts/p10/e0.sh` runs
   `$PY scripts/bench_planner.py --world <E-a three paths> --ensemble-config ~/p10-smoke/t1/ens-a.json
-  --output $R10/bench-e0.json` (300 steps, one thread): one row, p95 recorded; then the same with one
+  --output ~/p10-smoke/t2/bench-e0.json` (300 steps, one thread): one row, p95 recorded; then the same with one
   `--world` exits non-zero and writes nothing; then `--world $TF6/tf-small/seed0/world-cal.pt` alone
   (no flag) → p95 within ±20 % of its row in `runs/phase06/bench.json` (recorded; outside ±20 % → rerun
   once, then record as noise/deviation). **E0 verdict** into the row: p95 ≤ 100 ms deployable, else every
   E result is labelled "not deployable at 10 Hz" (Q1). `bench-e0.json` copied to
   `docs/phases/10-tf-gap/artifacts/`. T6 re-checks that the real E-a `ensemble.json` matches the smoke json
-  (`members`, `risk_threshold`); a mismatch reruns E0 on the real one.
+  (`members`, `risk_threshold`); a mismatch reruns E0 on the real one, and **that rerun replaces this E0**
+  (pre-registered in Part 19).
 
 ### Known-bads (Claude, `/tmp/p10-t2`)
 
 (1) member 0's calibration for every member; (2) threshold from member 0's checkpoint, not the json;
 (3) `CEMPlanner(models[0], ...)`; (4) architecture of member 0 always; (5) parameters of member 0 only;
-(6) member-count check removed; (7) `main` benches a 1-world ensemble without error; (8) `main` with the
+(6) member-count check removed; (6b) member-path check removed; (7) `main` benches a 1-world ensemble without error; (8) `main` with the
 flag writes one plain row per world; (9) `torch.set_num_threads(1)` dropped. Each must fail a test.
 
 ## T3 — `scripts/phase10_rules.py` and the M1 fixtures (tests Claude, code Qwen; M1 run Claude)
@@ -532,9 +572,13 @@ def t3(ensembles, member_means) -> dict:
     both key sets are exactly {"E-a", "E-b", "E-c"}. ens_range = max - min of ensembles; null_range = max - min of
     member_means (Fraction). returns {"ens_range": float, "null_range": float, "holds": 2 * ens_range <= null_range}."""
 
-def spearman(x, y) -> float:
-    """Pearson correlation of the average ranks (ties share the mean of their 1-based positions).
+def spearman_parts(x, y) -> tuple:
+    """Average ranks as Fractions (ties share the mean of their 1-based positions); returns exact
+    (num, sxx, syy) = (sum((a - ma) * (b - mb)), sum((a - ma) ** 2), sum((b - mb) ** 2)) as Fractions.
     ValueError if len(x) != len(y) or len(x) < 3."""
+
+def spearman(x, y) -> float:
+    """float(num) / math.sqrt(float(sxx * syy)) from spearman_parts (reported value only)."""
 
 def s_select(screen) -> tuple:
     """screen: {seed: (successes, collisions)}, exactly 6 seeds. Order by (-successes, collisions, seed);
@@ -545,7 +589,9 @@ def s0(screen_successes) -> dict:
 
 def t4(screen_successes, fresh_successes, s0_holds) -> dict:
     """ValueError unless the two key sets are equal; seeds paired in sorted order.
-    {"rho": spearman(...), "holds": None if not s0_holds else rho >= 0.83}."""
+    RHO = Fraction(29, 35) (exact one-sided 5 % critical value at n = 6, p = 0.029; spec correction pending, see
+    ledger M1). holds = rho >= RHO decided exactly: num > 0 and num * num >= RHO * RHO * sxx * syy.
+    {"rho": spearman(...), "holds": None if not s0_holds else holds}."""
 
 def t5(base, sel, rest) -> dict:
     """sel, rest: {seed: map}, three seeds each. {"closed": gap_closed(base, sel),
@@ -708,8 +754,11 @@ def test_t4_threshold_and_not_testable():
     rules = load()
     screen = {6: 1, 7: 2, 8: 3, 9: 4, 10: 5, 11: 6}
     assert rules.t4(screen, {6: 2, 7: 1, 8: 3, 9: 4, 10: 5, 11: 6}, s0_holds=True)["holds"] is True
-    low = rules.t4(screen, {6: 3, 7: 1, 8: 2, 9: 4, 10: 5, 11: 6}, s0_holds=True)
-    assert low["holds"] is False and low["rho"] == pytest.approx(1 - 36 / 210)        # 0.829 < 0.83
+    edge = rules.t4(screen, {6: 3, 7: 1, 8: 2, 9: 4, 10: 5, 11: 6}, s0_holds=True)
+    assert edge["holds"] is True and edge["rho"] == pytest.approx(29 / 35)            # exactly the critical value
+    tied = {6: 1, 7: 1, 8: 1, 9: 2, 10: 2, 11: 3}
+    low = rules.t4(tied, {6: 1, 7: 1, 8: 1, 9: 3, 10: 3, 11: 2}, s0_holds=True)
+    assert low["holds"] is False and low["rho"] == pytest.approx(0.8)                  # tied ranks, 0.8 < 29/35
     skipped = rules.t4(screen, {6: 2, 7: 1, 8: 3, 9: 4, 10: 5, 11: 6}, s0_holds=False)
     assert skipped["holds"] is None and skipped["rho"] == pytest.approx(1 - 12 / 210)
     with pytest.raises(ValueError):
@@ -736,21 +785,40 @@ def test_compound_is_three_valued():
     assert rules.compound(t0=True, gate=False, parts=[True, True]) == "not testable"
     with pytest.raises(ValueError):
         rules.compound(t0=True, gate=True, parts=[True, None])
+
+
+def test_exact_boundaries_where_floats_disagree():
+    rules = load()
+    singles = {0: smap(range(48)), 1: smap(range(50)), 2: smap(range(34))}       # mean 44, but 48/3 + 50/3 + 34/3 == 44.00000000000001
+    assert rules.t1(smap(range(60)), singles)["holds"] is True                    # 60 >= 44 + 16 exactly
+    sel = {6: smap(range(26)), 7: smap(range(26)), 8: smap(range(27))}          # 79/3
+    rest = {9: smap(range(10)), 10: smap(range(10)), 11: smap(range(11))}        # 31/3: 79/3 >= 31/3 + 16 exactly
+    base = {0: sel[6], 1: sel[7], 2: sel[8]}                                     # gap 0, nothing significant
+    assert rules.t5(base, sel, rest)["holds"] is True                             # in floats 79/3 < 31/3 + 16, either summation
+
+
+def test_differing_layout_sets_are_refused():
+    rules = load()
+    shifted = {layout + 1: ok for layout, ok in smap(range(90)).items()}
+    with pytest.raises(ValueError):
+        rules.gap_closed(GRU, {0: shifted})
+    with pytest.raises(ValueError):
+        rules.t1(shifted, {0: smap(range(60)), 1: smap(range(60)), 2: smap(range(60))})
 ```
 
-Red line expected: `FileNotFoundError`/missing module for `scripts/phase10_rules.py` (17 tests fail).
+Red line expected: `FileNotFoundError`/missing module for `scripts/phase10_rules.py` (19 tests fail).
+Fixtures checked while folding rev 2 against a scratch reference implementation (outside the repo): 19 pass.
 
 ### Delegation block (to Qwen)
 
 File: `scripts/phase10_rules.py` only (new). The Interfaces block verbatim (module docstring, imports and
 every signature/docstring), plus: count successes as `sum(m.values())`; never convert a mean to float before
 a comparison; average ranks: sort indices by value, give each run of equal values the mean of its 1-based
-positions; Pearson by `sum((a - ma) * (b - mb)) / sqrt(sum((a - ma)**2) * sum((b - mb)**2))` in plain
-Python (`math.sqrt`), no numpy/scipy; do not edit `phase08_rules.py`, `nav_compare.py` or `tests/`.
+positions, as `Fraction`s; all sums in `Fraction`; `math.sqrt` only inside `spearman`; no numpy/scipy; do not edit `phase08_rules.py`, `nav_compare.py` or `tests/`.
 
 ### Acceptance
 
-- 17 tests pass; full suite = T2 + 17.
+- 19 tests pass; full suite = T2 + 19.
 - **M1 fixtures on real flights (Claude, before T5):** `_scripts/p10/m1_fixtures.py` (Windows `python`,
   run from the repo; reads `runs/phase08/gru-B-seed{0,1,2}/episodes.csv` and
   `runs/phase08/tf-small-seed{0..5}-B/episodes.csv`, success map `{int(layout_id): success in ("True", "1")}`)
@@ -769,7 +837,12 @@ Python (`math.sqrt`), no numpy/scipy; do not edit `phase08_rules.py`, `nav_compa
 (7) t1 win without direction (`p < 0.05` only); (8) t3 `<`; (9) ordinal ranks in `spearman`; (10)
 `s_select` prefers more collisions; (11) `s_select` prefers the higher seed; (12) `s0` `> 10`; (13) `t4`
 ignores `s0_holds`; (14) `compound` returns "false" when the gate fails; (15) t5 compares float means
-(`sum / 3`). Each must fail a test.
+(`sum / 3`); (16) float means as `a/3 + b/3 + c/3` (killed by the t1 boundary: 48/3 + 50/3 + 34/3 =
+44.00000000000001); (17) float means as `sum(counts) / 3` or `sum(c / 3 for c in counts)` (killed by the t5
+boundary 79/3 vs 31/3 + 16). Each must fail a test. Checked while folding rev 2 on the scratch reference:
+(16) and both forms of (17) fail `test_exact_boundaries_where_floats_disagree`. Note: for t1 the
+`sum(counts) / 3` form is equivalent at every reachable boundary (an integer count equals mean + 16 only
+when the sum divides by 3, where the float is exact); recorded, not a gap.
 
 ## T4 — span 1400000–1400149 (Claude)
 
@@ -789,8 +862,9 @@ ignores `s0_holds`; (14) `compound` returns "false" when the gate fails; (15) t5
 `_scripts/p10/add_part19.py` appends `## Part 19 — transformer–GRU gap (committed <date>, before seeds 6–11
 train or any screen or evidence flight)`: a set-up paragraph (span, command `--layout-offset 400000
 --episodes 150`, every checkpoint path and ensemble membership from Conventions, screen span 1370000–1370074
-`--layout-offset 370000 --episodes 75`, gates E0/S0, E1 threshold 52, the T9 drop order verbatim from this
-plan, the E0 result from T2, spec SHA `2e9b854`, rules SHA = T3's code commit) then spec §4 **verbatim**
+`--layout-offset 370000 --episodes 75`, gates E0/S0, E1 threshold 52, the T9 drop rule verbatim from this
+plan (only G-E drops automatically; anything else unstarted → stop and ask), the E0 result from T2 and the
+rule that a T6 E0 rerun (real E-a config differs from the smoke one) replaces it, spec SHA `2e9b854`, rules SHA = T3's code commit) then spec §4 **verbatim**
 (checked as a byte substring of the spec). Asserts the last `## Part` is 18 and "Part 19" is absent;
 keeps CRLF. Commit `Register predictions for phase 10`; full SHA → **`PRED`** row; written into
 `_scripts/p10/pred.inc` (as p09's, `P10_*` hook), `screen.py`, `score10.py`. Acceptance:
@@ -810,7 +884,8 @@ P10_FAKE_PRED=<parentless sha> bash -c 'source pred.inc'` exits 6.
 3. `_scripts/p10/ens10.sh`: `calibrate --ensemble` for E-a, E-b, E-c (`tf-small` members) and G-E (GRU
    members) on `$VAL4`, to `$R10/ens/<name>/ensemble.json`; each: exit 0, `members` = the Conventions
    paths in order, `0 < risk_threshold < 1`. E-a's json: `members` and `risk_threshold` equal
-   `~/p10-smoke/t1/ens-a.json`'s (else rerun E0 on it, recorded).
+   `~/p10-smoke/t1/ens-a.json`'s (else rerun E0 on it with `e0.sh`; the rerun replaces T2's E0, as
+   pre-registered in Part 19; recorded).
 4. **Live smoke (spec smoke 4, in this task):** `_scripts/p10/t6_smoke.sh` flies seed 6 single
    (`evaluate` as T1's smoke with `--world $R10/world/tf-small/seed6/world-cal.pt`, no ensemble config) to
    `~/p10-smoke/t6/seed6`: exit 0, 5 rows on 1950000–1950004, `summary.json` `checkpoint_sha256` of that file.
@@ -845,7 +920,8 @@ against seed 7's path fails.
 table (paths, offset, episodes, config); exits 8 for `tf-small-seed12-B`, `ens-d-B`, `tf-small-seed5-SCR`,
 `gru-B-seed3`. `fly_batch.sh <names.txt>` = p09's (four at a time, `skip.txt`).
 
-Smokes (`SMOKE=1`, 1950000–1950004, to `/tmp/p10-smoke/<NAME>`): `ens-a-B` (**spec smoke 3**: rc 0,
+`SMOKE=1` sets `OFFSET=950000; EPISODES=5; OUT=~/p10-smoke/fly/$NAME`.
+Smokes (`SMOKE=1`, 1950000–1950004, to `~/p10-smoke/fly/<NAME>`): `ens-a-B` (**spec smoke 3**: rc 0,
 `check_flight` with `--ensemble-config` OK, `mpc_planner.members` the three paths), `tf-small-seed6-B`
 (**spec smoke 4** through `fly.sh`), `gru-ens-B`, `tf-small-seed0-B`, `gru-B-seed0`. Refusal known-bads:
 existing output → 3, dirty `scripts/` → 5, fake `PRED` → 6. Scripts copied to
@@ -870,8 +946,8 @@ existing output → 3, dirty `scripts/` → 5, fake `PRED` → 6. Scripts copied
 `t9_names.txt`, in this order (longest first; the droppable tail last, per the drop rule):
 `ens-a-B`, `ens-c-B`, `ens-b-B`, `gru-B-seed0`, `gru-B-seed1`, `gru-B-seed2`, `tf-small-seed0-B` …
 `tf-small-seed8-B`, `tf-small-seed9-B`, `tf-small-seed10-B`, `tf-small-seed11-B`, `gru-ens-B` (19).
-Drop order at the deadline (reverse of the tail): `gru-ens-B`, `tf-small-seed11-B`, `tf-small-seed10-B`,
-`tf-small-seed9-B`. Launch time and deadline into the row. Check (`t9_check.sh`, as p09's): every flight
+At the deadline only `gru-ens-B` may be dropped automatically; any other unstarted name → stop and ask the
+user. Launch time and deadline into the row. Check (`t9_check.sh`, as p09's): every flight
 passes `check_flight.py <dir> 1400000 150 mpc+subgoal <ckpt...>` (with `--ensemble-config` for the four
 ensembles); all `episodes.csv` share one sorted layout list; summary rates match episode counts; known-good
 = T8's dirs (fail = 0); known-bads: a smoke dir (other layouts) → rc 1, a flipped success → rate mismatch rc 1.
@@ -883,7 +959,8 @@ S/C/T and fallback columns recorded per flight.
    nothing written): success maps as `score8.success_map`; T0 `t0(gru, tf-small s0–5)`; T1
    `t1(ens-a, {s0, s1, s2})`; T2 `t2(gru, ens-a, ens-c)` ("not testable" if T0 fails); T3
    `t3({E-a, E-b, E-c}, {s0–2, s3–5, s6–8 member means as Fractions})`; T4 `t4(screen, fresh s6–11, S0)`;
-   T5 `t5(gru, S-sel, S-rest)` ("not testable" if T0 or S0 fails, or a seed 9–11 was dropped); T6
+   T5 `t5(gru, S-sel, S-rest)` ("not testable" if T0 or S0 fails, or — only by the user's answer at the
+   deadline — a seed 9–11 was not flown); T6
    descriptive: `cross_pairings(gru, {0: G-E})` and `gap_closed(gru, {0: E-b})`, arm E vs G-E gap,
    s6–11 vs s0–5 successes, per-flight collisions/timeouts/`fallbacks_risk`/`fallbacks_no_valid`/
    `fallbacks_non_finite`; compounds via `compound`. Every E result carries E0's label. `--selftest`: per T
@@ -901,9 +978,23 @@ T0 ≈ 45 min; T1 ≈ 45 min (+ 1 h on a defect); T2 ≈ 1 h (Qwen + review + E0
 T6 ≈ 30 min (training ≈ 15 min); T7 ≈ 45 min; T8 ≈ 30 min (E1 ≈ 20 min alongside singles); T9 ≈ 2.5 h;
 T10 ≈ 1 h. Total ≈ 10 h.
 
-## Review fold
+## Review fold (rev 2)
 
-(rev 1 — adversarial plan review pending.)
+Adversarial plan review of rev 1 (`d235611`), folded as follows:
+
+| Finding | Fold |
+|---|---|
+| B1 T1 fixture | `delta.weight` std .3 → .02; `history()` ranges uniform 1–4 m. Re-run at HEAD while folding: 3 passed; mutants 1/2/4/5 killed, 3 killed only by `test_ensemble.py::test_a_candidate_must_be_valid_under_every_member` (T1 known-bads). Fallback widened to fixture-only edits (inputs/weights/seeds), recorded; a fixture failure never routes `planner.py` to Qwen. |
+| B2 parking safety | `qwen_run.sh` always via `run_in_background`; `trap restore EXIT INT TERM`; each `mv` asserts source gone and destination present; standalone `unpark.sh`; `header.inc` guard exit 7 if `p10-parked/{data,runs}` exists or `data/`/`runs/` missing; continuation note line `parked: yes/no` (Conventions); T0 validates the trap (TERM a fake delegate mid-run) and `unpark.sh` (good + bad). |
+| M1 T4 threshold | `rho >= Fraction(29, 35)` decided exactly (`spearman_parts`); 29/35 (0.8286) pinned as a pass, a tied-rank 0.8 as a fail. Spec §4 text (0.83) unchanged; correction noted in spec §10, pending the user's confirmation at plan approval. |
+| M2 float boundaries | `test_exact_boundaries_where_floats_disagree`: t1 (48, 50, 34 → 60) and t5 (79/3 vs 31/3 + 16). Run against float mutants on a scratch reference (outside the repo): all killed; t1's `sum/3` form is provably equivalent (T3 known-bads 16–17). |
+| M3 drop order | G-E is the only automatic deadline drop; seeds 9–11 (and anything else) unstarted → stop and ask (Order, T5, T9, T10). |
+| m1 E0 rerun | Part 19 pre-registers that a T6 E0 rerun replaces the smoke E0 (T2, T5, T6). |
+| m2 smokes | Smoke scripts skip-and-verify when output exists (Conventions). |
+| m3 smoke dir | `~/p10-smoke` everywhere (E0 output, `fly.sh SMOKE=1`). |
+| m4 bench members | `bench_ensemble` requires `--world` paths == `config["members"]` (order included); new test (T2 now 7 tests); known-bad 6b. |
+| m5 layout sets | `test_differing_layout_sets_are_refused` (gap_closed, t1). T3 now 19 tests. |
+| m6 | No change. |
 
 ## Deviations / takeovers
 
