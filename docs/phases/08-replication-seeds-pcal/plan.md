@@ -13,8 +13,8 @@ State lives in the status table below; update it in the same commit that closes 
 | T0 | Baseline, `_scripts/p08` set-up, `qwen_run.sh` copy validated, GRU and `tf-small` goldens alone | Claude | done 2026-12-01: `_scripts/p08/{header.inc,pytest.sh,qwen_run.sh}` created; `qwen_run.sh` fake delegates: known-good exit 0, index empty; known-bad exit 5 naming `README.md`; status afterwards only `?? .claude/`. Full suite 579 passed (= expected). GRU golden `$G8/gru-B-head` equals `$G/gru-B` (5 episodes, 471 step rows); known-bad (row 0 `success` flipped) fails `episodes.csv: row 0 differs in ['success']`. `tf-small` golden flown twice alone (`$G8/tfs-B-a`, `tfs-B-b`, 20 s each): equal (5 episodes, 598 step rows) |
 | T1 | **Riskiest:** concurrency determinism (both goldens while 3 other flights run) | Claude | done 2026-12-01, **verdict: parallel (four at a time)**. `_scripts/p08/concurrency_check.sh` with 20-course background flights (`tf-small` seeds 0-2): GRU golden under load (13 s) and `tf-small` golden under load (20 s) each finished with all three background PIDs alive and no background `summary.json` (rc 0); `compare_golden.py $G/gru-B $G8/gru-B-load` equal (5 / 471 rows) and `compare_golden.py $G8/tfs-B-a $G8/tfs-B-load` equal (5 / 598 rows). Overlap-guard known-bad (1-course background) prints `no overlap`, exit 7 |
 | T2 | Span smoke, registration of 1380000–1380149, `tests/test_phase08_ranges.py` | Claude | done 2026-12-01: red `KeyError: (1380000, 1380149)` recorded. Span smoke `150/150 generate with a route`; known-bad (`layout + 1`) fails `AssertionError: (1380000, 1380000)`. `_scripts/p08/register_ranges.py` applied; `check_ranges.py data --retired data/flights` exit 0; CRLF holds for `seed-ranges.md` and `planned-ranges.json`; range test passes; full suite 580 (= 579 + 1) |
-| T3 | Predictions part 17 → `PRED` | Claude | todo |
-| PRED | full SHA of the part 17 commit (written into `fly.sh`, `mlog.py`, `mrisk.py`) | Claude | not yet |
+| T3 | Predictions part 17 → `PRED` | Claude | done 2026-12-01: `_scripts/p08/add_part17.py` appended part 17 (set-up paragraph + spec §4 verbatim, checked as a byte substring of the spec; CRLF kept; a rerun refuses with `AssertionError: b'17'`). `git diff PRED~1 PRED --stat`: only `predictions.md` (+122); PRED descends from `70e42e2` |
+| PRED | full SHA of the part 17 commit (written into `fly.sh`, `mlog.py`, `mrisk.py`) | Claude | `a0cece08a881a9646650433d6e5866a6e56b1b2c` |
 | T4 | `scripts/phase08_rules.py` (rules v1/v2, cross-pairings) | tests Claude, code Qwen | todo |
 | T5 | `scripts/calibration_variant.py` (threshold variants, planner-calibration check) | tests Claude, code Qwen | todo |
 | T6 | `scripts/pcal_mechanism.py` (M-log per-course shares, durations) | tests Claude, code Qwen | todo |
@@ -866,4 +866,4 @@ Commit `Record phase 08 results and final gates`. The merge to local main waits 
 
 ## Deviations / takeovers
 
-(none yet)
+- **T3 status row in a separate commit.** `PRED` must touch only `predictions.md` (T3 acceptance) and its own SHA cannot be written inside it, so the T3 and `PRED` rows are recorded in the commit after `PRED` (`Record phase 08 PRED`).
