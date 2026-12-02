@@ -1208,3 +1208,25 @@ Attribution, fixed now:
 - **Consistent with the risk fallback** if M1 fails **and** M2 fails (pcal hovers on the fallback, and
   `pcal-nofb` completes most of those courses).
 - Any other pattern is reported as **mixed**, with the numbers. Nothing is "ruled out".
+
+**Part 17 outcomes (recorded 2026-12-01 after all flights; `docs/phases/08-replication-seeds-pcal/results.md`):**
+
+- R1a: **failed** — r22 had 4.0 more mean failures than `tf-small` on seeds 3–5 (129.7 vs 133.7 successes of 150).
+- R1b: held — seed 3 significant against r22 (29 / 10, p = 0.0034).
+- R2a: **failed** — pcal ≥ 10 timeouts at 3 of 6 seeds (26, 5, 35, 3, 3, 17); non-pcal arm B maximum 2.
+- R2b: held — pcal collisions ≤ `tf-small` at 6 of 6 seeds.
+- R2c: held — rule v2 verdict seed-dependent (2 for, 1 against), not "improvement".
+- R3: held — `gru-B` vs `gru-A` improvement, 115.7 fewer failures, significant at 3 of 3 seeds.
+- R4: held — `gru-C` vs `gru-A` improvement, 24.3 fewer failures, significant at 3 of 3 seeds.
+- R5: held — GRU arm B fails 25, 17, 8.
+- R6: **failed** — `tf-small` vs GRU "no difference shown" (gap 26.3, 9 of 18 pairings against, 1 for; 12 against needed).
+- R7: held — `tf-small` successes span 93 courses (49 to 142).
+- R8: held — r22 and pcal vs GRU both "no difference shown" (r22 1 for / 6 against; pcal 3 for / 7 against).
+- R9: held — 12 of 12 phase 07 arm B flights within 0.15.
+- M1: held — pooled median risk-fallback share 0.0 (39 timeout records).
+- M2: held — `pcal-nofb` timeouts 15 + 3 + 18 = 36.
+- M3: held — duration ratios 1.188, 1.066, 1.351 (2 of 3 seeds ≥ 1.15).
+- M5: **failed** — pooled median near-zero share 0.015.
+- M6: **failed** — `tf-small-nofb` vs `tf-small` successes 33 vs 39, 28 vs 29, 57 vs 65.
+- M4 (descriptive): label-0 lower-median risk teacher 4.79e-5 / 2.86e-5 / 5.58e-5, pcal 7.83e-3 / 7.61e-3 / 7.48e-3; pcal 10-step survival 0.924 / 0.926 / 0.928.
+- Attribution: consistent with the risk term in the plan score (M1, M2, M3 hold; M5 fails).
