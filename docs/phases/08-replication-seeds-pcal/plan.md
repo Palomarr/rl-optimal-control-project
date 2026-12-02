@@ -10,7 +10,7 @@ State lives in the status table below; update it in the same commit that closes 
 
 | Task | What | Owner | Status |
 |---|---|---|---|
-| T0 | Baseline, `_scripts/p08` set-up, `qwen_run.sh` copy validated, GRU and `tf-small` goldens alone | Claude | todo |
+| T0 | Baseline, `_scripts/p08` set-up, `qwen_run.sh` copy validated, GRU and `tf-small` goldens alone | Claude | done 2026-12-01: `_scripts/p08/{header.inc,pytest.sh,qwen_run.sh}` created; `qwen_run.sh` fake delegates: known-good exit 0, index empty; known-bad exit 5 naming `README.md`; status afterwards only `?? .claude/`. Full suite 579 passed (= expected). GRU golden `$G8/gru-B-head` equals `$G/gru-B` (5 episodes, 471 step rows); known-bad (row 0 `success` flipped) fails `episodes.csv: row 0 differs in ['success']`. `tf-small` golden flown twice alone (`$G8/tfs-B-a`, `tfs-B-b`, 20 s each): equal (5 episodes, 598 step rows) |
 | T1 | **Riskiest:** concurrency determinism (both goldens while 3 other flights run) | Claude | todo |
 | T2 | Span smoke, registration of 1380000–1380149, `tests/test_phase08_ranges.py` | Claude | todo |
 | T3 | Predictions part 17 → `PRED` | Claude | todo |
