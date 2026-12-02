@@ -1,0 +1,23 @@
+[
+  {
+    "world": "/home/palomar/p10-smoke/t1/ens-a.json",
+    "architecture": "transformer",
+    "parameters": 271626,
+    "warmup": 40,
+    "steps": 300,
+    "deadline_ms": 100.0,
+    "mean_ms": 85.98420916358009,
+    "p95_ms": 95.62727200282097,
+    "max_ms": 100.37017399736214,
+    "act_mean_ms": 85.27663906006637,
+    "observe_mean_ms": 0.7075701035137172,
+    "over_deadline_fraction": 0.0033333333333333335,
+    "members": [
+      "runs/phase06/world/tf-small/seed0/world-cal.pt",
+      "runs/phase06/world/tf-small/seed1/world-cal.pt",
+      "runs/phase06/world/tf-small/seed2/world-cal.pt"
+    ],
+    "ensemble_config": "/home/palomar/p10-smoke/t1/ens-a.json",
+    "risk_threshold": 0.216514588188478
+  }
+]
