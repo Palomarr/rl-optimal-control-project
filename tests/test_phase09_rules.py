@@ -120,3 +120,12 @@ def test_fixes():
     yes = {"held": True}
     assert R.fixes(yes, yes, yes) is True
     assert R.fixes({"held": None}, yes, yes) is False and R.fixes(yes, {"held": False}, yes) is False
+
+
+def test_int_labels_and_list_logits():
+    assert R.auc(np.array([0.1, 0.4, 0.35, 0.8]), np.array([0, 0, 1, 1], dtype=np.uint8)) == pytest.approx(0.75)
+    keys = np.array([[0, 10, 10, 1], [0, 11, 10, 1], [0, 12, 11, 0], [0, 12, 10, 1], [1, 4, 4, 1]], dtype=np.int64)
+    got = R.per_step_table([0.1, 0.9, 0.2, 0.3, 0.6], np.array([0, 1, 1, 1, 1], dtype=np.int64), keys)
+    assert got == [{"k": 0, "n": 2, "positives": 1, "auc": pytest.approx(1.0)},
+                   {"k": 1, "n": 2, "positives": 2, "auc": None},
+                   {"k": 2, "n": 1, "positives": 1, "auc": None}]
