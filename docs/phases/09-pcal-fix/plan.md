@@ -1,4 +1,4 @@
-# Phase 09 — pcal fix: keep the collision cut, lose the timeouts: task plan (rev 1)
+# Phase 09 — pcal fix: keep the collision cut, lose the timeouts: task plan (rev 2)
 
 Spec: `spec.md` rev 2 (`c2757db`), approved by the user 2026-12-01. Branch `yikai-pcal-fix` from local main
 `bf69669`. Nothing is pushed; `origin` is never touched. State lives in the status table below; update it in
@@ -64,6 +64,9 @@ T0 → T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 → T9 → T10.
   shared tree); every mutant must be killed, a survivor gets a test before the task closes.
 - **No `--split test`.** Evidence span 1390000–1390149 is flown only by `_scripts/p09/fly.sh` in T9; W0 span
   1370000–1370074 only in T8.
+- **`PRED` is hard-coded** in every p09 script (`fly.sh`, `fit_r.sh`, `r0.py`, `score9.py`); unlike phase 08
+  it is not overridable from `PRED=`. The known-bad uses a separate hook `P09_FAKE_PRED=<sha>`, honoured only
+  when `P09_KGB=1` is also set, and it may only make the check stricter (replace PRED with the fake SHA).
 - **Every guard** (`fly.sh` refusals and routing, `check_flight.py`, `r0.py` checks, `score9.py`) is
   validated on a known-good and a known-bad; both results go in the status row.
 - **Long runs** (T6 fits, T8, T9) are detached: `nohup setsid bash <script> <args> > ~/p09-logs/<name>.out 2>&1 &`.
@@ -90,6 +93,9 @@ T0 → T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 → T9 → T10.
    (`compare_golden.py`); pcal golden `_scripts/p09/golden_pcal.sh <out>` = `$S8/golden_tfs.sh` with
    `--world $R7/world/tf-small-pcal/seed0/world-pcal.pt`, flown to `$G9/pcal-head-a` and `$G9/pcal-head-b`;
    the two are equal (reference for T2 and T10). Known-bad: `$S8/flip_success.py` copy fails the compare.
+   Spec §7 smoke 3 names "the phase 08 smoke": if `/tmp/p08-smoke/tf-small-pcal-seed0-B` or a phase 08 pcal
+   seed-0 smoke still exists, compare `pcal-head-a` with it and record; if none exists (phase 08 smoked seed 3
+   only, in `/tmp`), record the deviation: the HEAD golden at `bf69669`-equivalent code replaces it.
 
 Acceptance: all recorded in the status row; no commit except the row.
 
@@ -201,8 +207,9 @@ def test_fit_platt_weight_refusals(bad):
 
 
 def crafted():
-    """200 rows: rows 2j, 2j+1 (j < 50) share transition (0, j); rows 100.. are unique (1, row);
-    row 3 is NaN, so transition (0, 1) survives once."""
+    """200 rows: rows 2j, 2j+1 (j < 50) share transition (0, j); rows 100.. are unique (1, row - 100),
+    reusing episode 0's transition numbers; the anchor column differs from the transition column.
+    Row 3 is NaN, so transition (0, 1) survives once."""
     z, y = cr.overlapping(200, seed=5)
     y = y.copy()
     y[1:100:2] = y[0:100:2]
@@ -211,8 +218,8 @@ def crafted():
     z[3] = float("nan")
     keys = np.zeros((200, 4), dtype=np.int64)
     keys[:100, 0], keys[:100, 1] = 0, np.arange(100) // 2
-    keys[100:, 0], keys[100:, 1] = 1, np.arange(100, 200)
-    keys[:, 2], keys[:, 3] = keys[:, 1], 1
+    keys[100:, 0], keys[100:, 1] = 1, np.arange(100)
+    keys[:, 2], keys[:, 3] = keys[:, 1] - (np.arange(200) % 2), 1
     return z, y, keys
 
 
@@ -292,15 +299,15 @@ verbatim, plus these literals:
 
 ### Acceptance
 
-- The 9 new tests pass; full suite = T0 + 9; `git diff -- dreamnav/` shows only the three named functions
+- The 10 new tests pass (6 functions, the refusal test parametrised 4 ways); full suite = T0 + 10; `git diff -- dreamnav/` shows only the three named functions
   and the calibrate subparser/dispatch.
 - Existing `tests/test_calibrate*.py`, `tests/test_planner_regime*.py` unchanged and green.
 - **Live smoke 1a (real data, in this task):** `_scripts/p09/t1_smoke.sh` runs
   `$PY -m dreamnav calibrate --world $TF6/tf-small/seed0/world.pt --data $VALC --regime planner --dedupe
-  --output /tmp/p09-t1/seed0-pcalr.pt`: exit 0; printed `collision_b` < −1.130 (pcal seed 0's b); record
+  --output ~/p09-smoke/t1/seed0-pcalr.pt`: exit 0; printed `collision_b` < −1.130 (pcal seed 0's b); record
   `dedupe` True, `weighted_transitions` < `transitions`, `nan_masked` equals pcal seed 0's record; and the
-  same command without `--dedupe` to `/tmp/p09-t1/seed0-pcal.pt` reproduces pcal seed 0's (a, b) exactly
-  (`$S8/compare_ckpt.py`-style check, or `collision_a/b` equality). Both recorded in the row.
+  same command without `--dedupe` to `~/p09-smoke/t1/seed0-pcal.pt` reproduces pcal seed 0's (a, b) exactly
+  (`collision_a`, `collision_b` compared with `==`; `$S7/compare_ckpt.py` for the tensors). Both recorded in the row.
 
 ### Known-bads (Claude, `/tmp/p09-t1`)
 
@@ -308,7 +315,8 @@ verbatim, plus these literals:
 (3) weight passed raw, not normalised (normalisation does not move the optimum, so this mutant is
 expected to survive: record it as equivalent, not a gap); (4) `fit_platt` ignores weight;
 (5) `regular` column always 1; (6) dedupe silently accepted for the teacher regime; (7) `weighted_positives`
-counted in rows. Each except (3) must fail a test.
+counted in rows; (8) multiplicity grouped by `(keys[:, 0], keys[:, 2])` (anchor); (9) multiplicity grouped by
+`keys[:, 1]` alone (episode ignored). Each except (3) must fail a test.
 
 ## T2 — planner-only collision weight (tests Claude, code Qwen)
 
@@ -389,6 +397,15 @@ def test_the_weight_changes_the_score_monotonically():
     assert torch.equal(risks[None], risks[5.0]) and torch.equal(risks[5.0], risks[0.0])
     assert not torch.allclose(scores[None], scores[5.0]) and not torch.allclose(scores[5.0], scores[0.0])
     assert (scores[0.0] >= scores[5.0]).all() and (scores[5.0] >= scores[None]).all()
+    # survival unchanged -> the score is linear in the weight: (20 - 5) = 3 * (5 - 0)
+    assert torch.allclose(3 * (scores[0.0] - scores[5.0]), scores[5.0] - scores[None], atol=1e-5)
+
+
+def test_the_callers_env_config_is_not_mutated():
+    torch.set_num_threads(1)
+    env = EnvConfig()
+    te.fly(CEMPlanner(te.make_model(7), env, MPCConfig(collision_weight=5.0, **te.SMALL), seed=3))
+    assert env == EnvConfig()
 
 
 def test_cli_hands_the_weight_to_the_controller(tmp_path, monkeypatch):
@@ -416,10 +433,10 @@ verbatim. The new field goes **after** `risk_threshold` (positional order of exi
 
 ### Acceptance
 
-- 5 new tests pass (the refusal test counts once); full suite = T1 + 5; existing
+- 5 new tests pass; full suite = T1 + 5; existing
   `test_one_member_is_bit_identical_to_the_reference` green (the reference stays equivalent at default).
 - **Live smoke 2 (in this task):** `_scripts/p09/t2_smoke.sh` flies pcal seed 0 with `mpc+subgoal` on
-  `--layout-offset 950000 --episodes 5` twice, to `/tmp/p09-t2/w20` (no new flag) and `/tmp/p09-t2/w5`
+  `--layout-offset 950000 --episodes 5` twice, to `~/p09-smoke/t2/w20` (no new flag) and `~/p09-smoke/t2/w5`
   (`--collision-weight 5`); `_scripts/p09/t2_check.py` asserts `summary["env_config"]` equal in both with
   `collision_weight == 20.0`, `summary["mpc_config"]["collision_weight"]` `None` vs `5.0`, and `manifest`
   (if present) env fields equal. Known-bad: the check run on `w20` vs `w20` must fail (weights equal).
@@ -575,6 +592,7 @@ def test_p2():
     assert R.p2([10, 5, 9, 2, 3, 4], tf, pcal)["held"] is True
     assert R.p2([73, 101, 9, 2, 3, 4], tf, pcal)["below_tf"] == 4
     assert R.p2([73, 101, 9, 2, 3, 4], tf, pcal)["held"] is False
+    assert R.p2([73, 5, 9, 2, 3, 0], tf, pcal)["held"] is True               # exactly 5 below; 2 * 92 <= 189
     assert R.p2([29, 30, 30, 4, 1, 0], tf, pcal)["held"] is True             # 2 * 94 = 188 <= 189
     assert R.p2([30, 30, 30, 4, 1, 0], tf, pcal)["held"] is False            # 2 * 95 = 190 > 189
 
@@ -590,6 +608,8 @@ def test_p3():
     assert R.p3(edge, [10] * 6, [10] * 6)["held"] is True
     favour = ok[:5] + [{"pcal_only": 5, "x_only": 20, "p": 0.01}]
     assert R.p3(favour, [10] * 6, [10] * 6)["held"] is True
+    three = [{"pcal_only": 5, "x_only": 5, "p": 1.0}] * 3
+    assert R.p3(three, [8, 8, 7], [3, 3, 2])["held"] is True                  # 23 <= 8 + 15 exactly; floats say no
     with pytest.raises(ValueError):
         R.p3(ok[:5], [10] * 6, [10] * 6)
 
@@ -632,7 +652,9 @@ last `## Part` is 17 and "Part 18" absent; keeps CRLF. Commit `Register predicti
 
 ## T6 — arm R fits and gate R0 (Claude)
 
-1. `_scripts/p09/fit_r.sh` (detached; six fits, two at a time): for s in 0–5,
+1. `_scripts/p09/fit_r.sh` (detached; six fits, two at a time; first line after the header
+   `git merge-base --is-ancestor $PRED HEAD || { echo "predictions not committed; refusing"; exit 6; }`,
+   known-bad: the parentless fixture SHA via the test hook below → exit 6, no output dir created): for s in 0–5,
    `$PY -m dreamnav calibrate --world <uncalibrated s> --data $VALC --regime planner --dedupe --output
    $R9/world/tf-small-pcalr/seed$s/world-pcalr.pt`, stdout to `$R9/world/tf-small-pcalr/seed$s/calibrate.log`.
 2. `_scripts/p09/r0.py` (refuses without `PRED`, exit 6) per seed: loads the uncalibrated model and the
@@ -662,7 +684,7 @@ literal table, and exits 8 for `tf-small-pcalw7-seed0-W0`, `tf-small-pcalr-seed6
 
 `_scripts/p09/check_flight.py` = p08's plus `--cw <w>`: asserts `summary["mpc_config"]["collision_weight"] ==
 float(w)`; without `--cw` asserts it is `None` (so a W flight cannot pass as a non-W one). Known-good / bad:
-the T2 smoke dirs (`/tmp/p09-t2/w5` with `--cw 5` passes, without fails; `w20` with `--cw 5` fails).
+the T2 smoke dirs (`~/p09-smoke/t2/w5` with `--cw 5` passes, without fails; `~/p09-smoke/t2/w20` with `--cw 5` fails).
 `fly_batch.sh` = p08's reading `t9_names.txt` / `skip.txt`.
 
 Smokes (`SMOKE=1`, 1950000–1950004): `tf-small-pcalr-seed0-B` (**live smoke 1b**: rc 0, `check_flight`
@@ -676,7 +698,9 @@ OK, `fallbacks_risk` total reported vs `tf-small-pcal-seed0-B` smoke), `tf-small
    mpc+subgoal <pcal ckpt> --cw <w>`.
 2. `_scripts/p09/w0.py`: totals of collisions and timeouts over seeds 0–2 per w (timeouts = rows neither
    success nor collision, as `score8.count`); pcal reference from `runs/phase07/tf-small-pcal-seed{0,1,2}-B`
-   episodes.csv (timeouts must equal 18/3/18 — checked; a mismatch stops); `w0_select`. Writes
+   episodes.csv (timeouts must equal 18/3/18 and collisions 11/4/7 — checked, so the 1.5× limit is 33; each
+   phase 07 `summary.json` `mpc_config` must equal today's `asdict(MPCConfig())` minus `collision_weight`;
+   a mismatch stops); `w0_select`. Known-bad: the reference read from seed 1 twice → the check stops. Writes
    `$R9/w0/w0.json` and the artifact copy.
 3. Selected w → set `WSEL=<w>` in `fly.sh`, commit `Freeze phase 09 W0 weight`; None → arm W dropped, its six
    names removed, recorded.
@@ -699,12 +723,24 @@ share one sorted layout list, summary rates match episode counts. S/C/T recorded
 2. `results.md`, `artifacts/score.json`, Part 18 outcomes appended (CRLF kept).
 3. Gates: full suite green (count recorded); `golden_pcal.sh $G9/pcal-final` equals `$G9/pcal-head-a` and
    `golden_fly.sh $G9/gru-B-final` equals `$G/gru-B` (**live smoke 3**); `git diff bf69669 -- dreamnav/`
-   only the symbols in spec §5; port-guard clean for this project; status clean except `?? .claude/`.
+   only the symbols in spec §5 plus, in `cli._main`, the calibrate dispatch and the shared `mpc = MPCConfig(...)`
+   line (both expected; spec §5's "calibrate args" / "planner_args" understated them — recorded); port-guard clean for this project; status clean except `?? .claude/`.
 
 ## Time
 
 T0–T5 ≈ 3 h (two Qwen tasks with review); T6 ≈ 25 min fits + 10 min `r0.py`; T7 ≈ 40 min; T8 ≈ 35 min (9
 flights, four at a time); T9 ≈ 2 h; T10 ≈ 1 h.
+
+## Review fold (rev 2)
+
+Adversarial plan review of rev 1 (`a732320`), 11 findings, no blockers, all accepted: (1) `crafted()` keys
+made discriminating (episode 1 reuses transition numbers, anchor ≠ transition), mutants 8–9 added; (2) T2
+linearity assertion (kills survival leaks) and a no-mutation test for the caller's `EnvConfig`; (3) test
+counts corrected (T1 10, T2 5 after the new test); (4) p2 exactly-5 case and an n = 3 exact-mean p3 witness;
+(5) `cli._main` hunks named in the diff-scope gate; (6) `fit_r.sh` `PRED` guard; (7) smoke outputs moved
+from `/tmp` to `~/p09-smoke`; (8) `PRED` hard-coded, separate known-bad hook; (9) `compare_ckpt.py` is in
+`$S7`; (10) spec smoke 3 reference handled in T0; (11) W0 reference guard pins collisions and `mpc_config`,
+with a known-bad.
 
 ## Deviations / takeovers
 
