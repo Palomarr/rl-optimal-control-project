@@ -1,0 +1,20 @@
+{
+  "risk_threshold": 0.216514588188478,
+  "rule": "quantile",
+  "target_fraction": 0.0057911430876518245,
+  "achieved_fraction": 0.005785617187759027,
+  "transitions": 60322,
+  "member_count": 3,
+  "members": [
+    "runs/phase06/world/tf-small/seed0/world-cal.pt",
+    "runs/phase06/world/tf-small/seed1/world-cal.pt",
+    "runs/phase06/world/tf-small/seed2/world-cal.pt"
+  ],
+  "data": [
+    "data/val-sparse-v2",
+    "data/val-challenge-v2",
+    "data/val-mpc-sparse",
+    "data/val-mpc-challenge"
+  ],
+  "uncalibrated_threshold": 0.85
+}
