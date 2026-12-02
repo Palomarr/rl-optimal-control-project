@@ -1,5 +1,7 @@
 # Phase 09 — pcal fix: keep the collision cut, lose the timeouts: spec (rev 2, 2026-12-01)
 
+**Approved by the user 2026-12-01 (rev 2).**
+
 Branch `yikai-pcal-fix` from local main bf69669. Never push. Rev 2 folds the adversarial review (§9).
 
 ## 1. Question
