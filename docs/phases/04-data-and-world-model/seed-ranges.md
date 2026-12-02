@@ -23,6 +23,7 @@ different course in each scenario, so overlap is judged per (scenario, id). `scr
 | 1350050–1350074 | val | challenge | phase 05 fix-arm courses |
 | 1360000–1360074 | val | challenge | phase 06 transformer comparison courses |
 | 1370000–1370074 | val | challenge | phase 07 transformer diagnosis courses |
+| 1380000–1380149 | val | challenge | phase 08 replication courses |
 
 The challenge pre-scan (2026-11-26, `prescan_layouts.py`) found both stage E spans (1350000–1350049, 2450000–2450099) generable from their nominal starts; 1350050–1350074 was not pre-scanned.
 
@@ -81,6 +82,7 @@ Smokes and timing runs never use the test split.
 1350000–1350074 (val) are the phase 05 courses: flown by all four arms (A, B, C, D) on the same courses, never logged to `data/`.
 1360000–1360074 (val, challenge) are the phase 06 courses: these 75 ids are flown by the GRU and both transformers (arms A and B) in phase 06, never logged to `data/`.
 1370000–1370074 (val, challenge) are the phase 07 courses: these 75 ids are flown in arm B only by the GRU, `tf-small`, `tf-small-r22` and `tf-small-pcal` in phase 07, never logged to `data/`.
+1380000–1380149 (val, challenge) are the phase 08 courses: flown in arm B by the GRU, `tf-small`, `tf-small-r22` and `tf-small-pcal`, and in arms A and C by the GRU, never logged to `data/`.
 The same ids in the **sparse** scenario (different courses) are the exploratory sparse check of 2026-11-30 (`predictions.md` part 9): three `evaluate` flights (`mpc`, `mpc+veto`, old-model `mpc`; `mpc+subgoal` cannot fly sparse courses), never logged to `data/`, output `runs/exploratory/sparse-*`. The challenge ids were also reflown there by the old model and at horizons 20 and 30. Part 10 reflew the challenge ids again (old model with route subgoals; horizons 20 and 30 with more candidates).
 
 | Ids | Split | Scenario | Use |
