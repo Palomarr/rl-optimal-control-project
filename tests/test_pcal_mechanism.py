@@ -64,3 +64,63 @@ def test_durations_both_success():
 def test_read_csv(tmp_path):
     (tmp_path / "e.csv").write_text("layout_id,timeout\n7,True\n")
     assert M.read_csv(tmp_path / "e.csv") == [{"layout_id": "7", "timeout": "True"}]
+
+
+# T6 mutant-battery addition (2026-12-01): layout ids are compared as int, not as strings.
+
+def test_layout_ids_compared_as_int():
+    steps = [step(7, 0, 0, 0, 0), step(7, 1, 1, 1, 1)]
+    out = M.timeout_course_shares(steps, [ep(7, False, True) | {"layout_id": "07"}])
+    assert out == [{"layout_id": 7, "rows": 2, "fallback_share": 0.0, "near_zero_share": 0.5}]
+
+
+# T6 review additions (2026-12-01): surviving mutants and duplicate layouts.
+
+def test_timeouts_selected_by_timeout_column_not_failure():
+    eps = [ep(1, False, False), ep(2, False, True)]
+    out = M.timeout_course_shares([step(1, 0, 0, 0, 0), step(2, 0, 0, 0, 0)], eps)
+    assert [r["layout_id"] for r in out] == [2]
+
+
+def test_fallback_share_reads_fallbacks_risk_only():
+    e = ep(1, False, True, fallbacks_risk=1) | {"fallbacks": "4", "fallbacks_no_valid": "1",
+                                                 "fallbacks_non_finite": "2"}
+    assert M.timeout_course_shares([step(1, 0, 0, 0, 0)] * 4, [e])[0]["fallback_share"] == 0.25
+
+
+def test_near_zero_reads_all_four_raw_columns():
+    steps = [step(1, 0.9, 0, 0, 0), step(1, 0, 0.9, 0, 0), step(1, 0, 0, 0.9, 0), step(1, 0, 0, 0, 0.9),
+             step(1, 0, 0, 0, 0)]
+    assert M.timeout_course_shares(steps, [ep(1, False, True)])[0]["near_zero_share"] == 0.2
+
+
+def test_fractional_durations():
+    assert M.durations_both_success([ep(1, True, False, duration=10.5)],
+                                    [ep(1, True, False, duration=9.25)]) == [(1, 10.5, 9.25)]
+
+
+def test_extra_arm_layout_rejected():
+    with pytest.raises(ValueError):
+        M.durations_both_success([ep(1, True, False)], [ep(1, True, False), ep(2, True, False)])
+
+
+def test_sorted_numerically():
+    base = [ep(10, True, False), ep(9, True, False)]
+    assert [d[0] for d in M.durations_both_success(base, base[::-1])] == [9, 10]
+    out = M.timeout_course_shares([step(10, 0, 0, 0, 0), step(9, 0, 0, 0, 0)],
+                                  [ep(10, False, True), ep(9, False, True)])
+    assert [r["layout_id"] for r in out] == [9, 10]
+
+
+def test_durations_duplicate_layout_rejected():
+    with pytest.raises(ValueError):
+        M.durations_both_success([ep(1, True, False), ep(1, False, True)], [ep(1, True, False)])
+    with pytest.raises(ValueError):
+        M.durations_both_success([ep(1, True, False)], [ep(1, True, False), ep(1, True, False)])
+
+
+def test_shares_duplicate_layout_rejected():
+    with pytest.raises(ValueError):
+        M.timeout_course_shares([step(1, 0, 0, 0, 0)], [ep(1, False, True), ep(1, False, True)])
+    with pytest.raises(ValueError):
+        M.timeout_course_shares([step(1, 0, 0, 0, 0)], [ep(1, False, True), ep(1, True, False)])

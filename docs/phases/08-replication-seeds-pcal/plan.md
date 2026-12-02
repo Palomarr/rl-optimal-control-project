@@ -17,7 +17,7 @@ State lives in the status table below; update it in the same commit that closes 
 | PRED | full SHA of the part 17 commit (written into `fly.sh`, `mlog.py`, `mrisk.py`) | Claude | `a0cece08a881a9646650433d6e5866a6e56b1b2c` |
 | T4 | `scripts/phase08_rules.py` (rules v1/v2, cross-pairings) | tests Claude, code Qwen | done 2026-12-01: red `FileNotFoundError` (18 tests, `66a2cdb`); Qwen diff 1 passed 18 and the plan's 7 mutants. Independent review: margin compared on float means (an exact 16 gap computes as 15.999999999999986) and 6 surviving mutants; 10 review tests added red (`cf47637`: 6 failed on diff 1); Qwen re-delegation with a literal block (`Fraction` means, empty-dict `ValueError`, `need` returned) correct on first try. 28/28 pass; 18/18 mutants killed in `/tmp/p08-t4` (`_scripts/p08/t4_mutants.py`); full suite 608 (= 580 + 28) |
 | T5 | `scripts/calibration_variant.py` (threshold variants, planner-calibration check) | tests Claude, code Qwen | done 2026-12-01: red `FileNotFoundError` (8 tests, `4485ad3`); Qwen diff correct on review. Mutant battery: plan known-bad 3 (`allclose`) and 2 extras survived the plan tests, so 2 tests added; independent review (no blockers; ran on real pcal, teacher and GRU checkpoints) added 3 tests + 4 parametrised cases (red: 5 failed), folded by Claude. 16/16 pass; 22/22 mutants killed in `/tmp/p08-t5` (`_scripts/p08/t5_mutants.py`); full suite 624 (= 608 + 16) |
-| T6 | `scripts/pcal_mechanism.py` (M-log per-course shares, durations) | tests Claude, code Qwen | todo |
+| T6 | `scripts/pcal_mechanism.py` (M-log per-course shares, durations) | tests Claude, code Qwen | done 2026-12-01: red (6 tests, `8df1ed0`); Qwen diff correct on review; 1 test added for a surviving str-compare mutant. Two independent reviews (no blockers): 7 surviving mutants (timeout taken as not-success, `fallbacks` column read, `raw_a3` dropped, durations cut to int, one-way layout-set check, string sort) and duplicate `layout_id`s accepted silently; 8 tests added (2 red), duplicate-layout `ValueError` guard folded by Claude. 15/15 pass; 20/20 mutants killed in `/tmp/p08-t6` (`_scripts/p08/t6_mutants.py`); full suite 639 (= 624 + 15) |
 | T7 | Train seeds 3–5 (`tf-small`, r22), teacher calibrations, pcal fits + checks | Claude | todo |
 | T8 | `_scripts/p08/fly.sh`, `check_flight.py`, `fly_batch.sh`; smoke flights | Claude | todo |
 | T9 | 27 evidence flights on 1380000–1380149 (droppables last) | Claude | todo |
@@ -897,3 +897,9 @@ Commit `Record phase 08 results and final gates`. The merge to local main waits 
   with exit 2 and no output (`nan`, `inf`, `-0.2`, `0` tested); `main` deletes the output when it returns
   1. T10 step 1 amended (`mkdir -p`, source and variant sha256 in the log, nofb variants never checked by
   `planner_calibration_problems`); T9 note added. T5 has 16 tests (acceptance T4 + 16); 22/22 mutants killed.
+- **T6 test added (Claude).** An extra mutant (step and episode `layout_id` compared as strings, against
+  the interface's "compared as int") survived the plan's 6 tests; `test_layout_ids_compared_as_int` added
+  (7 tests, acceptance T5 + 7); 12/12 mutants then killed.
+- **T6 review fold (Claude).** `_unique_layouts` guard: either function raises `ValueError` on a duplicate
+  `layout_id` in an episodes list (protects T10 against concatenated flights). Non-finite / no-valid
+  fallback shares stay in T10 per N3. T6 has 15 tests (acceptance T5 + 15); 20/20 mutants killed.
