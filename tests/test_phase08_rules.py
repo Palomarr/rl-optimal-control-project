@@ -128,3 +128,70 @@ def test_cross_pairings_one_bad_arm_seed_no_difference():
 def test_cross_pairings_rejects_different_layouts():
     with pytest.raises(ValueError):
         R.cross_pairings({0: success_map(10)}, {0: success_map(10, first=1370000)})
+
+
+# T4 review additions (2026-12-01)
+
+def test_v2_margin_exact_with_nonint_means():
+    b = [106, 75, 121, 99, 145, 142]
+    assert R.rule_v2(b, [x + 16 for x in b], [sig(1, 30)] * 6)["verdict"] == "improvement"
+    assert R.rule_v2([x + 16 for x in b], b, [sig(30, 1)] * 6)["verdict"] == "worse"
+
+
+def test_v1_margin_exact_with_nonint_means():
+    b = [106, 75, 121, 99, 145, 142]
+    assert R.rule_v1(b, [x + 16 for x in b], [sig(1, 30)] * 6)["verdict"] == "improvement"
+    assert R.rule_v1([x + 16 for x in b], b, [sig(30, 1)] * 6)["verdict"] == "worse"
+
+
+def test_rule_failures_below_is_reported_as_float():
+    b = [106, 75, 121, 99, 145, 142]
+    out = R.rule_v2(b, [x + 16 for x in b], [sig(1, 30)] * 6)
+    assert type(out["failures_below"]) is float and out["failures_below"] == 16.0
+    assert type(out["base_mean"]) is float and type(out["arm_mean"]) is float
+
+
+def test_cross_pairings_margin_exact_with_nonint_means():
+    base = {s: success_map(n) for s, n in enumerate([113, 115, 116])}
+    arm = {s: success_map(n) for s, n in enumerate([129, 131, 132])}
+    out = R.cross_pairings(base, arm)
+    assert out["significant_for_arm"] == 9 and out["significant_against_arm"] == 0
+    assert out["verdict"] == "better" and type(out["gap"]) is float and out["gap"] == 16.0
+    back = R.cross_pairings(arm, base)
+    assert back["verdict"] == "worse" and back["gap"] == -16.0
+
+
+def test_worse_margin_is_inclusive():
+    assert R.rule_v2([116] * 3, [100] * 3, [sig(17, 1)] * 3)["verdict"] == "worse"
+    assert R.rule_v1([116] * 3, [100] * 3, [sig(17, 1)] * 3)["verdict"] == "worse"
+
+
+def test_cross_pairings_margin_is_inclusive_both_ways():
+    assert R.cross_pairings({0: success_map(100)}, {0: success_map(116)})["verdict"] == "better"
+    assert R.cross_pairings({0: success_map(116)}, {0: success_map(100)})["verdict"] == "worse"
+
+
+def test_cross_pairings_worse_blocked_by_a_for_pairing():
+    out = R.cross_pairings({0: success_map(140), 1: success_map(140), 2: success_map(80)}, {0: success_map(100)})
+    assert out["significant_against_arm"] == 2 and out["significant_for_arm"] == 1
+    assert out["verdict"] == "no difference shown"
+
+
+def test_cross_pairings_p_exactly_005_is_not_significant(monkeypatch):
+    monkeypatch.setattr(R, "mcnemar_exact", lambda b, c: 0.05)
+    out = R.cross_pairings({0: success_map(100)}, {0: success_map(140)})
+    assert out["significant_for_arm"] == 0 and out["significant_against_arm"] == 0
+    assert out["verdict"] == "no difference shown"
+
+
+def test_cross_pairings_rejects_empty():
+    with pytest.raises(ValueError):
+        R.cross_pairings({}, {0: success_map(10)})
+    with pytest.raises(ValueError):
+        R.cross_pairings({0: success_map(10)}, {})
+
+
+def test_cross_pairings_reports_need():
+    out = R.cross_pairings({0: success_map(140), 1: success_map(100)},
+                           {0: success_map(100), 1: success_map(100), 2: success_map(100)})
+    assert out["need"] == 4
