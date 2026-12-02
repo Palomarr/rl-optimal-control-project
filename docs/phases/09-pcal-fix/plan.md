@@ -9,7 +9,7 @@ the same commit that closes a task.
 | Task | What | Owner | Status |
 |---|---|---|---|
 | T0 | Baseline, `_scripts/p09` set-up, `qwen_run.sh` copy validated, goldens at HEAD | Claude | done 2026-12-02: plan approved by user 2026-12-02; suite 639 passed; qwen_run fake good exit 0 index empty, fake bad exit 5 naming README.md; GRU golden `$G9/gru-B-head` = `$G/gru-B` (bad flip fails: row 0 success); `$G9/pcal-head-a` = `pcal-head-b` (bad flip fails); no phase 08 pcal smoke exists -> deviation: `pcal-head-a` is the spec smoke 3 reference |
-| T1 | **Riskiest:** de-duplicated planner Platt (`imagined_logits` keys, `fit_platt` weight, `calibrate --dedupe`); live smoke 1a | tests Claude, code Qwen | open |
+| T1 | **Riskiest:** de-duplicated planner Platt (`imagined_logits` keys, `fit_platt` weight, `calibrate --dedupe`); live smoke 1a | tests Claude, code Qwen | done 2026-12-02: red `977c26f` (10 fail: unexpected keyword / unrecognized argument); Qwen diff = block, 3 files, first try (first launch used a relative block path, delegate exit 2, no change); review: no bugs, 2 nits not taken (empty-unique ordering, help wording); mutants 8/9 killed, (3) survives as planned (equivalent); suite 649; smoke 1a: dedupe exit 0, a=0.48973 b=-1.97627 thr=0.24476, weighted_transitions 29535 < 64338 rows, weighted_positives 229 (2282 rows), nan_masked 0 = pcal; plain fit == pcal seed 0 (a, b, all tensors, `compare_ckpt.py`) |
 | T2 | Planner-only collision weight (`MPCConfig.collision_weight`, `--collision-weight`); live smoke 2 + golden | tests Claude, code Qwen | open |
 | T3 | `scripts/phase09_rules.py` (R0, W0, P1–P3, descriptive helpers) | tests Claude, code Qwen | open |
 | T4 | Span 1390000–1390149: smoke, registration, range test | Claude | open |
