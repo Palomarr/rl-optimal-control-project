@@ -6,7 +6,7 @@ over all cross-pairings; R2 and the stage M predictions are directional; M4 leav
 (near-hover plans) and M6 (control) are added; drop-order consequences and the seed 3–5 pcal check are
 specified.
 
-**Scope decisions that are the user's** (drafted as below, listed again in §8): 150 courses rather than
+**Scope decisions that are the user's** (decided 2026-12-01 as drafted, see §8): 150 courses rather than
 75; flights four at a time; arms A and C of phase 05 included; rule v2 (§4) is the primary decision rule.
 
 Branch `yikai-replication-seeds-pcal`, cut from local main `877a702`. Nothing is pushed in this phase;
@@ -300,7 +300,10 @@ are estimates (C has 25–28 timeouts per 75 at seeds 1–2, E11).
 
 ## 8. Risks and open points
 
-- **For the user:** (i) 150 vs 75 courses (75 halves the flight time; §3.2 argues for 150); (ii) four
+- **User decisions 2026-12-01** (spec rev 2 `70e42e2` approved): (i) **150 courses**; (ii) flights
+  **four at a time**; (iii) GRU arms **A and C included**; (iv) **rule v2 primary**, rule v1 reported beside
+  it; (v) question B scored on **seeds 3–5 alone**, 0–5 descriptive. The options below are kept as asked.
+- **Asked of the user (decided above):** (i) 150 vs 75 courses (75 halves the flight time; §3.2 argues for 150); (ii) four
   concurrent flights vs one at a time; (iii) include arms A/C (9 flights, about 1 h serial); (iv) rule v2
   as primary vs phase 07's rule; (v) R1 scores question B on seeds 3–5 alone (three fresh runs), with
   0–5 descriptive — the alternative is six-seed scoring, which reuses the seeds that raised the question.

@@ -1,0 +1,761 @@
+# Phase 08 — fresh-course replication, more seeds, and why pcal times out: task plan (rev 1)
+
+Spec: `spec.md` rev 2 (`70e42e2`), approved by the user 2026-12-01 with the decisions recorded in spec §8:
+150 courses, four flights at a time, GRU arms A and C included, rule v2 primary, question B scored on
+seeds 3–5 alone. Branch `yikai-replication-seeds-pcal`. Nothing is pushed; `origin` is never touched.
+State lives in the status table below; update it in the same commit that closes a task.
+
+## Status
+
+| Task | What | Owner | Status |
+|---|---|---|---|
+| T0 | Baseline, `_scripts/p08` set-up, `qwen_run.sh` copy validated, golden flight at HEAD | Claude | todo |
+| T1 | **Riskiest:** concurrency determinism (GRU golden while 3 other flights run) | Claude | todo |
+| T2 | Span smoke, registration of 1380000–1380149, `tests/test_phase08_ranges.py` | Claude | todo |
+| T3 | Predictions part 17 → `PRED` | Claude | todo |
+| T4 | `scripts/phase08_rules.py` (rules v1/v2, cross-pairings) | tests Claude, code Qwen | todo |
+| T5 | `scripts/calibration_variant.py` (threshold variants, planner-calibration check) | tests Claude, code Qwen | todo |
+| T6 | `scripts/pcal_mechanism.py` (M-log per-course shares, durations) | tests Claude, code Qwen | todo |
+| T7 | Train seeds 3–5 (`tf-small`, r22), teacher calibrations, pcal fits + checks | Claude | todo |
+| T8 | `_scripts/p08/fly.sh`, `check_flight.py`, `fly_batch.sh`; smoke flights | Claude | todo |
+| T9 | 27 evidence flights on 1380000–1380149 (droppables last) | Claude | todo |
+| T10 | Stage M: variants, nofb flights, M-log, M-risk | Claude | todo |
+| T11 | Score, `results.md`, part 17 outcomes, final gates | Claude | todo |
+
+## Order and drop rule
+
+T0 → T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 → T9 → T10 → T11.
+
+- T1 runs before anything else that flies: if concurrency changes a flight, every later flight runs one
+  at a time (spec §3.4 fallback; about 5.2 h serial for T9) and that is recorded under Deviations.
+- T3 (`PRED`) is committed before any training (T7), any flight on 1380000–1380149 (T9) and any read of
+  phase 07 `episodes.csv` / `steps.csv` values for stage M (T10). `fly.sh`, `mlog.py` and `mrisk.py`
+  refuse to run unless `git merge-base --is-ancestor $PRED HEAD` succeeds (exit 6).
+- T4–T6 (code) come before the runs that use them.
+
+Drop order, fixed now (spec §3.4), applied only inside T9 and only if time runs out:
+
+1. `tf-small-pcal` seeds 3–5 flights (the last three names in the batch list). Then pcal comparisons use
+   seeds 0–2 (k = 3): rule v2 needs 2 of 3 for and none against; R2's "≥ 4 of 6" becomes "≥ 2 of 3".
+2. `gru-C` seeds 0–2 (the three names before them). R4 is reported "not flown".
+
+Nothing else is droppable. If time runs out before T9's first ten names are flown, the phase stops and
+asks.
+
+## Conventions (every task)
+
+- **Scripts.** As phase 07 `plan.md` "Conventions", with `p08` for `p07`. Script files live in
+  `C:\Users\Palomar\Desktop\RL&OC\Project\_scripts\p08\` and run from PowerShell as
+  `wsl -d Ubuntu -- bash -lc "bash '/mnt/c/Users/Palomar/Desktop/RL&OC/Project/_scripts/p08/<name>.sh' <args>"`.
+  Python goes in script files, never inline. Every shell script starts with `source
+  "/mnt/c/Users/Palomar/Desktop/RL&OC/Project/_scripts/p08/header.inc"`, which is phase 07's
+  `header.inc` plus:
+  ```bash
+  G8=~/dreamnav-golden/p08; R8=runs/phase08; S='/mnt/c/Users/Palomar/Desktop/RL&OC/Project/_scripts/p08'
+  S7='/mnt/c/Users/Palomar/Desktop/RL&OC/Project/_scripts/p07'
+  export OMP_NUM_THREADS=1
+  ```
+- **Tests are Claude's; code is Qwen's.** Claude writes the task's literal tests, runs them, records the
+  red failure line (it must be the missing module/attribute, not a fixture error) and commits them red
+  (`Add failing <x> tests`). Qwen writes the code (`Add <x>`). Claude never weakens an assertion to pass a
+  diff; a wrong test is fixed by Claude and recorded under Deviations. One-line commit messages, no
+  trailers.
+- **Delegation.** Only through `bash _scripts/p08/qwen_run.sh <block.md>` (Git Bash), never
+  `qwen-delegate.sh` directly (phase 07 Deviations: its `git add -AN` stages the parked file's absence).
+  Qwen's sandbox has no torch: no `verify:` lines. Qwen edits only the one file its task names; it must
+  not touch `tests/`, `dreamnav/`, or any other script. After every delegation `git status --porcelain`
+  lists only that file plus `?? .claude/`.
+- **Parking.** `data/planned-ranges.json` is tracked and is parked by `qwen_run.sh` in `~/p08-parked`
+  (WSL home). `runs/**` and `data/**` bulk are git-ignored and never in the mount. Goldens live in
+  `~/dreamnav-golden/p07` and `p08` (WSL home).
+- **Review and known-bads.** After each accepted diff a **separate** adversarial-review agent attacks it
+  before the gates. Then Claude runs the task's known-bads in a scratch copy under `/tmp/p08-<task>`,
+  never in the shared tree. Each mutant must be killed; a survivor gets a test before the task closes.
+- **No `--split test` anywhere.** Smoke ids are 1950000–1950004 (`--layout-offset 950000`). The evidence
+  span 1380000–1380149 is flown only by `_scripts/p08/fly.sh` in T9.
+- **Every guard** (`fly.sh` refusals and routing, `check_flight.py`, the concurrency overlap check, the
+  recipe check, the pcal check, `score8.py`, `mlog.py`, `mrisk.py`) is validated on a known-good and a
+  known-bad before it is trusted; both results go in the status row.
+- **Cold resume.** Every task's outputs are either committed or written to a path named in the task; a
+  task that finds its output path already present stops and reads the status row instead of rerunning.
+
+---
+
+## T0 — baseline and set-up (Claude)
+
+1. `git status` clean except `?? .claude/`; HEAD is the plan commit on `yikai-replication-seeds-pcal`.
+2. Create `_scripts/p08/header.inc` (above), `pytest.sh` (header + `$PY -m pytest -q "$@" 2>&1 | tail -15`).
+3. Copy `_scripts/p07/qwen_run.sh` to `_scripts/p08/qwen_run.sh`, replacing every `p07-parked` with
+   `p08-parked`. Validate with the fake delegates as phase 07 did (`QWEN_RUN_DELEGATE`): known-good (only
+   `git add -AN`) exit 0 with an empty index; known-bad (also stages a README change) exit 5 naming the
+   file. Afterwards `git status --porcelain` shows only `?? .claude/`.
+4. Full suite: record the count (expected 579 at `877a702`; any other number is recorded, not fixed).
+5. Golden flight at HEAD: `bash $S7/golden_fly.sh $G8/gru-B-head`, then
+   `$PY $S7/compare_golden.py $G/gru-B $G8/gru-B-head` passes; known-bad (`$G/gru-B` against a copy
+   with one `success` cell flipped) fails.
+
+Acceptance: all five recorded in the status row. No commit except the status row.
+
+## T1 — concurrency determinism (Claude) — riskiest, first
+
+`_scripts/p08/concurrency_check.sh <out-dir> <n-background>`:
+
+1. Starts `n-background` background flights (default 3), each
+   `$PY -m dreamnav evaluate --scenario challenge --controllers mpc+subgoal --world $TF6/tf-small/seed{0,1,2}/world-cal.pt --stop-table $ST --split val --layout-offset 950000 --episodes 20 --seed 0 --output /tmp/p08-t1/bg$i`
+   (20 courses so they outlast the golden).
+2. Waits until `pgrep -fc "dreamnav evaluate"` ≥ n-background (timeout 60 s, else exit 4).
+3. Flies the golden: the command of `$S7/golden_fly.sh` with `--output <out-dir>`.
+4. Immediately after, asserts `pgrep -fc "dreamnav evaluate"` ≥ n-background (overlap held for the whole
+   golden), else exit 7 "no overlap". Then waits for the background flights.
+
+Runs:
+- **Live smoke (the check):** `concurrency_check.sh $G8/gru-B-load 3`, then
+  `compare_golden.py $G/gru-B $G8/gru-B-load` must pass.
+- **Known-bad for the overlap guard:** `concurrency_check.sh /tmp/p08-t1/nobg 0` must exit 7.
+- The known-bad for `compare_golden.py` is T0 step 5's.
+
+Decision, recorded in the status row: equal → T9 and T10 fly four at a time. Not equal → all later
+flights one at a time, recorded under Deviations; T9's estimate becomes about 5.2 h.
+
+## T2 — span, registration, range test (Claude)
+
+1. **Red test** `tests/test_phase08_ranges.py`:
+   ```python
+   import importlib.util
+   from pathlib import Path
+
+
+   def load(name):
+       spec = importlib.util.spec_from_file_location(name, Path(__file__).parents[1] / f"scripts/{name}.py")
+       module = importlib.util.module_from_spec(spec)
+       spec.loader.exec_module(module)
+       return module
+
+
+   def test_phase08_courses_are_planned_and_overlap_nothing():
+       rows = load("check_ranges").collect_planned(Path(__file__).parents[1] / "data")
+       by_range = {(row["first"], row["last"]): row for row in rows}
+       assert by_range[(1380000, 1380149)] == {"name": "phase 08 replication courses",
+                                               "first": 1380000, "last": 1380149, "scenarios": ["challenge"]}
+       others = [row for row in rows if (row["first"], row["last"]) != (1380000, 1380149)]
+       assert all(row["last"] < 1380000 or row["first"] > 1380149 for row in others)
+   ```
+   It fails with `KeyError: (1380000, 1380149)`. Record that.
+2. **Span smoke (live smoke 1).** `_scripts/p08/span_smoke.py` is `_scripts/p07/span_smoke.py` with the
+   range 1380000–1380150. It must print `150/150 generate with a route`. Known-bad: the same script with
+   `assert env.layout_id == layout + 1` must fail. If any id fails to generate, stop: move the span to the
+   next free block (1390000) in this plan and the spec, recorded under Deviations.
+3. **Registration** `_scripts/p08/register_ranges.py` (modelled on phase 07's; keeps CRLF; asserts each
+   anchor string occurs once):
+   - `data/planned-ranges.json`: append `{"name": "phase 08 replication courses", "first": 1380000, "last": 1380149, "scenarios": ["challenge"]}`.
+   - `seed-ranges.md`: add `| 1380000–1380149 | val | challenge | phase 08 replication courses |` after
+     the 1370000 row of the Planned table, and the sentence "1380000–1380149 (val, challenge) are the
+     phase 08 courses: flown in arm B by the GRU, `tf-small`, `tf-small-r22` and `tf-small-pcal`, and in
+     arms A and C by the GRU, never logged to `data/`." after the phase 07 sentence.
+
+   Then `$PY scripts/check_ranges.py data --retired data/flights` exits 0; the range test passes; CRLF
+   check (`raw.count(b"\n") == raw.count(b"\r\n")`) passes for `seed-ranges.md`; full suite = T0 + 1.
+   Commit `Register phase 08 courses`.
+
+## T3 — predictions part 17 (Claude)
+
+`_scripts/p08/add_part17.py` appends to `docs/phases/04-data-and-world-model/predictions.md`:
+`## Part 17 — replication, seeds, pcal mechanism (committed <date>, before any training, evidence flight or stage M read)`.
+Content: spec §4 **verbatim** (the "what was looked at" paragraph, rules v2/v1, the cross-pairing rule,
+R1–R9, M1–M6 and M4, the attribution), preceded by a set-up paragraph naming the span and command
+(`--layout-offset 380000 --episodes 150`), every arm with its checkpoint path (T7 paths below), the stage
+M span and variants, the drop order and its k = 3 consequences, and the user decisions of spec §8 with
+the spec SHA. The script asserts that the last `## Part` heading in the file is Part 16 and that "Part 17" does not yet occur.
+
+Commit `Register predictions for phase 08`. Record its full SHA here as **`PRED`**; it is written into
+`fly.sh`, `mlog.py` and `mrisk.py`.
+
+Acceptance: the commit exists and is a descendant of `70e42e2`; `PRED` recorded; `git diff PRED~1 PRED
+--stat` shows only `predictions.md`.
+
+---
+
+## T4 — `scripts/phase08_rules.py` (tests Claude, code Qwen)
+
+### Interfaces
+
+```python
+# scripts/phase08_rules.py
+import sys
+from itertools import product
+from math import ceil
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from nav_compare import mcnemar_exact  # noqa: E402
+
+def need_for(k: int) -> int:            # ceil(2k/3): 2 for k = 2 or 3, 4 for k = 6
+def rule_v2(base_successes, arm_successes, rows, margin=16) -> dict
+def rule_v1(base_successes, arm_successes, rows, margin=16) -> dict
+def cross_pairings(base_success, arm_success, margin=16) -> dict
+```
+
+- `rows` is a list of `{"base_only": int, "arm_only": int, "p": float, ...}`, one per seed, in the same
+  order as the success lists. `ValueError` unless `len(base_successes) == len(arm_successes) == len(rows)`
+  and that length ≥ 1.
+- Significance is `p < 0.05` (strict). "For the arm" means `arm_only > base_only`; "against" means
+  `base_only > arm_only`.
+- Both rules return `{"base_mean", "arm_mean", "failures_below", "significant_for_arm",
+  "significant_against_arm", "need", "verdict"}`, where `failures_below = arm_mean - base_mean` (success
+  gap = failure gap with equal course counts) and `need = need_for(len(rows))`.
+- `rule_v2` verdict, checked in this order: `"improvement"` if `failures_below >= margin` and
+  for ≥ need and against == 0; `"worse"` if `-failures_below >= margin` and against ≥ need and for == 0;
+  `"seed-dependent"` if for ≥ 1 and against ≥ 1; else `"no difference shown"`.
+- `rule_v1` verdict: `"improvement"` if `failures_below >= margin` and for ≥ need; `"worse"` if
+  `-failures_below >= margin` and against ≥ need; else `"no difference shown"`.
+- `cross_pairings(base_success, arm_success, margin)`: each argument is `{seed: {layout_id: bool}}`.
+  `ValueError` if any two maps have different layout sets. For every `(base_seed, arm_seed)` in
+  `product(sorted(base), sorted(arm))`: `base_only` = layouts True in base and False in arm, `arm_only`
+  the reverse, `p = mcnemar_exact(base_only, arm_only)`. `gap` = mean successes of arm seeds − mean of
+  base seeds. With n pairings and `need = ceil(2n/3)`: `"better"` if gap ≥ margin, for ≥ need and
+  against == 0; `"worse"` if −gap ≥ margin, against ≥ need and for == 0; else `"no difference shown"`.
+  Returns `{"pairings": [{"base_seed", "arm_seed", "base_only", "arm_only", "p"}], "gap",
+  "significant_for_arm", "significant_against_arm", "verdict"}`.
+- No `main`, no file I/O.
+
+### Tests (literal; Claude commits these red): `tests/test_phase08_rules.py`
+
+```python
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).parents[1] / f"scripts/{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+R = load("phase08_rules")
+
+
+def sig(base_only, arm_only):
+    return {"base_only": base_only, "arm_only": arm_only, "p": 0.01}
+
+
+def ns(base_only, arm_only):
+    return {"base_only": base_only, "arm_only": arm_only, "p": 0.5}
+
+
+def success_map(n_true, n=150, first=1380000):
+    return {first + i: i < n_true for i in range(n)}
+
+
+def test_need_for():
+    assert [R.need_for(k) for k in (2, 3, 6)] == [2, 2, 4]
+
+
+def test_v2_improvement_needs_margin_count_and_no_reversal():
+    assert R.rule_v2([100] * 3, [120] * 3, [sig(1, 21)] * 2 + [ns(3, 5)])["verdict"] == "improvement"
+    assert R.rule_v2([100] * 3, [115] * 3, [sig(1, 21)] * 3)["verdict"] == "no difference shown"
+    assert R.rule_v2([100] * 3, [120] * 3, [sig(1, 21)] + [ns(3, 5)] * 2)["verdict"] == "no difference shown"
+    assert R.rule_v2([100] * 3, [120] * 3, [sig(1, 21)] * 2 + [sig(21, 1)])["verdict"] == "seed-dependent"
+
+
+def test_v2_margin_is_inclusive():
+    assert R.rule_v2([100] * 3, [116] * 3, [sig(1, 17)] * 3)["verdict"] == "improvement"
+
+
+def test_v2_worse_mirror_and_reversal():
+    assert R.rule_v2([120] * 3, [100] * 3, [sig(21, 1)] * 2 + [ns(5, 3)])["verdict"] == "worse"
+    assert R.rule_v2([120] * 3, [100] * 3, [sig(21, 1)] * 2 + [sig(1, 21)])["verdict"] == "seed-dependent"
+
+
+def test_v2_six_seeds_need_four():
+    assert R.rule_v2([100] * 6, [120] * 6, [sig(1, 21)] * 3 + [ns(3, 5)] * 3)["verdict"] == "no difference shown"
+    out = R.rule_v2([100] * 6, [120] * 6, [sig(1, 21)] * 4 + [ns(3, 5)] * 2)
+    assert out["verdict"] == "improvement" and out["need"] == 4 and out["significant_for_arm"] == 4
+
+
+def test_v2_seed_dependent_without_margin():
+    assert R.rule_v2([100] * 3, [101] * 3, [sig(1, 21), sig(21, 1), ns(3, 3)])["verdict"] == "seed-dependent"
+
+
+def test_p_exactly_005_is_not_significant():
+    edge = {"base_only": 1, "arm_only": 21, "p": 0.05}
+    assert R.rule_v2([100] * 3, [120] * 3, [edge] * 3)["verdict"] == "no difference shown"
+
+
+def test_v1_ignores_reversals():
+    rows = [sig(1, 21)] * 2 + [sig(21, 1)]
+    assert R.rule_v1([100] * 3, [120] * 3, rows)["verdict"] == "improvement"
+    assert R.rule_v1([100] * 3, [115] * 3, rows)["verdict"] == "no difference shown"
+    assert R.rule_v1([120] * 3, [100] * 3, [sig(21, 1)] * 2 + [sig(1, 21)])["verdict"] == "worse"
+
+
+def test_rule_outputs():
+    out = R.rule_v2([100, 110, 90], [120, 130, 110], [sig(1, 21)] * 3)
+    assert out["base_mean"] == 100 and out["arm_mean"] == 120 and out["failures_below"] == 20
+    assert out["significant_for_arm"] == 3 and out["significant_against_arm"] == 0 and out["need"] == 2
+
+
+def test_rule_rejects_length_mismatch():
+    with pytest.raises(ValueError):
+        R.rule_v2([100] * 3, [120] * 2, [sig(1, 21)] * 3)
+    with pytest.raises(ValueError):
+        R.rule_v1([100] * 3, [120] * 3, [sig(1, 21)] * 2)
+
+
+def test_cross_pairings_counts_every_pair():
+    base = {0: success_map(140), 1: success_map(140)}
+    arm = {0: success_map(100), 1: success_map(100), 2: success_map(100)}
+    out = R.cross_pairings(base, arm)
+    assert [(p["base_seed"], p["arm_seed"]) for p in out["pairings"]] == [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)]
+    assert all(p["base_only"] == 40 and p["arm_only"] == 0 for p in out["pairings"])
+    assert out["significant_against_arm"] == 6 and out["verdict"] == "worse" and out["gap"] == -40
+
+
+def test_cross_pairings_one_reverse_pair_blocks_verdict():
+    out = R.cross_pairings({0: success_map(140), 1: success_map(100)}, {0: success_map(120)})
+    assert out["significant_for_arm"] == 1 and out["significant_against_arm"] == 1
+    assert out["verdict"] == "no difference shown"
+
+
+def test_cross_pairings_better():
+    out = R.cross_pairings({0: success_map(100)}, {0: success_map(120), 1: success_map(118)})
+    assert out["verdict"] == "better" and out["gap"] == 19
+
+
+def test_cross_pairings_p_uses_nav_compare():
+    nav = load("nav_compare")
+    out = R.cross_pairings({0: success_map(130)}, {0: success_map(120)})
+    assert out["pairings"][0]["p"] == nav.mcnemar_exact(10, 0)
+
+
+def test_cross_pairings_rejects_different_layouts():
+    with pytest.raises(ValueError):
+        R.cross_pairings({0: success_map(10)}, {0: success_map(10, first=1370000)})
+```
+
+Red: `FileNotFoundError` / `No such file ... phase08_rules.py` at collection. Commit `Add failing phase 08
+rules tests`.
+
+### Delegation block (to Qwen)
+
+Create `scripts/phase08_rules.py` exactly as the Interfaces block says (module docstring one line; each
+function with a one-line docstring). Edit no other file. Do not add a `main`.
+
+### Acceptance
+
+`pytest.sh tests/test_phase08_rules.py` all pass (15); full suite = T2 + 15. Known-bad selftest of the
+scoring is not needed beyond the mutants below, since these tests are the known-good/bad set.
+
+### Known-bads (Claude, `/tmp/p08-t4`)
+
+1. v2 drops `against == 0` from improvement. 2. `p <= 0.05`. 3. `need` fixed at 2. 4. `margin` compared
+with `>`. 5. `cross_pairings` pairs only equal seeds. 6. `cross_pairings` `gap` sign reversed.
+7. `rule_v1` counts reversals (behaves as v2). Each must fail at least one test.
+
+## T5 — `scripts/calibration_variant.py` (tests Claude, code Qwen)
+
+### Interfaces
+
+```python
+# scripts/calibration_variant.py
+import argparse
+import math
+from pathlib import Path
+
+import torch
+
+def same(x, y) -> bool
+def differing_keys(a: dict, b: dict) -> set
+def write_variant(source, output, threshold=1.0) -> set
+def planner_calibration_problems(checkpoint: dict) -> list
+def main(argv=None) -> int
+```
+
+- `same`: tensors → `isinstance` both, equal dtype and shape and `torch.equal`; dicts → same key set and
+  `same` for every key; lists/tuples → same type, length and `same` elementwise; anything else → `x == y`.
+- `differing_keys(a, b)`: the set of top-level keys present in only one of them or whose values are not
+  `same`.
+- `write_variant`: `FileExistsError` if `output` exists (nothing written). Loads `source` with
+  `torch.load(source, map_location="cpu", weights_only=True)`; `ValueError` if `"collision_a"` is
+  missing (nothing written). Writes a shallow copy with `risk_threshold = float(threshold)` via
+  `torch.save`, re-loads the written file the same way, and returns `differing_keys(source_ckpt,
+  reloaded)`.
+- `planner_calibration_problems(checkpoint)`: returns a list of strings, empty when all hold:
+  `checkpoint.get("calibration", {}).get("regime") == "planner"`; `collision_a` present, finite and > 0;
+  `collision_b` present and finite; `risk_threshold` present, finite and 0 < t < 1. Never raises for a
+  missing key.
+- `main(argv)`: `calibration_variant.py SOURCE OUTPUT [--threshold FLOAT]` (default 1.0) calls
+  `write_variant`, prints `changed: <sorted keys>`, returns 0 if the result is exactly
+  `{"risk_threshold"}` or (threshold equal to the source's) an empty set, else 1.
+
+### Tests (literal; Claude commits these red): `tests/test_calibration_variant.py`
+
+```python
+import importlib.util
+import math
+from pathlib import Path
+
+import pytest
+import torch
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).parents[1] / f"scripts/{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+V = load("calibration_variant")
+
+
+def ckpt(**over):
+    base = {"model": {"w": torch.arange(6.).reshape(2, 3), "b": torch.zeros(2)}, "config": {"d_model": 64},
+            "collision_a": 0.418, "collision_b": -1.13, "risk_threshold": 0.4,
+            "calibration": {"regime": "planner", "nan_masked": 0, "transitions": 10}}
+    base.update(over)
+    return base
+
+
+def reload(path):
+    return torch.load(path, map_location="cpu", weights_only=True)
+
+
+def test_variant_changes_only_the_threshold(tmp_path):
+    torch.save(ckpt(), tmp_path / "src.pt")
+    changed = V.write_variant(tmp_path / "src.pt", tmp_path / "v.pt")
+    out = reload(tmp_path / "v.pt")
+    assert changed == {"risk_threshold"}
+    assert out["risk_threshold"] == 1.0 and isinstance(out["risk_threshold"], float)
+    assert out["collision_a"] == 0.418 and out["collision_b"] == -1.13
+    assert torch.equal(out["model"]["w"], torch.arange(6.).reshape(2, 3))
+    assert V.differing_keys(reload(tmp_path / "src.pt"), out) == {"risk_threshold"}
+
+
+def test_variant_threshold_argument(tmp_path):
+    torch.save(ckpt(), tmp_path / "src.pt")
+    V.write_variant(tmp_path / "src.pt", tmp_path / "v.pt", threshold=0.7)
+    assert reload(tmp_path / "v.pt")["risk_threshold"] == 0.7
+
+
+def test_variant_refuses_existing_output(tmp_path):
+    torch.save(ckpt(), tmp_path / "src.pt")
+    (tmp_path / "v.pt").write_bytes(b"keep")
+    with pytest.raises(FileExistsError):
+        V.write_variant(tmp_path / "src.pt", tmp_path / "v.pt")
+    assert (tmp_path / "v.pt").read_bytes() == b"keep"
+
+
+def test_variant_refuses_uncalibrated(tmp_path):
+    source = ckpt()
+    del source["collision_a"]
+    torch.save(source, tmp_path / "src.pt")
+    with pytest.raises(ValueError):
+        V.write_variant(tmp_path / "src.pt", tmp_path / "v.pt")
+    assert not (tmp_path / "v.pt").exists()
+
+
+def test_differing_keys_sees_tensor_nested_and_missing_changes():
+    a = ckpt()
+    b = ckpt(model={"w": torch.arange(6.).reshape(2, 3) + 1e-6, "b": torch.zeros(2)})
+    assert V.differing_keys(a, b) == {"model"}
+    c = ckpt(calibration={"regime": "teacher", "nan_masked": 0, "transitions": 10})
+    assert V.differing_keys(a, c) == {"calibration"}
+    d = ckpt()
+    del d["config"]
+    assert V.differing_keys(a, d) == {"config"}
+    e = ckpt(model={"w": torch.arange(6.).reshape(2, 3).double(), "b": torch.zeros(2)})
+    assert V.differing_keys(a, e) == {"model"}
+    assert V.differing_keys(a, ckpt()) == set()
+
+
+def test_planner_calibration_problems():
+    assert V.planner_calibration_problems(ckpt()) == []
+    assert V.planner_calibration_problems(ckpt(calibration={"transitions": 10}))
+    for bad in (dict(collision_a=0.0), dict(collision_a=-0.4), dict(collision_a=math.nan),
+                dict(collision_b=math.inf), dict(risk_threshold=0.0), dict(risk_threshold=1.0),
+                dict(risk_threshold=math.nan)):
+        assert V.planner_calibration_problems(ckpt(**bad)), bad
+    assert V.planner_calibration_problems({"model": {}})
+
+
+def test_cli(tmp_path):
+    torch.save(ckpt(), tmp_path / "src.pt")
+    assert V.main([str(tmp_path / "src.pt"), str(tmp_path / "v.pt")]) == 0
+    assert reload(tmp_path / "v.pt")["risk_threshold"] == 1.0
+    assert V.main([str(tmp_path / "src.pt"), str(tmp_path / "w.pt"), "--threshold", "0.4"]) == 0
+```
+
+Red: missing module at collection. Commit `Add failing calibration variant tests`.
+
+### Delegation block, acceptance, known-bads
+
+Qwen creates `scripts/calibration_variant.py` per the Interfaces; edits nothing else. Acceptance: 7
+tests pass; full suite = T4 + 7. Known-bads (`/tmp/p08-t5`): (1) variant also rewrites `collision_b`;
+(2) no `FileExistsError` check; (3) `same` uses `torch.allclose`; (4) `same` ignores dtype; (5)
+`planner_calibration_problems` accepts threshold 1.0; (6) accepts a missing regime; (7) `differing_keys`
+ignores keys missing on one side. Each must fail a test.
+
+## T6 — `scripts/pcal_mechanism.py` (tests Claude, code Qwen)
+
+### Interfaces
+
+```python
+# scripts/pcal_mechanism.py
+import csv
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from nav_compare import parse_bool  # noqa: E402
+
+RAW = ("raw_a0", "raw_a1", "raw_a2", "raw_a3")
+
+def read_csv(path) -> list                      # list of dicts, csv.DictReader
+def timeout_course_shares(steps_rows, episodes_rows, zero_eps=0.05) -> list
+def durations_both_success(base_episodes, arm_episodes) -> list
+```
+
+- `timeout_course_shares`: for every episode row with `parse_bool(row["timeout"])`, in increasing
+  `layout_id`: `rows` = number of step rows with that `layout_id` (compared as int); `ValueError` if 0.
+  Returns `{"layout_id": int, "rows": rows, "fallback_share": int(row["fallbacks_risk"]) / rows,
+  "near_zero_share": (number of those step rows with max(abs(float(r[c])) for c in RAW) < zero_eps) /
+  rows}`. Only `raw_a*` columns are read, never `a0..a3`.
+- `durations_both_success(base, arm)`: `ValueError` if the two layout_id sets differ; else
+  `[(layout_id, float(base duration_s), float(arm duration_s))]` for layouts where both `success` are
+  True, in increasing layout_id.
+
+### Tests (literal; Claude commits these red): `tests/test_pcal_mechanism.py`
+
+```python
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).parents[1] / f"scripts/{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+M = load("pcal_mechanism")
+
+
+def step(layout, *raw):
+    return {"layout_id": str(layout), "raw_a0": str(raw[0]), "raw_a1": str(raw[1]),
+            "raw_a2": str(raw[2]), "raw_a3": str(raw[3])}
+
+
+def ep(layout, success, timeout, fallbacks_risk=0, duration=10.0):
+    return {"layout_id": str(layout), "success": str(success), "timeout": str(timeout),
+            "collision": str(not success and not timeout), "fallbacks_risk": str(fallbacks_risk),
+            "duration_s": str(duration)}
+
+
+def test_shares_only_for_timeouts():
+    steps = ([step(1, 0, 0, 0, 0)] * 4 + [step(1, 0.5, 0, 0, 0)] * 6
+             + [step(2, 0.01, -0.04, 0.0, 0.049)] * 5 + [step(3, 1, 1, 1, 1)] * 3)
+    eps = [ep(2, False, True, fallbacks_risk=0), ep(1, False, True, fallbacks_risk=2), ep(3, True, False)]
+    out = M.timeout_course_shares(steps, eps)
+    assert out == [{"layout_id": 1, "rows": 10, "fallback_share": 0.2, "near_zero_share": 0.4},
+                   {"layout_id": 2, "rows": 5, "fallback_share": 0.0, "near_zero_share": 1.0}]
+
+
+def test_near_zero_threshold_is_strict_and_absolute():
+    steps = [step(1, -0.05, 0, 0, 0), step(1, 0, 0, 0, -0.0499)]
+    assert M.timeout_course_shares(steps, [ep(1, False, True)])[0]["near_zero_share"] == 0.5
+    assert M.timeout_course_shares(steps, [ep(1, False, True)], zero_eps=0.1)[0]["near_zero_share"] == 1.0
+
+
+def test_timeout_without_steps_is_an_error():
+    with pytest.raises(ValueError):
+        M.timeout_course_shares([step(2, 0, 0, 0, 0)], [ep(1, False, True)])
+
+
+def test_shares_use_raw_not_applied_actions():
+    row = step(1, 0, 0, 0, 0) | {"a0": "0.9", "a1": "0.9", "a2": "0.9", "a3": "0.9"}
+    assert M.timeout_course_shares([row], [ep(1, False, True)])[0]["near_zero_share"] == 1.0
+
+
+def test_durations_both_success():
+    base = [ep(1, True, False, duration=10.0), ep(2, True, False, duration=12.0), ep(3, False, True)]
+    arm = [ep(3, True, False, duration=9.0), ep(1, True, False, duration=15.0), ep(2, False, False)]
+    assert M.durations_both_success(base, arm) == [(1, 10.0, 15.0)]
+    with pytest.raises(ValueError):
+        M.durations_both_success(base, arm[:2])
+
+
+def test_read_csv(tmp_path):
+    (tmp_path / "e.csv").write_text("layout_id,timeout\n7,True\n")
+    assert M.read_csv(tmp_path / "e.csv") == [{"layout_id": "7", "timeout": "True"}]
+```
+
+Red: missing module. Commit `Add failing pcal mechanism tests`. Qwen creates the file only.
+Acceptance: 6 pass; full suite = T5 + 6. Known-bads (`/tmp/p08-t6`): (1) reads `a0..a3`; (2) `<=`
+instead of `<`; (3) no `abs`; (4) fallback share divided by all step rows of the flight; (5) unsorted
+output; (6) `durations_both_success` without the layout-set check. Each must fail a test.
+
+---
+
+## T7 — seeds 3–5: training, calibration, pcal (Claude)
+
+Paths: `R8W=runs/phase08/world`; outputs `$R8W/tf-small/seed$s/{world.pt,world-cal.pt}`,
+`$R8W/tf-small-r22/seed$s/{world.pt,world-cal.pt}`, `$R8W/tf-small-pcal/seed$s/world-pcal.pt`, s ∈ {3,4,5}.
+
+1. **Scripts.** `_scripts/p08/train_tf.sh <seed> <out>` = `_scripts/p06/train.sh` (size small; flags
+   exactly as spec §3.3, including `--rollout-steps 5`) with the p08 header. `_scripts/p08/train_r22.sh`
+   = `_scripts/p07/train_r22.sh` with the p08 header. Both refuse an existing output.
+2. **Recipe check** `_scripts/p08/check_recipe.py <new training.json> <reference training.json>`: open
+   seed 0's `training.json` first and list the keys that record the command's arguments; compare all of
+   them except `seed` and output paths; print the compared keys. References: `$TF6/tf-small/seed0` for
+   `tf-small`, `runs/phase07/world/tf-small-r22/seed0` for r22. Known-good: phase 06 seed 1 against seed 0
+   passes. Known-bad: a copy with `train_transitions` changed fails; a `tf-small` file checked against the
+   r22 reference fails (rollout settings differ).
+3. **Live smoke 2.** One epoch (`--epochs 1`) of each recipe for seed 3 to `/tmp/p08-t7/`; each loads with
+   `dreamnav.model.load_world_model`; `check_recipe.py` passes except for `epochs` (recorded).
+4. **Training.** Six runs in parallel (`train_all.sh`), one thread each. Record per run: best epoch,
+   stopped epoch, seconds, `best_val_loss`. Then `check_recipe.py` for all six.
+5. **Teacher calibration** of all six: `calibrate --world <dir>/world.pt --data $VAL4 --output
+   <dir>/world-cal.pt` (as `_scripts/p07/t7_train.sh`). Record a, b, threshold.
+6. **pcal fits** for `tf-small` seeds 3–5: `calibrate --regime planner --world $R8W/tf-small/seed$s/world.pt
+   --data $VALC --output $R8W/tf-small-pcal/seed$s/world-pcal.pt`.
+7. **pcal check** `_scripts/p08/pcal_check8.py <world-pcal.pt> <world.pt>`: loads the checkpoint
+   (`weights_only=True`), requires `planner_calibration_problems(ckpt) == []`
+   (`scripts/calibration_variant.py`), then loads the model with `load_world_model`, reads episodes with
+   `dreamnav.calibrate._read_validation_data(checkpoint, VALC)`, runs
+   `dreamnav.planner_regime.imagined_logits(model, episodes)` and requires ≥ 99 % finite logits. Known-good:
+   `runs/phase07/world/tf-small-pcal/seed0/world-pcal.pt` passes. Known-bad: `$TF6/tf-small/seed0/world-cal.pt`
+   fails (regime not planner).
+8. **Live smoke 3.** The seed 3 pcal fit is run a second time to `/tmp/p08-t7/pcal3b.pt`;
+   `$S7/compare_ckpt.py` finds them equal.
+
+Acceptance: six `world-cal.pt` and three `world-pcal.pt` exist; recipe and pcal checks pass with
+known-good/bad recorded; smokes 2–3 recorded. Commit the status row (`Record phase 08 training`).
+
+## T8 — flight scripts and smoke flights (Claude)
+
+1. **`_scripts/p08/fly.sh <NAME>`**, from phase 07's `fly.sh`. Constants: `PRED=<T3 SHA>`. Names and
+   routing (anything else exit 8):
+
+   | NAME | checkpoint | controller | span |
+   |---|---|---|---|
+   | `gru-{A,B,C}-seed{0,1,2}` | `$L5/seed$s/world-cal.pt` | A `mpc`, B `mpc+subgoal`, C `mpc+veto` | fresh |
+   | `tf-small-seed{0..5}-B` | s ≤ 2 `$TF6/tf-small/seed$s/world-cal.pt`; else `$R8W/tf-small/seed$s/world-cal.pt` | `mpc+subgoal` | fresh |
+   | `tf-small-r22-seed{0..5}-B` | s ≤ 2 `$R7/world/tf-small-r22/seed$s/world-cal.pt`; else `$R8W/tf-small-r22/seed$s/world-cal.pt` | `mpc+subgoal` | fresh |
+   | `tf-small-pcal-seed{0..5}-B` | s ≤ 2 `$R7/world/tf-small-pcal/seed$s/world-pcal.pt`; else `$R8W/tf-small-pcal/seed$s/world-pcal.pt` | `mpc+subgoal` | fresh |
+   | `{pcal,tf-small}-nofb-seed{0,1,2}-M` | `$R8/stage-m/<variant>/seed$s/world.pt` | `mpc+subgoal` | stage M |
+
+   Fresh: `--layout-offset 380000 --episodes 150`, output `$R8/<NAME>`. Stage M: `--layout-offset 370000
+   --episodes 75`, output `$R8/stage-m/<NAME>`. All: `--scenario challenge --split val --seed 0 --stop-table
+   $ST --step-log`. `SMOKE=1` overrides to `--layout-offset 950000 --episodes 5`, output
+   `/tmp/p08-smoke/<NAME>`. Latency gate (phase 07 exit 9): the bench row of seed 0 of the source model
+   (r22 → `$R7/bench-r22.json`, gru (arms A, B, C) → its row of `runs/phase06/bench.json` as phase 07 `fly.sh`, `tf-small` / pcal / nofb → `tf-small` seed 0's
+   row of `runs/phase06/bench.json`). Refusals: output exists (3), `dreamnav` or `scripts` dirty (5),
+   `PRED` not an ancestor (6), unknown name (8), gate (9). `DRY=1` prints `CKPT CONTROLLER OFFSET EPISODES
+   OUT` and exits 0.
+2. **Routing check** `_scripts/p08/route_check.sh`: `DRY=1` for all 33 names against a literal expected
+   table in the script; known-bad names `tf-small-seed6-B`, `gru-D-seed0`, `gru-B-seed3` exit 8. Refusals 3,
+   5 and 6 are each triggered once (existing dir; a scratch-dirty `scripts/`; a fake `PRED`) and the exit
+   codes recorded.
+3. **`_scripts/p08/check_flight.py <dir> <first> <n>`**: `episodes.csv` has n rows, the layout_id set is
+   exactly `range(first, first + n)`, `summary.json`'s `layout_seed_start == first`. Known-good:
+   `runs/phase07/gru-seed0-B 1370000 75`. Known-bad: the same with `1380000`, and with `74`.
+4. **`_scripts/p08/fly_batch.sh <names-file>`**: `xargs -P 4` (or `-P 1` if T1 failed) over the names,
+   each `fly.sh NAME`, appending `flew NAME rc=<rc> <time>` to `~/p08-logs/batch.out`; never stops the
+   other flights on one failure.
+5. **Live smoke 5.** `SMOKE=1` flights of `gru-A-seed0`, `gru-C-seed0`, `gru-B-seed0`,
+   `tf-small-r22-seed3-B` (latency-gate mapping for a new seed), `tf-small-pcal-seed3-B`: rc 0 and
+   `check_flight.py /tmp/p08-smoke/<NAME> 1950000 5` passes for each.
+
+Acceptance: routing table, refusals, `check_flight.py` known-good/bad and smoke 5 recorded. Copy the
+scripts into `docs/phases/08-replication-seeds-pcal/artifacts/`; commit `Add phase 08 flight scripts`.
+
+## T9 — evidence flights (Claude)
+
+`_scripts/p08/t9_names.txt`, in this order (droppables last, drop item 1 at the very end):
+`gru-B-seed0..2`, `gru-A-seed0..2`, `tf-small-seed0..5-B`, `tf-small-r22-seed0..5-B`,
+`tf-small-pcal-seed0..2-B`, `gru-C-seed0..2`, `tf-small-pcal-seed3..5-B`.
+
+1. `fly_batch.sh t9_names.txt` (four at a time per T1).
+2. **Live smoke 7.** Every flown name has rc 0 and passes `check_flight.py $R8/<NAME> 1380000 150`; a
+   script asserts all flown `episodes.csv` have the identical sorted layout list.
+3. If a drop is invoked, record which names were not flown and why under Deviations.
+
+Acceptance: 27 (or fewer per the drop order) flights verified. Copy the summaries' success / collision
+/ timeout counts into the status row. Commit `Record phase 08 flights`.
+
+## T10 — stage M (Claude)
+
+1. **Variants.** `python scripts/calibration_variant.py <src> $R8/stage-m/<variant>/seed$s/world.pt`
+   for `pcal-nofb` (src `$R7/world/tf-small-pcal/seed$s/world-pcal.pt`) and `tf-small-nofb` (src
+   `$TF6/tf-small/seed$s/world-cal.pt`), s = 0–2. Each prints `changed: ['risk_threshold']`.
+2. **Live smoke 6.** `SMOKE=1 fly.sh pcal-nofb-seed0-M`: rc 0 and `fallbacks_risk == 0` on all 5 rows.
+3. **Flights.** `fly_batch.sh` over the six `-M` names; `check_flight.py <dir> 1370000 75` for each.
+4. **M-log** `_scripts/p08/mlog.py` (refuses unless `PRED` is an ancestor, exit 6): for each seed 0–2,
+   `timeout_course_shares` on `runs/phase07/tf-small-pcal-seed$s-B` (also at `zero_eps` 0.02 and 0.10),
+   `durations_both_success(tf-small, pcal)`, the last-100-row `min_range` of each pcal timeout, and the
+   paired nav_compare of each variant against its source flight (`runs/phase07/<source>-seed$s-B`).
+   Writes `$R8/stage-m/mlog.json`. Known-good: run on phase 07's flights produces 39 timeout records in
+   total (18 + 3 + 18). Known-bad: run with `PRED` set to a non-ancestor exits 6.
+5. **M-risk** `_scripts/p08/mrisk.py` (same refusal): for seeds 0–2, `imagined_logits` of
+   `$TF6/tf-small/seed$s/world.pt` on `VALC` (mode `subgoal`), lower median (`torch.median`) of `sigmoid(a z + b)` over finite,
+   label-0 steps under the teacher (`world-cal.pt`) and pcal (`world-pcal.pt`) a, b, and `(1 − median)^10`.
+   Writes `$R8/stage-m/mrisk.json`. Known-good: with a = 1, b = 0 its median equals `sigmoid(torch.median(z))`
+   over the same steps (monotone map, lower median is an element) to 1e-6. Known-bad: swapping the label mask (label-1 steps) changes the medians.
+
+Acceptance: variants, smoke 6, six flights, `mlog.json`, `mrisk.json` recorded. Commit `Record phase 08
+stage M`.
+
+## T11 — score, results, gates (Claude)
+
+1. **`_scripts/p08/score8.py`** (`--selftest` and run). Builds per-seed success maps from
+   `episodes.csv`, `nav_compare` pair files (`compare-<base>-vs-<arm>-seed<s>.json`, written by the script
+   via `scripts/nav_compare.py`) for same-lineage pairs, and applies `phase08_rules`:
+   - R1: r22 vs `tf-small` seeds 3–5 (rule v2 and v1; R1a mean, R1b any of 3–5 significant against);
+     descriptive lines for seeds 0–2 and 0–5.
+   - R2a–c: pcal timeouts / collisions per seed, rule v2 success verdict, seeds 0–5 (k = 3 if dropped).
+   - R3, R4: `gru-B` vs `gru-A`, `gru-C` vs `gru-A`, rule v2.
+   - R5–R9 descriptive (R6, R8 via `cross_pairings`; R9 against `runs/phase07/<name>/episodes.csv`).
+   - M1–M6 from `mlog.json`; M4 from `mrisk.json`; attribution per spec §4.
+   Selftest known-good / known-bad: a synthetic set where R1b is constructed true and one where it is
+   false, and the same for M1 and M2; a mutant that scores R1 on seeds 0–5 must fail the selftest.
+   Writes `docs/phases/08-replication-seeds-pcal/artifacts/score.json`.
+2. **`results.md`** in phase 07's shape, wording rules of spec §4 (never "ruled out"; descriptive vs
+   confirmatory labelled; deviations disclosed). Tables only, no figure.
+3. **Part 17 outcomes** appended under part 17 in `predictions.md` (held / failed with the deciding
+   number).
+4. **Gates**, after the last change: full suite (= T6 count); `golden_fly.sh $G8/gru-B-final` equals
+   `$G/gru-B`; `git diff 877a702 -- dreamnav/` is empty (so training and calibration goldens are not
+   rerun; if it is not empty, rerun phase 07 `t0_goldens.sh` comparisons); `python tools/port-guard.py`
+   (in `C:\Users\Palomar\Documents\Individual Projects`) has no finding for this project; `git status`
+   clean except `?? .claude/`.
+
+Commit `Record phase 08 results and final gates`. The merge to local main waits for the user.
+
+---
+
+## Time
+
+| Task | Wall estimate |
+|---|---|
+| T0–T3 | about 1 h |
+| T4–T6 (three delegations, reviews, mutants) | about 2 h |
+| T7 | about 45 min (17 min training, 15 min calibrations, smokes) |
+| T8 | about 30 min |
+| T9 | about 2 h four at a time (5.2 h serial if T1 fails) |
+| T10 | about 1.25 h |
+| T11 | about 1.5 h |
+| **Total** | **about 9 h** (about 12 h if T1 forces serial flights) |
+
+## Review log
+
+Pending (adversarial plan review of rev 1).
+
+## Deviations / takeovers
+
+(none yet)
