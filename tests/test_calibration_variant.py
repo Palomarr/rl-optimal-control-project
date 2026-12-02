@@ -104,3 +104,48 @@ def test_cli_fails_when_more_or_nothing_changed(tmp_path, monkeypatch):
     assert V.main([str(tmp_path / "src.pt"), str(tmp_path / "x.pt")]) == 1
     monkeypatch.setattr(V, "write_variant", lambda *a, **k: set())
     assert V.main([str(tmp_path / "src.pt"), str(tmp_path / "y.pt"), "--threshold", "1.0"]) == 1
+
+
+# T5 mutant-battery additions (2026-12-01): the plan's 1e-6 fixture does not separate torch.equal from
+# torch.allclose (the change at element 0 exceeds allclose's atol), so known-bad 3 survived.
+
+def test_same_has_no_tolerance():
+    a, b = torch.tensor([1000.0]), torch.tensor([1000.001])
+    assert torch.allclose(a, b) and not torch.equal(a, b)
+    assert not V.same(a, b)
+    assert V.differing_keys(ckpt(model={"w": a}), ckpt(model={"w": b})) == {"model"}
+
+
+def test_same_containers_are_strict():
+    assert not V.same([1, 2], (1, 2))
+    assert V.same([1, 2], [1, 2]) and V.same((1, 2), (1, 2))
+    assert not V.same({"a": 1}, {"a": 1, "b": 2})
+    assert not V.same({"a": 1, "b": 2}, {"a": 1})
+
+
+# T5 review additions (2026-12-01)
+
+def test_write_variant_verifies_the_file_on_disk(tmp_path, monkeypatch):
+    torch.save(ckpt(), tmp_path / "src.pt")
+    real = torch.save
+    monkeypatch.setattr(V.torch, "save", lambda obj, f: real({k: v for k, v in obj.items() if k != "collision_b"}, f))
+    assert V.write_variant(tmp_path / "src.pt", tmp_path / "v.pt") == {"risk_threshold", "collision_b"}
+
+
+@pytest.mark.parametrize("bad", ["nan", "inf", "-0.2", "0"])
+def test_cli_rejects_bad_threshold(tmp_path, bad):
+    torch.save(ckpt(), tmp_path / "src.pt")
+    assert V.main([str(tmp_path / "src.pt"), str(tmp_path / "v.pt"), "--threshold", bad]) == 2
+    assert not (tmp_path / "v.pt").exists()
+
+
+def test_cli_removes_output_when_more_changed(tmp_path, monkeypatch):
+    torch.save(ckpt(), tmp_path / "src.pt")
+
+    def fake(source, output, threshold=1.0):
+        Path(output).write_bytes(b"bad")
+        return {"risk_threshold", "collision_b"}
+
+    monkeypatch.setattr(V, "write_variant", fake)
+    assert V.main([str(tmp_path / "src.pt"), str(tmp_path / "x.pt")]) == 1
+    assert not (tmp_path / "x.pt").exists()

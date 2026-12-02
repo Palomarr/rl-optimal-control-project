@@ -16,7 +16,7 @@ State lives in the status table below; update it in the same commit that closes 
 | T3 | Predictions part 17 → `PRED` | Claude | done 2026-12-01: `_scripts/p08/add_part17.py` appended part 17 (set-up paragraph + spec §4 verbatim, checked as a byte substring of the spec; CRLF kept; a rerun refuses with `AssertionError: b'17'`). `git diff PRED~1 PRED --stat`: only `predictions.md` (+122); PRED descends from `70e42e2` |
 | PRED | full SHA of the part 17 commit (written into `fly.sh`, `mlog.py`, `mrisk.py`) | Claude | `a0cece08a881a9646650433d6e5866a6e56b1b2c` |
 | T4 | `scripts/phase08_rules.py` (rules v1/v2, cross-pairings) | tests Claude, code Qwen | done 2026-12-01: red `FileNotFoundError` (18 tests, `66a2cdb`); Qwen diff 1 passed 18 and the plan's 7 mutants. Independent review: margin compared on float means (an exact 16 gap computes as 15.999999999999986) and 6 surviving mutants; 10 review tests added red (`cf47637`: 6 failed on diff 1); Qwen re-delegation with a literal block (`Fraction` means, empty-dict `ValueError`, `need` returned) correct on first try. 28/28 pass; 18/18 mutants killed in `/tmp/p08-t4` (`_scripts/p08/t4_mutants.py`); full suite 608 (= 580 + 28) |
-| T5 | `scripts/calibration_variant.py` (threshold variants, planner-calibration check) | tests Claude, code Qwen | todo |
+| T5 | `scripts/calibration_variant.py` (threshold variants, planner-calibration check) | tests Claude, code Qwen | done 2026-12-01: red `FileNotFoundError` (8 tests, `4485ad3`); Qwen diff correct on review. Mutant battery: plan known-bad 3 (`allclose`) and 2 extras survived the plan tests, so 2 tests added; independent review (no blockers; ran on real pcal, teacher and GRU checkpoints) added 3 tests + 4 parametrised cases (red: 5 failed), folded by Claude. 16/16 pass; 22/22 mutants killed in `/tmp/p08-t5` (`_scripts/p08/t5_mutants.py`); full suite 624 (= 608 + 16) |
 | T6 | `scripts/pcal_mechanism.py` (M-log per-course shares, durations) | tests Claude, code Qwen | todo |
 | T7 | Train seeds 3–5 (`tf-small`, r22), teacher calibrations, pcal fits + checks | Claude | todo |
 | T8 | `_scripts/p08/fly.sh`, `check_flight.py`, `fly_batch.sh`; smoke flights | Claude | todo |
@@ -435,6 +435,8 @@ def main(argv=None) -> int
   `write_variant` through the module attribute (so a test can replace it), prints `changed: <sorted
   keys>`, and returns 0 if the result is exactly `{"risk_threshold"}`, or if it is empty **and** the
   source's `risk_threshold` (loaded with `weights_only=True`) equals the requested threshold; else 1.
+  *(T5 review)* Before writing, `main` returns 2 (nothing written) unless `math.isfinite(t) and 0 < t <= 1`;
+  when it returns 1 it deletes the output file.
 
 ### Tests (literal; Claude commits these red): `tests/test_calibration_variant.py`
 
@@ -552,7 +554,7 @@ Red: missing module at collection. Commit `Add failing calibration variant tests
 ### Delegation block, acceptance, known-bads
 
 Qwen creates `scripts/calibration_variant.py` per the Interfaces; edits nothing else. Acceptance: 8
-tests pass; full suite = T4 + 8. Known-bads (`/tmp/p08-t5`): (1) variant also rewrites `collision_b`;
+tests pass (16 after the T5 additions); full suite = T4 + 16. Known-bads (`/tmp/p08-t5`): (1) variant also rewrites `collision_b`;
 (2) no `FileExistsError` check; (3) `same` uses `torch.allclose`; (4) `same` ignores dtype; (5)
 `planner_calibration_problems` accepts threshold 1.0; (6) accepts a missing regime; (7) `differing_keys`
 ignores keys missing on one side; (8) `main` returns 0 for any non-empty result; (9) `main` returns 0
@@ -765,6 +767,8 @@ scripts into `docs/phases/08-replication-seeds-pcal/artifacts/`; commit `Add pha
 `gru-B-seed0..2`, `gru-A-seed0..2`, `tf-small-seed0..5-B`, `tf-small-r22-seed0..5-B`,
 `tf-small-pcal-seed0..2-B`, `gru-C-seed0..2`, `tf-small-pcal-seed3..5-B`.
 
+0. *(T5 review)* No nofb variant flies in T9; `planner_calibration_problems` (T7 step 7) is applied only to
+   the seed 3–5 `world-pcal.pt` files, never to a nofb variant.
 1. `nohup setsid bash $S/fly_batch.sh $S/t9_names.txt > ~/p08-logs/t9.out 2>&1 &` (four at a time per
    T1). Write the launch time and the deadline (Order section) into the status row first.
 2. **Live smoke 7.** Every flown name has rc 0 and passes `check_flight.py $R8/<NAME> 1380000 150`; a
@@ -779,6 +783,10 @@ Acceptance: 27 (or fewer per the drop order) flights verified. Copy the summarie
 1. **Variants.** `python scripts/calibration_variant.py <src> $R8/stage-m/<variant>/seed$s/world.pt`
    for `pcal-nofb` (src `$R7/world/tf-small-pcal/seed$s/world-pcal.pt`) and `tf-small-nofb` (src
    `$TF6/tf-small/seed$s/world-cal.pt`), s = 0–2. Each prints `changed: ['risk_threshold']`.
+   *(T5 review)* `mkdir -p $R8/stage-m/<variant>/seed$s` first. The T10 log records the sha256 of each
+   source checkpoint beside the sha256 of its variant. `planner_calibration_problems` is never applied to
+   the nofb variants (threshold 1.0 is outside its (0, 1) bound by design); `check_flight.py --nofb` checks
+   them instead.
 2. **Live smoke 6.** `SMOKE=1 fly.sh pcal-nofb-seed0-M`: rc 0 and `fallbacks_risk == 0` on all 5 rows.
 3. **Flights.** `fly_batch.sh` over the six `-M` names; `check_flight.py <dir> 1370000 75` for each.
 4. **M-log** `_scripts/p08/mlog.py` (refuses unless `PRED` is an ancestor, exit 6): for each seed 0–2,
@@ -879,3 +887,13 @@ Commit `Record phase 08 results and final gates`. The merge to local main waits 
   (accepted), the T4 interface amended (exact means, empty `cross_pairings` input, `need` returned), and two
   `score8` requirements were added to T11 (argument order of `nav_compare` pair files with a swapped-order
   known-bad; `parse_bool` on success cells).
+- **T5 test fixture fixed (Claude).** The plan's `differing_keys` fixture (`+ 1e-6` on `arange`) does not
+  separate `torch.equal` from `torch.allclose` (element 0 differs by more than `atol`), so known-bad 3
+  survived; two extra mutants (`same` ignoring list/tuple type and dict key sets) also survived. Two tests
+  added (`test_same_has_no_tolerance`, `test_same_containers_are_strict`); 17/17 mutants then killed.
+- **T5 review additions (plan amendment, folded by Claude, not re-delegated).** The independent review found
+  no blockers. Folded red first (5 failed): the on-disk re-load check is now tested (a `torch.save` that
+  drops `collision_b` must be reported); `main` refuses a threshold that is not finite or not in (0, 1]
+  with exit 2 and no output (`nan`, `inf`, `-0.2`, `0` tested); `main` deletes the output when it returns
+  1. T10 step 1 amended (`mkdir -p`, source and variant sha256 in the log, nofb variants never checked by
+  `planner_calibration_problems`); T9 note added. T5 has 16 tests (acceptance T4 + 16); 22/22 mutants killed.
