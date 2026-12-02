@@ -196,3 +196,55 @@ def test_differing_layout_sets_are_refused():
         rules.gap_closed(GRU, {0: shifted})
     with pytest.raises(ValueError):
         rules.t1(shifted, {0: smap(range(60)), 1: smap(range(60)), 2: smap(range(60))})
+
+
+def test_t4_a_negative_rho_never_holds():
+    rules = load()
+    screen = {6: 1, 7: 2, 8: 3, 9: 4, 10: 5, 11: 6}
+    result = rules.t4(screen, {6: 6, 7: 5, 8: 4, 9: 3, 10: 2, 11: 1}, s0_holds=True)
+    assert result["holds"] is False and result["rho"] == pytest.approx(-1)
+
+
+def test_t4_an_all_equal_vector_has_no_rho():
+    rules = load()
+    screen = {6: 1, 7: 2, 8: 3, 9: 4, 10: 5, 11: 6}
+    flat = {seed: 5 for seed in screen}
+    assert rules.t4(screen, flat, s0_holds=True) == {"rho": None, "holds": False}
+    assert rules.t4(screen, flat, s0_holds=False) == {"rho": None, "holds": None}
+
+
+def test_t4_needs_six_seeds():
+    rules = load()
+    five = {6: 1, 7: 2, 8: 3, 9: 4, 10: 5}
+    with pytest.raises(ValueError):
+        rules.t4(five, {6: 2, 7: 1, 8: 3, 9: 4, 10: 5}, s0_holds=True)
+
+
+def test_compound_refuses_parts_that_are_not_bools():
+    import numpy
+    rules = load()
+    with pytest.raises(ValueError):
+        rules.compound(t0=True, gate=True, parts=[True, numpy.bool_(True)])
+    with pytest.raises(ValueError):
+        rules.compound(t0=True, gate=True, parts=[True, {"holds": True}])
+
+
+def test_t1_needs_singles_0_1_2():
+    rules = load()
+    with pytest.raises(ValueError):
+        rules.t1(smap(range(100)), {0: smap(range(60)), 1: smap(range(60)), 3: smap(range(60))})
+
+
+def test_t5_needs_three_disjoint_seeds_each_on_the_same_layouts():
+    rules = load()
+    sel = {6: smap(range(100)), 7: smap(range(100)), 8: smap(range(100))}
+    rest = {9: smap(range(84)), 10: smap(range(84)), 11: smap(range(84))}
+    with pytest.raises(ValueError):
+        rules.t5(GRU, {6: sel[6], 7: sel[7]}, rest)
+    with pytest.raises(ValueError):
+        rules.t5(GRU, sel, {9: rest[9], 10: rest[10]})
+    with pytest.raises(ValueError):
+        rules.t5(GRU, sel, {8: rest[9], 10: rest[10], 11: rest[11]})
+    shifted = {layout + 1: ok for layout, ok in rest[9].items()}
+    with pytest.raises(ValueError):
+        rules.t5(GRU, sel, {9: shifted, 10: rest[10], 11: rest[11]})
