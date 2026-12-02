@@ -15,7 +15,7 @@ State lives in the status table below; update it in the same commit that closes 
 | T2 | Span smoke, registration of 1380000–1380149, `tests/test_phase08_ranges.py` | Claude | done 2026-12-01: red `KeyError: (1380000, 1380149)` recorded. Span smoke `150/150 generate with a route`; known-bad (`layout + 1`) fails `AssertionError: (1380000, 1380000)`. `_scripts/p08/register_ranges.py` applied; `check_ranges.py data --retired data/flights` exit 0; CRLF holds for `seed-ranges.md` and `planned-ranges.json`; range test passes; full suite 580 (= 579 + 1) |
 | T3 | Predictions part 17 → `PRED` | Claude | done 2026-12-01: `_scripts/p08/add_part17.py` appended part 17 (set-up paragraph + spec §4 verbatim, checked as a byte substring of the spec; CRLF kept; a rerun refuses with `AssertionError: b'17'`). `git diff PRED~1 PRED --stat`: only `predictions.md` (+122); PRED descends from `70e42e2` |
 | PRED | full SHA of the part 17 commit (written into `fly.sh`, `mlog.py`, `mrisk.py`) | Claude | `a0cece08a881a9646650433d6e5866a6e56b1b2c` |
-| T4 | `scripts/phase08_rules.py` (rules v1/v2, cross-pairings) | tests Claude, code Qwen | todo |
+| T4 | `scripts/phase08_rules.py` (rules v1/v2, cross-pairings) | tests Claude, code Qwen | done 2026-12-01: red `FileNotFoundError` (18 tests, `66a2cdb`); Qwen diff 1 passed 18 and the plan's 7 mutants. Independent review: margin compared on float means (an exact 16 gap computes as 15.999999999999986) and 6 surviving mutants; 10 review tests added red (`cf47637`: 6 failed on diff 1); Qwen re-delegation with a literal block (`Fraction` means, empty-dict `ValueError`, `need` returned) correct on first try. 28/28 pass; 18/18 mutants killed in `/tmp/p08-t4` (`_scripts/p08/t4_mutants.py`); full suite 608 (= 580 + 28) |
 | T5 | `scripts/calibration_variant.py` (threshold variants, planner-calibration check) | tests Claude, code Qwen | todo |
 | T6 | `scripts/pcal_mechanism.py` (M-log per-course shares, durations) | tests Claude, code Qwen | todo |
 | T7 | Train seeds 3–5 (`tf-small`, r22), teacher calibrations, pcal fits + checks | Claude | todo |
@@ -243,6 +243,7 @@ def cross_pairings(base_success, arm_success, margin=16) -> dict
   Returns `{"pairings": [{"base_seed", "arm_seed", "base_only", "arm_only", "p"}], "gap",
   "significant_for_arm", "significant_against_arm", "verdict"}`.
 - No `main`, no file I/O.
+- *(T4 review, 2026-12-01)* Means and the gap are computed exactly (`fractions.Fraction(sum, len)`); verdicts compare the exact value, the returned `base_mean`, `arm_mean`, `failures_below`, `gap` are floats. `cross_pairings` raises `ValueError` if either argument is empty and also returns `need`. Ten tests were added (28 in total).
 
 ### Tests (literal; Claude commits these red): `tests/test_phase08_rules.py`
 
@@ -389,7 +390,7 @@ function with a one-line docstring). Edit no other file. Do not add a `main`.
 
 ### Acceptance
 
-`pytest.sh tests/test_phase08_rules.py` all pass (18); full suite = T2 + 18. Known-bad selftest of the
+`pytest.sh tests/test_phase08_rules.py` all pass (28 after the T4 review); full suite = T2 + 28. Known-bad selftest of the
 scoring is not needed beyond the mutants below, since these tests are the known-good/bad set.
 
 ### Known-bads (Claude, `/tmp/p08-t4`)
@@ -815,6 +816,11 @@ stage M`.
    and M5 hold, M3 fails → "risk term"; fallback: M1 and M2 fail → "fallback"; M1 holds and M2 fails →
    "mixed"). Mutants that must fail the selftest: R1 scored on seeds 0–5; margin 8 instead of 16; the
    risk-term branch without M1.
+   *(T4 review)* `score8` maps a `nav_compare` pair file to a rule row as `base_only = cells[1]`, `arm_only =
+   cells[2]`, `p = mcnemar_p`, which holds only when the base flight is `nav_compare`'s FIRST argument; the
+   selftest includes a swapped-order known-bad (base and arm passed the other way round must change the
+   verdict or fail an assertion). `score8` runs `parse_bool` on every `success` cell before building
+   success maps for the rules.
    Writes `docs/phases/08-replication-seeds-pcal/artifacts/score.json`.
 2. **`results.md`** in phase 07's shape, wording rules of spec §4 (never "ruled out"; descriptive vs
    confirmatory labelled; deviations disclosed). Tables only, no figure.
@@ -867,3 +873,9 @@ Commit `Record phase 08 results and final gates`. The merge to local main waits 
 ## Deviations / takeovers
 
 - **T3 status row in a separate commit.** `PRED` must touch only `predictions.md` (T3 acceptance) and its own SHA cannot be written inside it, so the T3 and `PRED` rows are recorded in the commit after `PRED` (`Record phase 08 PRED`).
+- **T4 review additions.** An independent review of the T4 diff found the margin compared on float means
+  (exact 16-course gaps missed) and six surviving mutants (`>` margins in v1/v2/cross, cross `worse` without
+  `for == 0`, cross `p <= 0.05`). Ten tests were added red (`cf47637`), the code re-delegated once to Qwen
+  (accepted), the T4 interface amended (exact means, empty `cross_pairings` input, `need` returned), and two
+  `score8` requirements were added to T11 (argument order of `nav_compare` pair files with a swapped-order
+  known-bad; `parse_bool` on success cells).
