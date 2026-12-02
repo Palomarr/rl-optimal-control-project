@@ -8,7 +8,7 @@ the same commit that closes a task.
 
 | Task | What | Owner | Status |
 |---|---|---|---|
-| T0 | Baseline, `_scripts/p09` set-up, `qwen_run.sh` copy validated, goldens at HEAD | Claude | open |
+| T0 | Baseline, `_scripts/p09` set-up, `qwen_run.sh` copy validated, goldens at HEAD | Claude | done 2026-12-02: plan approved by user 2026-12-02; suite 639 passed; qwen_run fake good exit 0 index empty, fake bad exit 5 naming README.md; GRU golden `$G9/gru-B-head` = `$G/gru-B` (bad flip fails: row 0 success); `$G9/pcal-head-a` = `pcal-head-b` (bad flip fails); no phase 08 pcal smoke exists -> deviation: `pcal-head-a` is the spec smoke 3 reference |
 | T1 | **Riskiest:** de-duplicated planner Platt (`imagined_logits` keys, `fit_platt` weight, `calibrate --dedupe`); live smoke 1a | tests Claude, code Qwen | open |
 | T2 | Planner-only collision weight (`MPCConfig.collision_weight`, `--collision-weight`); live smoke 2 + golden | tests Claude, code Qwen | open |
 | T3 | `scripts/phase09_rules.py` (R0, W0, P1–P3, descriptive helpers) | tests Claude, code Qwen | open |
@@ -744,4 +744,4 @@ with a known-bad.
 
 ## Deviations / takeovers
 
-(none yet)
+- T0: spec §7 smoke 3 "phase 08 smoke" reference does not exist (phase 08 smoked seed 3 in `/tmp`, gone); `$G9/pcal-head-a` (HEAD = `bf69669` code) replaces it.
