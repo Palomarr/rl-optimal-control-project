@@ -1,0 +1,75 @@
+{
+  "pred": "13f7ad56799dd0a04f10542af2eede56dec73689",
+  "span": [
+    1370000,
+    1370074
+  ],
+  "screen": {
+    "6": {
+      "success": 66,
+      "collisions": 9,
+      "timeouts": 0
+    },
+    "7": {
+      "success": 57,
+      "collisions": 18,
+      "timeouts": 0
+    },
+    "8": {
+      "success": 45,
+      "collisions": 29,
+      "timeouts": 1
+    },
+    "9": {
+      "success": 63,
+      "collisions": 12,
+      "timeouts": 0
+    },
+    "10": {
+      "success": 52,
+      "collisions": 23,
+      "timeouts": 0
+    },
+    "11": {
+      "success": 62,
+      "collisions": 13,
+      "timeouts": 0
+    }
+  },
+  "s0": {
+    "span": 21,
+    "holds": true
+  },
+  "s_sel": [
+    6,
+    9,
+    11
+  ],
+  "s_rest": [
+    7,
+    8,
+    10
+  ],
+  "e1": {
+    "ens-a-E1": {
+      "success": 67,
+      "collisions": 5,
+      "timeouts": 3
+    },
+    "bar": 52,
+    "holds": true,
+    "reference": {
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "successes": [
+        39,
+        29,
+        65
+      ],
+      "mean": "133/3"
+    }
+  }
+}
