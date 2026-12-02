@@ -3,7 +3,7 @@
 Spec: `spec.md` rev 2 (`2e9b854`), approved by the user 2026-12-02 (approval and Q1–Q3 answers recorded in
 `c56813f`: Q1 fly arm E even if E0 fails, labelled a non-deployable upper bound; Q2 keep arm S; Q3 optimizer
 changes stay out). Branch `yikai-tf-gap` from local main `4cda808`. Nothing is pushed; `origin` is never
-touched. Rev 2 folds the adversarial plan review (ledger at the end). State lives in the status table below; update it in the same commit that closes a task.
+touched. Rev 2 folds the adversarial plan review (ledger at the end). **Plan rev 2 (`13902ac`) approved by the user 2026-12-02; T4 threshold ρ ≥ 29/35 confirmed.** State lives in the status table below; update it in the same commit that closes a task.
 
 ## Status
 

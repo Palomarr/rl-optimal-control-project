@@ -167,7 +167,7 @@ before Part 19 is committed, not after.
   member-mean predictions). *Split bias:* E-a and E-b were split by known quality, so the null range is
   inflated by design and T3 is easier to pass than with a random split; this is stated, not corrected.
 - **T4 (screen predicts, confirmatory):** Spearman ρ(screen successes, fresh successes) over seeds 6–11
-  ≥ 0.83 (one-sided p < 0.05 at n = 6); ties get average ranks. "Not testable" if S0 fails. ρ is also
+  ≥ 29/35 ≈ 0.8286, exact (one-sided p = 0.029 < 0.05 at n = 6; corrected from 0.83 with user approval 2026-12-02); ties get average ranks. "Not testable" if S0 fails. ρ is also
   reported descriptively in every case.
 - **T5 (arm S closes the gap, confirmatory):** S-sel (k = 3) is "gap closed", and S-sel mean successes
   ≥ S-rest mean + 16.
@@ -248,7 +248,7 @@ Adversarial review, 13 findings, all folded:
 - Q3: confirm optimizer recipe changes (AdamW, warmup, cosine, weight decay, dropout) stay set aside (§3.8).
   **Answer (2026-12-02): yes, optimizer changes stay out.**
 
-**Pending correction (plan rev 2, not yet approved; the user is asked at plan approval):** T4's threshold
+**Correction (approved by the user 2026-12-02 at plan approval, applied to §4):** T4's threshold
 "ρ ≥ 0.83" would become ρ ≥ 29/35 (0.8286), the exact one-sided 5 % critical value at n = 6 (p = 0.029),
 decided in exact arithmetic. With n = 6 and no ties no ρ lies between 29/35 and 0.83, so the change only
-admits ρ = 29/35 exactly (Σd² = 6). The approved §4 text above is unchanged until the user confirms.
+admits ρ = 29/35 exactly (Σd² = 6). §4 now reads ρ ≥ 29/35.
