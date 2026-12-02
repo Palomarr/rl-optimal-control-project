@@ -1,0 +1,4 @@
+layouts 150 (1380000-1380149)
+known-bad  GRU s0-2 vs tf-small s0-5: {'gap': 26.333333333333332, 'k': 6, 'pairings': 18, 'against': 9, 'closed': False}
+known-good GRU s0-2 vs tf-small s3-5: {'gap': -0.3333333333333333, 'k': 3, 'pairings': 9, 'against': 1, 'closed': True}
+expected bad closed=False, good closed=True: OK
