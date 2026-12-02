@@ -1,0 +1,355 @@
+{
+  "pred": "2b6c184a63873fa3ab196c0571667adf8d7766e9",
+  "margin": 16,
+  "arms": [
+    "tf-small-pcalr"
+  ],
+  "counts": {
+    "tf-small": {
+      "0": {
+        "success": 85,
+        "collisions": 65,
+        "timeouts": 0
+      },
+      "1": {
+        "success": 49,
+        "collisions": 101,
+        "timeouts": 0
+      },
+      "2": {
+        "success": 114,
+        "collisions": 31,
+        "timeouts": 5
+      },
+      "3": {
+        "success": 139,
+        "collisions": 11,
+        "timeouts": 0
+      },
+      "4": {
+        "success": 136,
+        "collisions": 14,
+        "timeouts": 0
+      },
+      "5": {
+        "success": 110,
+        "collisions": 39,
+        "timeouts": 1
+      }
+    },
+    "tf-small-pcal": {
+      "0": {
+        "success": 98,
+        "collisions": 21,
+        "timeouts": 31
+      },
+      "1": {
+        "success": 129,
+        "collisions": 15,
+        "timeouts": 6
+      },
+      "2": {
+        "success": 97,
+        "collisions": 15,
+        "timeouts": 38
+      },
+      "3": {
+        "success": 138,
+        "collisions": 6,
+        "timeouts": 6
+      },
+      "4": {
+        "success": 143,
+        "collisions": 2,
+        "timeouts": 5
+      },
+      "5": {
+        "success": 117,
+        "collisions": 8,
+        "timeouts": 25
+      }
+    },
+    "tf-small-pcalr": {
+      "0": {
+        "success": 86,
+        "collisions": 59,
+        "timeouts": 5
+      },
+      "1": {
+        "success": 95,
+        "collisions": 49,
+        "timeouts": 6
+      },
+      "2": {
+        "success": 115,
+        "collisions": 31,
+        "timeouts": 4
+      },
+      "3": {
+        "success": 145,
+        "collisions": 4,
+        "timeouts": 1
+      },
+      "4": {
+        "success": 138,
+        "collisions": 12,
+        "timeouts": 0
+      },
+      "5": {
+        "success": 132,
+        "collisions": 15,
+        "timeouts": 3
+      }
+    },
+    "gru-B": {
+      "0": {
+        "success": 125,
+        "collisions": 25,
+        "timeouts": 0
+      },
+      "1": {
+        "success": 138,
+        "collisions": 12,
+        "timeouts": 0
+      },
+      "2": {
+        "success": 141,
+        "collisions": 7,
+        "timeouts": 2
+      }
+    }
+  },
+  "results": {
+    "tf-small-pcalr": {
+      "P1": {
+        "testable": true,
+        "held": true,
+        "x_total": 19,
+        "pcal_total": 111,
+        "x_at_most_5": 5
+      },
+      "P2": {
+        "below_tf": 5,
+        "x_total": 170,
+        "pcal_total": 67,
+        "held": false
+      },
+      "P3": {
+        "against": 1,
+        "x_mean": 31.5,
+        "pcal_mean": 29.666666666666668,
+        "held": false,
+        "rows": [
+          {
+            "pcal_only": 31,
+            "x_only": 19,
+            "p": 0.11892045255943628
+          },
+          {
+            "pcal_only": 44,
+            "x_only": 10,
+            "p": 3.385685953372075e-06
+          },
+          {
+            "pcal_only": 8,
+            "x_only": 26,
+            "p": 0.0029350556433200836
+          },
+          {
+            "pcal_only": 1,
+            "x_only": 8,
+            "p": 0.0390625
+          },
+          {
+            "pcal_only": 7,
+            "x_only": 2,
+            "p": 0.1796875
+          },
+          {
+            "pcal_only": 10,
+            "x_only": 25,
+            "p": 0.01667384780012071
+          }
+        ]
+      },
+      "P4": {
+        "base_mean": 105.5,
+        "arm_mean": 118.5,
+        "failures_below": 13.0,
+        "significant_for_arm": 2,
+        "significant_against_arm": 0,
+        "need": 4,
+        "verdict": "no difference shown",
+        "held": false,
+        "rows": [
+          {
+            "base_only": 28,
+            "arm_only": 29,
+            "p": 1.0
+          },
+          {
+            "base_only": 7,
+            "arm_only": 53,
+            "p": 7.671918274276823e-10
+          },
+          {
+            "base_only": 12,
+            "arm_only": 13,
+            "p": 1.0
+          },
+          {
+            "base_only": 3,
+            "arm_only": 9,
+            "p": 0.14599609375
+          },
+          {
+            "base_only": 8,
+            "arm_only": 10,
+            "p": 0.8145294189453125
+          },
+          {
+            "base_only": 10,
+            "arm_only": 32,
+            "p": 0.0009406740282429382
+          }
+        ]
+      },
+      "P5": {
+        "gap": -16.166666666666668,
+        "significant_for_arm": 2,
+        "significant_against_arm": 8,
+        "need": 12,
+        "verdict": "no difference shown",
+        "pairings_summary": [
+          [
+            0,
+            0,
+            55,
+            16,
+            0.0
+          ],
+          [
+            0,
+            1,
+            42,
+            12,
+            5e-05
+          ],
+          [
+            0,
+            2,
+            29,
+            19,
+            0.19341
+          ],
+          [
+            0,
+            3,
+            3,
+            23,
+            9e-05
+          ],
+          [
+            0,
+            4,
+            11,
+            24,
+            0.04096
+          ],
+          [
+            0,
+            5,
+            14,
+            21,
+            0.3105
+          ],
+          [
+            1,
+            0,
+            59,
+            7,
+            0.0
+          ],
+          [
+            1,
+            1,
+            50,
+            7,
+            0.0
+          ],
+          [
+            1,
+            2,
+            29,
+            6,
+            0.00012
+          ],
+          [
+            1,
+            3,
+            5,
+            12,
+            0.14346
+          ],
+          [
+            1,
+            4,
+            8,
+            8,
+            1.0
+          ],
+          [
+            1,
+            5,
+            17,
+            11,
+            0.34493
+          ],
+          [
+            2,
+            0,
+            59,
+            4,
+            0.0
+          ],
+          [
+            2,
+            1,
+            53,
+            7,
+            0.0
+          ],
+          [
+            2,
+            2,
+            29,
+            3,
+            0.0
+          ],
+          [
+            2,
+            3,
+            4,
+            8,
+            0.3877
+          ],
+          [
+            2,
+            4,
+            10,
+            7,
+            0.62906
+          ],
+          [
+            2,
+            5,
+            15,
+            6,
+            0.07835
+          ]
+        ]
+      },
+      "fixes": false
+    }
+  }
+}

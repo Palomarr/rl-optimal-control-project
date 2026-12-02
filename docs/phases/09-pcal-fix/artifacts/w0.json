@@ -1,0 +1,100 @@
+{
+  "pcal_reference": {
+    "per_seed": [
+      {
+        "n": 75,
+        "success": 46,
+        "collisions": 11,
+        "timeouts": 18
+      },
+      {
+        "n": 75,
+        "success": 68,
+        "collisions": 4,
+        "timeouts": 3
+      },
+      {
+        "n": 75,
+        "success": 50,
+        "collisions": 7,
+        "timeouts": 18
+      }
+    ],
+    "totals": {
+      "collisions": 22,
+      "timeouts": 39
+    },
+    "collision_limit": 33.0
+  },
+  "per_flight": {
+    "tf-small-pcalw10-seed0-W0": {
+      "n": 75,
+      "success": 52,
+      "collisions": 19,
+      "timeouts": 4
+    },
+    "tf-small-pcalw10-seed1-W0": {
+      "n": 75,
+      "success": 61,
+      "collisions": 12,
+      "timeouts": 2
+    },
+    "tf-small-pcalw10-seed2-W0": {
+      "n": 75,
+      "success": 63,
+      "collisions": 8,
+      "timeouts": 4
+    },
+    "tf-small-pcalw5-seed0-W0": {
+      "n": 75,
+      "success": 45,
+      "collisions": 29,
+      "timeouts": 1
+    },
+    "tf-small-pcalw5-seed1-W0": {
+      "n": 75,
+      "success": 49,
+      "collisions": 26,
+      "timeouts": 0
+    },
+    "tf-small-pcalw5-seed2-W0": {
+      "n": 75,
+      "success": 59,
+      "collisions": 15,
+      "timeouts": 1
+    },
+    "tf-small-pcalw2.5-seed0-W0": {
+      "n": 75,
+      "success": 41,
+      "collisions": 34,
+      "timeouts": 0
+    },
+    "tf-small-pcalw2.5-seed1-W0": {
+      "n": 75,
+      "success": 39,
+      "collisions": 35,
+      "timeouts": 1
+    },
+    "tf-small-pcalw2.5-seed2-W0": {
+      "n": 75,
+      "success": 60,
+      "collisions": 14,
+      "timeouts": 1
+    }
+  },
+  "totals": {
+    "10": {
+      "collisions": 39,
+      "timeouts": 10
+    },
+    "5": {
+      "collisions": 70,
+      "timeouts": 2
+    },
+    "2.5": {
+      "collisions": 83,
+      "timeouts": 2
+    }
+  },
+  "selected": null
+}

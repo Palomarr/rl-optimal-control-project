@@ -1230,3 +1230,74 @@ Attribution, fixed now:
 - M6: **failed** — `tf-small-nofb` vs `tf-small` successes 33 vs 39, 28 vs 29, 57 vs 65.
 - M4 (descriptive): label-0 lower-median risk teacher 4.79e-5 / 2.86e-5 / 5.58e-5, pcal 7.83e-3 / 7.61e-3 / 7.48e-3; pcal 10-step survival 0.924 / 0.926 / 0.928.
 - Attribution: consistent with the risk term in the plan score (M1, M2, M3 hold; M5 fails).
+
+## Part 18 — pcal fix (committed 2026-12-02, before any arm R fit, W0 flight or evidence flight)
+
+Phase 09 asks whether the phase 07/08 planner-regime calibration (`tf-small-pcal`) can keep its collision
+cut without its timeouts. Spec: `docs/phases/09-pcal-fix/spec.md` (rev 2 `c2757db79d115f7a1c12fc3329781e247fa3493c`, approved by the
+user 2026-12-02); plan: `plan.md` in the same directory (rev 2 `50c3b7a26ed5e7a937f20b11b4e7edb4bca16bb8`, approved by the user 2026-12-02).
+No model weights change; only calibration (arm R) and a planner-only penalty weight (arm W).
+
+**Flights.** The new, never-flown challenge validation span 1390000–1390149 (150 courses):
+`evaluate --scenario challenge --controllers mpc+subgoal --split val --layout-offset 390000 --episodes 150
+--seed 0 --stop-table runs/phase05/stopping-table.json --step-log` (arm W adds `--collision-weight <w>`),
+run only by `_scripts/p09/fly.sh`. At most 27 flights, all on the same 150 ids, all arm B:
+
+- `gru-B`, seeds 0–2: `runs/world-v2-matrix/mixed+mpc-lead5/seed{s}/world-cal.pt`;
+- `tf-small`, seeds 0–2: `runs/phase06/world/tf-small/seed{s}/world-cal.pt`; seeds 3–5:
+  `runs/phase08/world/tf-small/seed{s}/world-cal.pt` (teacher calibration);
+- `tf-small-pcal`, seeds 0–2: `runs/phase07/world/tf-small-pcal/seed{s}/world-pcal.pt`; seeds 3–5:
+  `runs/phase08/world/tf-small-pcal/seed{s}/world-pcal.pt`;
+- arm R `tf-small-pcalr`, seeds 0–5: `runs/phase09/world/tf-small-pcalr/seed{s}/world-pcalr.pt`
+  (`calibrate --regime planner --dedupe` on the uncalibrated `world.pt` of the same seed —
+  `runs/phase06/world/tf-small/seed{0,1,2}/world.pt`, `runs/phase08/world/tf-small/seed{3,4,5}/world.pt` —
+  with the same fit data as pcal); flown only if gate R0 passes at every seed;
+- arm W `tf-small-pcalw`, seeds 0–5: the `tf-small-pcal` checkpoint of the same seed with
+  `--collision-weight <w>`, w frozen by stage W0; flown only if W0 selects a weight.
+
+**Stage W0 (exploratory, spent span 1370000–1370074, `--layout-offset 370000 --episodes 75`, pcal seeds
+0–2).** Weights 10, 5 and 2.5: 9 flights. The weight-20 reference is the phase 07 pcal flights on that span.
+
+**Drop rules.** Gate drops: R0 fails at any seed → arm R dropped entirely (its six flights removed); W0
+selects nothing → arm W dropped (its six flights removed). Deadline drop (evidence batch only, launch +
+2 h 30 min): `gru-B` seeds 0–2 if not started; P5 is then reported "not flown". Nothing else is droppable.
+
+**Predictions (spec section 4, verbatim):**
+
+For each surviving arm X, same seed, on 1390000–1390149:
+- **P1 (timeouts fixed, paired):** ΣX timeouts ≤ 0.5 × Σpcal timeouts over seeds 0–5, and X timeouts ≤ 5
+  at ≥ 5/6 seeds. Testable only if pcal has ≥ 10 timeouts at ≥ 3 seeds on this span; otherwise P1 is
+  reported "not testable" (and the phase cannot claim a fix).
+- **P2 (collision cut kept):** X collisions < `tf-small` collisions at ≥ 5/6 seeds, and
+  ΣX collisions ≤ 1.5 × Σpcal collisions.
+- **P3 (success not worse than pcal):** no seed with a significant McNemar result against X vs pcal, and
+  mean X failures ≤ mean pcal failures + 5.
+- **P4 (vs tf-small):** rule v2 (phase 08 §4) X vs `tf-small`: "improvement".
+- **P5 (descriptive):** rule v1 cross-lineage X vs `gru-B`; no directional prediction.
+X "fixes pcal" iff P1 ∧ P2 ∧ P3. R0 and W0 are gates, not predictions.
+
+**Gates (spec sections 3.2 and 3.3, verbatim):**
+
+- **Gate R0 (before any arm-R flight), every seed 0–5:** on the fit data, label-0 median of a·p(1−p) under
+  arm R ≤ 1/3 of pcal's. Failing seeds → arm R dropped entirely, recorded.
+- **Selection stage W0 (exploratory, spent span 1370000–1370074, pcal seeds 0–2):** weights {10, 5, 2.5};
+  9 flights; the weight-20 reference is the phase 07 pcal flights on that span (18/3/18 timeouts).
+  Rule: among weights whose total collisions over the 3 seeds ≤ 1.5 × pcal's, pick the one with the
+  fewest total timeouts; ties → larger weight. None qualifies → arm W dropped, recorded.
+
+### Part 18 outcomes (added 2026-12-02, after all flights; the text above is unchanged)
+
+`docs/phases/09-pcal-fix/results.md`, `artifacts/score.json`.
+
+- Gate R0: passed at all six seeds (slope ratio 0.263–0.276 ≤ 1/3) → arm R flown.
+- Stage W0: no weight qualifies (collisions / timeouts over seeds 0–2: w10 39/10, w5 70/2, w2.5 83/2;
+  limit 33 vs pcal 22/39) → **arm W dropped**, six flights removed.
+- P1 (arm R): held — 19 timeouts vs pcal 111 (limit 55.5); ≤ 5 timeouts at 5 of 6 seeds; testable (pcal
+  ≥ 10 at 3 of 6: 31, 38, 25).
+- P2 (arm R): **failed** — below `tf-small` collisions at 5 of 6 seeds, but 170 collisions > 1.5 × 67 = 100.5.
+- P3 (arm R): **failed** — seed 1 significant against R (pcal-only 44 / R-only 10, p < 0.0001); mean
+  failures 31.5 vs pcal 29.7 (within + 5).
+- P4 (arm R): **failed** — rule v2 vs `tf-small` "no difference shown" (13.0 fewer mean failures, below
+  margin 16; significant for R at 2 of 6, against at 0).
+- P5 (descriptive, arm R vs `gru-B`): "no difference shown" (gap −16.2; 8 of 18 pairings against R, 2 for).
+- Arm R fixes pcal: **no** (P1 ∧ P2 ∧ P3 false).

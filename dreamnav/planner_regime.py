@@ -200,12 +200,21 @@ def replay(model, episode, mode, a=1.0, b=0.0, env_config=None, keep=None, trunc
     return records
 
 
-def imagined_logits(model, episodes, mode="subgoal", env_config=None):
-    """(torch float32 [N], numpy bool [N]): concatenation of record["logits"] and record["labels"] over
-    replay(model, ep, mode, 1.0, 0.0, env_config) for ep in episodes, in episode, anchor and k order."""
-    logits, labels = [], []
-    for episode in episodes:
+def imagined_logits(model, episodes, mode="subgoal", env_config=None, keys=False):
+    """keys False: (torch float32 [N], numpy bool [N]): concatenation of record["logits"] and record["labels"]
+    over replay(model, ep, mode, 1.0, 0.0, env_config) for ep in episodes, in episode, anchor and k order.
+    keys True: (logits, labels, keys) with keys numpy int64 [N, 4], one row per logit, columns
+    (episode index in `episodes`, absolute transition index record["t"] + k, anchor record["t"],
+    1 if record["regular"] else 0), k = 0 .. len(record["logits"]) - 1, same order as the logits."""
+    logits, labels, rows = [], [], []
+    for index, episode in enumerate(episodes):
         for record in replay(model, episode, mode, 1.0, 0.0, env_config):
             logits.append(torch.as_tensor(record["logits"], dtype=torch.float32))
             labels.append(record["labels"])
-    return torch.cat(logits), np.concatenate(labels)
+            if keys:
+                anchor = int(record["t"])
+                regular = 1 if record["regular"] else 0
+                rows.extend((index, anchor + k, anchor, regular) for k in range(len(record["logits"])))
+    if not keys:
+        return torch.cat(logits), np.concatenate(labels)
+    return torch.cat(logits), np.concatenate(labels), np.asarray(rows, dtype=np.int64).reshape(-1, 4)

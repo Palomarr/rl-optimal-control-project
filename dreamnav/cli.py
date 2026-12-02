@@ -22,6 +22,7 @@ def planner_args(parser):
     parser.add_argument("--uncalibrated", action="store_true")
     parser.add_argument("--ensemble-config")
     parser.add_argument("--disagreement-weight", type=float, default=0.0)
+    parser.add_argument("--collision-weight", type=float, default=None)
 
 
 def main():
@@ -122,6 +123,8 @@ def _main():
     calibrate.add_argument("--output", required=True)
     calibrate.add_argument("--regime", choices=["teacher", "planner"], default="teacher",
                            help="Calibrate on teacher-forced one-step logits (default) or on the planner's imagined steps")
+    calibrate.add_argument("--dedupe", action="store_true",
+                           help="Planner regime: weight each real transition once (1 / number of anchors that contain it)")
     args = parser.parse_args()
     started = time.perf_counter()
     print("Loading PyTorch... Please wait; first startup can take longer.", file=sys.stderr, flush=True)
@@ -132,7 +135,8 @@ def _main():
         if hasattr(args, "scenario"):
             config = EnvConfig(scenario=args.scenario, waypoints=args.waypoints, max_steps=args.max_steps)
         if hasattr(args, "horizon"):
-            mpc = MPCConfig(horizon=args.horizon, candidates=args.candidates, elites=args.elites, iterations=args.iterations)
+            mpc = MPCConfig(horizon=args.horizon, candidates=args.candidates, elites=args.elites, iterations=args.iterations,
+                            collision_weight=args.collision_weight)
         if args.command == "collect":
             from .data import collect
             result = collect(args.data, config, args.split, args.transitions, args.seed, pilots=args.pilots, eval_only=args.eval_only)
@@ -203,7 +207,9 @@ def _main():
         elif args.command == "calibrate":
             from .calibrate import calibrate as calibrate_world, ensemble_threshold
             if args.world is not None:
-                result = calibrate_world(args.world, args.data, args.output, regime=args.regime)
+                result = calibrate_world(args.world, args.data, args.output, regime=args.regime, dedupe=args.dedupe)
+            elif args.dedupe:
+                raise ValueError("--dedupe applies to --world only, not to --ensemble.")
             elif args.regime != "teacher":
                 raise ValueError("--regime planner applies to --world only, not to --ensemble.")
             else:

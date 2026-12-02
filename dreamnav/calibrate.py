@@ -36,11 +36,17 @@ def one_step_logits(model, episodes):
     return torch.cat(logits).to(dtype=torch.float32), np.asarray(labels, dtype=bool)
 
 
-def fit_platt(logits, labels):
-    """Fit (a, b) so that sigmoid(a * z + b) matches the labels; returns Python floats."""
+def fit_platt(logits, labels, weight=None):
+    """Fit (a, b) so that sigmoid(a * z + b) matches the labels; returns Python floats.
+    weight None: unweighted, exactly as before. Otherwise a positive finite weight per row, normalised to mean 1."""
     labels = np.asarray(labels)
     if labels.all() or not labels.any():
         raise ValueError("Platt calibration needs labels holding both classes (a collision and a non-collision).")
+    if weight is not None:
+        weight = np.asarray(weight, dtype=np.float64)
+        if weight.shape != labels.shape or not np.all(np.isfinite(weight)) or not np.all(weight > 0):
+            raise ValueError("Platt weight must be one finite, positive weight per label.")
+        w = torch.as_tensor(weight / weight.mean(), dtype=torch.float64)
     z = torch.as_tensor(np.asarray(logits), dtype=torch.float64)
     y = torch.as_tensor(np.asarray(labels), dtype=torch.float64)
     params = torch.tensor([1.0, 0.0], dtype=torch.float64, requires_grad=True)
@@ -49,7 +55,10 @@ def fit_platt(logits, labels):
 
     def closure():
         optimizer.zero_grad()
-        loss = F.binary_cross_entropy_with_logits(params[0] * z + params[1], y)
+        if weight is None:
+            loss = F.binary_cross_entropy_with_logits(params[0] * z + params[1], y)
+        else:
+            loss = F.binary_cross_entropy_with_logits(params[0] * z + params[1], y, weight=w)
         loss.backward()
         return loss
 
@@ -80,15 +89,18 @@ def _read_validation_data(checkpoint, data):
     return directories, episodes
 
 
-def calibrate(world, data, output, uncalibrated_threshold=None, regime="teacher"):
+def calibrate(world, data, output, uncalibrated_threshold=None, regime="teacher", dedupe=False):
     """Fit a Platt calibration on validation data and save a calibrated checkpoint.
 
     regime "teacher" (default): teacher-forced one-step logits, exactly as before.
     regime "planner": the logits the planner sees on imagined steps (planner_regime.imagined_logits,
     subgoal mode) on challenge validation episodes whose goals match their layouts.
+    dedupe (planner regime only): weight each real transition once (1 / number of surviving rows sharing its episode and transition).
     """
     if regime not in ("teacher", "planner"):
         raise ValueError(f"Unknown calibration regime {regime!r}; choose 'teacher' or 'planner'.")
+    if dedupe and regime != "planner":
+        raise ValueError("dedupe needs regime 'planner'; the teacher regime has one row per transition.")
     output = Path(output)
     if output.exists():
         raise ValueError(f"{output} already exists; choose another output path.")
@@ -96,23 +108,31 @@ def calibrate(world, data, output, uncalibrated_threshold=None, regime="teacher"
     if "collision_a" in checkpoint:
         raise ValueError(f"{world} is already calibrated; calibrate its uncalibrated source instead.")
     directories, episodes = _read_validation_data(checkpoint, data)
+    weight = None
     nan_masked = 0
     if regime == "planner":
         for episode in episodes:
             if not layout_matches(episode):
                 raise ValueError(f"Episode of layout {int(episode['layout_id'])} does not match its challenge "
                                  f"layout; planner-regime calibration needs challenge episodes with goals and positions.")
-        logits, labels = imagined_logits(model, episodes, "subgoal", EnvConfig(**checkpoint["env_config"]))
+        if dedupe:
+            logits, labels, keys = imagined_logits(model, episodes, "subgoal", EnvConfig(**checkpoint["env_config"]), keys=True)
+        else:
+            logits, labels = imagined_logits(model, episodes, "subgoal", EnvConfig(**checkpoint["env_config"]))
         finite = torch.isfinite(logits)
         nan_masked = int((~finite).sum())
         keep = finite.numpy()
         logits = logits[finite]
         labels = np.asarray(labels)[keep]
+        if dedupe:
+            keys = keys[keep]
+            _, inverse, counts = np.unique(keys[:, :2], axis=0, return_inverse=True, return_counts=True)
+            weight = 1.0 / counts[inverse.reshape(-1)]
         if logits.numel() == 0 or float(logits.std()) < 1e-6:
             raise ValueError(f"The imagined collision logits are constant; refusing to write {output}.")
     else:
         logits, labels = one_step_logits(model, episodes)
-    a, b = fit_platt(logits, labels)
+    a, b = fit_platt(logits, labels) if weight is None else fit_platt(logits, labels, weight=weight)
     if a <= 0:
         raise ValueError(f"The fitted calibration slope a={a:.6f} is not positive; refusing to write {output}.")
     threshold_input = MPCConfig().risk_threshold if uncalibrated_threshold is None else uncalibrated_threshold
@@ -130,6 +150,10 @@ def calibrate(world, data, output, uncalibrated_threshold=None, regime="teacher"
     if regime == "planner":
         calibration["regime"] = "planner"
         calibration["nan_masked"] = nan_masked
+        if dedupe:
+            calibration["dedupe"] = True
+            calibration["weighted_positives"] = float(weight[np.asarray(labels, dtype=bool)].sum())
+            calibration["weighted_transitions"] = float(weight.sum())
     checkpoint = dict(checkpoint)
     checkpoint["collision_a"] = float(a)
     checkpoint["collision_b"] = float(b)
