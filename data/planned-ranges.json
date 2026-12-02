@@ -5,5 +5,6 @@
   {"name": "phase 06 transformer comparison courses", "first": 1360000, "last": 1360074, "scenarios": ["challenge"]},
   {"name": "phase 07 transformer diagnosis courses", "first": 1370000, "last": 1370074, "scenarios": ["challenge"]},
   {"name": "stage W range-rule probe", "first": 1340000, "last": 1340049, "scenarios": ["challenge"]},
-  {"name": "phase 08 replication courses", "first": 1380000, "last": 1380149, "scenarios": ["challenge"]}
+  {"name": "phase 08 replication courses", "first": 1380000, "last": 1380149, "scenarios": ["challenge"]},
+  {"name": "phase 09 pcal-fix courses", "first": 1390000, "last": 1390149, "scenarios": ["challenge"]}
 ]
