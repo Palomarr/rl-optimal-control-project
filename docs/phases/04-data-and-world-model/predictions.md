@@ -1086,3 +1086,125 @@ other flight 0–1). The pcal drop rule said "fly" (imagined NLL 0.106–0.108 a
   "no difference shown". Cause (c) not shown.
 
 Causes (d), (e), (f): not shown. Full tables: `docs/phases/07-transformer-diagnosis/results.md`.
+
+## Part 17 — replication, seeds, pcal mechanism (committed 2026-12-01, before any training, evidence flight or stage M read)
+
+Phase 08 replicates phase 07 on fresh courses, adds training seeds 3–5, and asks why `tf-small-pcal`
+times out. Spec: `docs/phases/08-replication-seeds-pcal/spec.md` (rev 2 `70e42e234085f0328419481162f7018eb29669b3`, section 4 as amended
+by the dated note of plan rev 2 `5f9f869b3c8f951045ec1546212cba04185f2ee0`); plan: `plan.md` in the same directory.
+
+**Flights.** The new, never-flown challenge validation span 1380000–1380149 (150 courses):
+`evaluate --scenario challenge --controllers <controller> --split val --layout-offset 380000 --episodes 150
+--seed 0 --stop-table runs/phase05/stopping-table.json --step-log`, run only by `_scripts/p08/fly.sh`, four
+flights at a time (the concurrency check of plan T1 found both goldens unchanged under load). 27 flights,
+all on the same 150 ids:
+
+- `gru-A` / `gru-B` / `gru-C` (controllers `mpc` / `mpc+subgoal` / `mpc+veto`), seeds 0–2:
+  `runs/world-v2-matrix/mixed+mpc-lead5/seed{s}/world-cal.pt`;
+- `tf-small` (arm B), seeds 0–2: `runs/phase06/world/tf-small/seed{s}/world-cal.pt`; seeds 3–5:
+  `runs/phase08/world/tf-small/seed{s}/world-cal.pt` (phase 06 recipe, `--rollout-steps 5`, teacher
+  calibration);
+- `tf-small-r22` (arm B), seeds 0–2: `runs/phase07/world/tf-small-r22/seed{s}/world-cal.pt`; seeds 3–5:
+  `runs/phase08/world/tf-small-r22/seed{s}/world-cal.pt` (`--rollout-steps 10 --rollout-burn 22`, teacher
+  calibration);
+- `tf-small-pcal` (arm B), seeds 0–2: `runs/phase07/world/tf-small-pcal/seed{s}/world-pcal.pt`; seeds 3–5:
+  `runs/phase08/world/tf-small-pcal/seed{s}/world-pcal.pt` (`calibrate --regime planner` on
+  `runs/phase08/world/tf-small/seed{s}/world.pt` with `data/val-challenge-v2 data/val-mpc-challenge`).
+
+**Stage M (exploratory, spent span 1370000–1370074, seeds 0–2).** M-log reads the phase 07 arm B flights
+`runs/phase07/{tf-small,tf-small-pcal}-seed{s}-B`; M-risk replays the stage O imagined steps with
+`runs/phase06/world/tf-small/seed{s}/world.pt` under the teacher (`world-cal.pt`) and pcal (`world-pcal.pt`)
+a, b. Six variant flights (`--layout-offset 370000 --episodes 75`, arm B): `pcal-nofb` (pcal a, b,
+`risk_threshold` 1.0) and `tf-small-nofb` (teacher a, b, `risk_threshold` 1.0), seeds 0–2, written by
+`scripts/calibration_variant.py` under `runs/phase08/stage-m/`.
+
+**Drop order** (applied only inside the evidence batch, at its deadline): (1) `tf-small-pcal` seeds 3–5
+flights; then pcal comparisons use seeds 0–2 (k = 3): rule v2 needs 2 of 3 significant for and none against,
+and R2's "≥ 4 of 6" becomes "≥ 2 of 3". (2) `gru-C` seeds 0–2; R4 is then reported "not flown". Nothing
+else is droppable.
+
+**User decisions (2026-12-01, spec rev 2 `70e42e234085f0328419481162f7018eb29669b3` approved):** (i) 150 courses; (ii) flights four at
+a time; (iii) GRU arms A and C included; (iv) rule v2 primary, rule v1 reported beside it; (v) question B
+(R1) scored on seeds 3–5 alone, seeds 0–2 and 0–5 descriptive.
+
+**Predictions (spec section 4, verbatim):**
+
+*Note (2026-12-01, plan rev 2):* flights on the smoke ids 1950000–1950004 (T0/T1 goldens, T8/T10
+smokes) are not evidence and are exempt from "before any flight".
+
+**What was looked at before this commit.** While drafting, only the column headers of the phase 07
+`episodes.csv` / `steps.csv` and the per-flight wall times in `~/p07-logs/fly_all.out` were read. No
+M-log quantity (fallback shares, near-zero action shares, durations per course, timeout positions,
+`min_range`) and no M-risk quantity was computed. The only pcal timeout facts known are those in phase 07
+`results.md` (18/3/18 timeouts; 5/12/22 at 0/1/2 waypoints; collisions 7.3 mean). So M1–M6 stay
+predictions.
+
+**Rule v2 (primary, same-lineage comparisons only).** Used where seed s of the two arms shares a
+lineage: pcal seed s vs `tf-small` seed s (same model, recalibrated); r22 vs `tf-small` with the same
+`--seed`; GRU arm B / C vs arm A on the same checkpoint. Paired exact McNemar
+(`scripts/nav_compare.py`), success, significant at 0.05. With k seeds:
+
+- **Improvement:** mean failures at least 16 below (of 150), **and** significant for it at
+  ≥ ⌈2k/3⌉ seeds (2 of 3; 4 of 6), **and** significant against it at **no** seed.
+- **Worse:** the mirror image.
+- **Seed-dependent:** significant for at ≥ 1 seed **and** against at ≥ 1 seed.
+- Otherwise "no difference shown".
+
+Rule v1 (phase 07 §4, margin scaled to 16; 2 of 3 or 4 of 6 significant for, reversals not counted) is
+reported beside every verdict.
+
+**Comparisons with the GRU (descriptive only).** Seed indices across lineages are arbitrary, so every
+transformer seed is paired with every GRU seed (3 × k pairings). Reported: the mean failure gap, and the
+count of pairings significant for and against. Labelled "worse" if the gap is at least 16 and at least
+two thirds of pairings are significant against with none for; "better" mirrored; else "no difference
+shown".
+
+**Confirmatory:**
+
+- **R1 (question B: r22 vs `tf-small`, seeds 3–5 alone).** Fresh training runs, fresh courses.
+  (a) r22's mean failures are lower than `tf-small`'s. (b) A reversal recurs: at least one of seeds 3–5 is
+  significant **against** r22. *Reasoning:* phase 07 had one reversal in three seeds. Seeds 0–2 (a
+  replication of phase 07 Q9 on new courses) and seeds 0–5 are reported as descriptive lines with both
+  rules.
+- **R2 (pcal vs `tf-small`, seeds 0–5).** Directional on outcome type: (a) pcal's timeouts persist: ≥ 10
+  of 150 at ≥ 4 of 6 seeds, while every non-pcal arm B flight times out on ≤ 5. (b) pcal does not collide
+  more: pcal collisions ≤ `tf-small` collisions at ≥ 4 of 6 seeds. (c) The rule v2 success verdict is
+  not "improvement". *Thresholds:* phase 07 gave 18/3/18 timeouts of 75 (≈ 36/6/36 per 150), so 10 of 150
+  sits below two of three seeds and above the third; ≤ 5 allows twice the phase 07 non-pcal maximum
+  (1 of 75). Phase 07 pcal collisions averaged 7.3 against 30.0 for `tf-small`. Under drop item 1, k = 3
+  and "≥ 4 of 6" becomes "≥ 2 of 3".
+- **R3 (phase 05 replication, B vs A, GRU seeds 0–2).** "Improvement", significant at 3 of 3 seeds.
+- **R4 (phase 05 replication, C vs A, GRU seeds 0–2).** "Improvement".
+
+**Descriptive:**
+
+- **R5 (sanity).** GRU arm B fails ≥ 6 of 150 courses at every seed. If not, the span is reported as easier
+  than expected; the models are not blamed.
+- **R6 (phase 07 Q8 replication).** `tf-small` (seeds 0–5) vs GRU, all 18 cross-pairings: "worse".
+- **R7 (seed spread).** `tf-small` successes span ≥ 23 courses (15 %) across its six seeds.
+- **R8 (gap).** Neither r22 nor pcal is "better" than the GRU (all cross-pairings).
+- **R9 (replication of seeds 0–2).** At least 10 of the 12 phase 07 arm B flights have a fresh-span
+  success rate within 0.15 of their phase 07 rate; the count is reported.
+
+**Mechanism (stage M, exploratory, seeds 0–2, 1370000–1370074):**
+
+- **M1 (not the fallback).** In pcal timeouts, the median per-course risk-fallback share is < 0.10.
+- **M2 (fallback off does not fix it).** `pcal-nofb` times out on ≥ 20 courses, summed over seeds 0–2
+  (pcal: 39).
+- **M3 (slow).** On courses both `tf-small` and pcal complete (same seed), pcal's median `duration_s` is
+  ≥ 15 % longer, at ≥ 2 of 3 seeds.
+- **M5 (hover chosen on score).** In pcal timeouts, the median per-course near-zero action share is
+  ≥ 0.25 (at least 0.15 above the M1 bound, so not explained by fallbacks).
+- **M6 (control).** `tf-small-nofb` success is within 5 courses of `tf-small` at every seed (the fallback
+  is rarely decisive for `tf-small`, which times out on 0–1 courses).
+- **M4 (descriptive, no attribution role).** Median risk on label-0 imagined steps under pcal and under
+  teacher calibration, per seed, with the implied 10-step survival.
+
+Attribution, fixed now:
+
+- **Consistent with the risk term in the plan score** if M1 **and** M2 hold **and** at least one of M3
+  and M5 holds (the fallback is rare, switching it off does not help, and the planner flies slowly or
+  picks near-hover plans).
+- **Consistent with the risk fallback** if M1 fails **and** M2 fails (pcal hovers on the fallback, and
+  `pcal-nofb` completes most of those courses).
+- Any other pattern is reported as **mixed**, with the numbers. Nothing is "ruled out".
