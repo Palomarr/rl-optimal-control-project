@@ -1,18 +1,20 @@
-# Phase 08 — fresh-course replication, more seeds, and why pcal times out: task plan (rev 1)
+# Phase 08 — fresh-course replication, more seeds, and why pcal times out: task plan (rev 2)
 
 Spec: `spec.md` rev 2 (`70e42e2`), approved by the user 2026-12-01 with the decisions recorded in spec §8:
 150 courses, four flights at a time, GRU arms A and C included, rule v2 primary, question B scored on
 seeds 3–5 alone. Branch `yikai-replication-seeds-pcal`. Nothing is pushed; `origin` is never touched.
+Rev 2 folds in the adversarial plan review of rev 1 (`037fa9f`); see "Review fold (rev 2)".
 State lives in the status table below; update it in the same commit that closes a task.
 
 ## Status
 
 | Task | What | Owner | Status |
 |---|---|---|---|
-| T0 | Baseline, `_scripts/p08` set-up, `qwen_run.sh` copy validated, golden flight at HEAD | Claude | todo |
-| T1 | **Riskiest:** concurrency determinism (GRU golden while 3 other flights run) | Claude | todo |
+| T0 | Baseline, `_scripts/p08` set-up, `qwen_run.sh` copy validated, GRU and `tf-small` goldens alone | Claude | todo |
+| T1 | **Riskiest:** concurrency determinism (both goldens while 3 other flights run) | Claude | todo |
 | T2 | Span smoke, registration of 1380000–1380149, `tests/test_phase08_ranges.py` | Claude | todo |
 | T3 | Predictions part 17 → `PRED` | Claude | todo |
+| PRED | full SHA of the part 17 commit (written into `fly.sh`, `mlog.py`, `mrisk.py`) | Claude | not yet |
 | T4 | `scripts/phase08_rules.py` (rules v1/v2, cross-pairings) | tests Claude, code Qwen | todo |
 | T5 | `scripts/calibration_variant.py` (threshold variants, planner-calibration check) | tests Claude, code Qwen | todo |
 | T6 | `scripts/pcal_mechanism.py` (M-log per-course shares, durations) | tests Claude, code Qwen | todo |
@@ -32,8 +34,16 @@ T0 → T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 → T9 → T10 → T1
   phase 07 `episodes.csv` / `steps.csv` values for stage M (T10). `fly.sh`, `mlog.py` and `mrisk.py`
   refuse to run unless `git merge-base --is-ancestor $PRED HEAD` succeeds (exit 6).
 - T4–T6 (code) come before the runs that use them.
+- **Smoke-id exemption.** Flights on the smoke ids 1950000–1950004 (T0 and T1 goldens, T8 and T10
+  smokes) are not evidence and may run before `PRED` (spec §4, note of 2026-12-01).
 
-Drop order, fixed now (spec §3.4), applied only inside T9 and only if time runs out:
+Drop order, fixed now (spec §3.4), applied only inside T9 and only at the deadline:
+
+- **Deadline: T9 launch time + 2 h 30 min** (four at a time; the budget is about 2 h), or **+ 6 h** if
+  T1 forced serial flights. The launch time and the deadline are written into the T9 status row at
+  launch. At the deadline, if drop-item names have not started, they are added to
+  `_scripts/p08/skip.txt`; `fly_batch.sh` reads that file before starting each name and skips listed
+  names. A running flight is never killed.
 
 1. `tf-small-pcal` seeds 3–5 flights (the last three names in the batch list). Then pcal comparisons use
    seeds 0–2 (k = 3): rule v2 needs 2 of 3 for and none against; R2's "≥ 4 of 6" becomes "≥ 2 of 3".
@@ -76,8 +86,14 @@ asks.
 - **Every guard** (`fly.sh` refusals and routing, `check_flight.py`, the concurrency overlap check, the
   recipe check, the pcal check, `score8.py`, `mlog.py`, `mrisk.py`) is validated on a known-good and a
   known-bad before it is trusted; both results go in the status row.
+- **Long runs.** Training (T7) and batches (T9, T10) are launched detached:
+  `nohup setsid bash <script> <args> > ~/p08-logs/<name>.out 2>&1 &`, so a closed terminal or a cleared
+  session does not kill them.
 - **Cold resume.** Every task's outputs are either committed or written to a path named in the task; a
   task that finds its output path already present stops and reads the status row instead of rerunning.
+  A flight output directory without `summary.json` (`evaluate.py` writes every output at the end) is an
+  aborted flight: move it to `$R8/aborted/<NAME>-<timestamp>`, fly it again, and record it under
+  Deviations. `fly_batch.sh` skips a name whose `check_flight.py` already passes.
 
 ---
 
@@ -90,32 +106,42 @@ asks.
    `git add -AN`) exit 0 with an empty index; known-bad (also stages a README change) exit 5 naming the
    file. Afterwards `git status --porcelain` shows only `?? .claude/`.
 4. Full suite: record the count (expected 579 at `877a702`; any other number is recorded, not fixed).
-5. Golden flight at HEAD: `bash $S7/golden_fly.sh $G8/gru-B-head`, then
-   `$PY $S7/compare_golden.py $G/gru-B $G8/gru-B-head` passes; known-bad (`$G/gru-B` against a copy
-   with one `success` cell flipped) fails.
+5. Golden flights alone (no other flight running):
+   - GRU: `bash $S7/golden_fly.sh $G8/gru-B-head`; `$PY $S7/compare_golden.py $G/gru-B $G8/gru-B-head`
+     passes; known-bad (`$G/gru-B` against a copy with one `success` cell flipped) fails.
+   - `tf-small` (new reference): `_scripts/p08/golden_tfs.sh <out>` = `golden_fly.sh` with `--world
+     $TF6/tf-small/seed0/world-cal.pt`. Fly it twice alone, to `$G8/tfs-B-a` and `$G8/tfs-B-b`;
+     `compare_golden.py` finds them equal (this is the reference for T1).
 
 Acceptance: all five recorded in the status row. No commit except the status row.
 
 ## T1 — concurrency determinism (Claude) — riskiest, first
 
-`_scripts/p08/concurrency_check.sh <out-dir> <n-background>`:
+`_scripts/p08/concurrency_check.sh <golden-script> <out-dir> <bg-episodes>` (no `pgrep`):
 
-1. Starts `n-background` background flights (default 3), each
-   `$PY -m dreamnav evaluate --scenario challenge --controllers mpc+subgoal --world $TF6/tf-small/seed{0,1,2}/world-cal.pt --stop-table $ST --split val --layout-offset 950000 --episodes 20 --seed 0 --output /tmp/p08-t1/bg$i`
-   (20 courses so they outlast the golden).
-2. Waits until `pgrep -fc "dreamnav evaluate"` ≥ n-background (timeout 60 s, else exit 4).
-3. Flies the golden: the command of `$S7/golden_fly.sh` with `--output <out-dir>`.
-4. Immediately after, asserts `pgrep -fc "dreamnav evaluate"` ≥ n-background (overlap held for the whole
-   golden), else exit 7 "no overlap". Then waits for the background flights.
+1. Starts three background flights, i = 0, 1, 2:
+   `$PY -m dreamnav evaluate --scenario challenge --controllers mpc+subgoal --world $TF6/tf-small/seed$i/world-cal.pt --stop-table $ST --split val --layout-offset 950000 --episodes <bg-episodes> --seed 0 --output /tmp/p08-t1/<run>/bg$i > /tmp/p08-t1/<run>/bg$i.log 2>&1 &`
+   and stores each PID from `$!`.
+2. Waits until every `bg$i.log` contains `PyTorch ready` (`dreamnav/cli.py` prints it with `flush=True`),
+   timeout 120 s, else exit 4. Then sleeps 10 s, so all three are flying.
+3. Flies the golden: `bash <golden-script> <out-dir>`.
+4. Overlap check, written so that `set -e` cannot mask it: for every stored PID, `kill -0 $pid` must
+   succeed, **and** `/tmp/p08-t1/<run>/bg$i/summary.json` must not exist yet (`evaluate.py` writes all
+   outputs at the end). If either fails for any i: print `no overlap` and `exit 7`. Then `wait` for the
+   three PIDs.
 
 Runs:
-- **Live smoke (the check):** `concurrency_check.sh $G8/gru-B-load 3`, then
-  `compare_golden.py $G/gru-B $G8/gru-B-load` must pass.
-- **Known-bad for the overlap guard:** `concurrency_check.sh /tmp/p08-t1/nobg 0` must exit 7.
+- **Live smoke (the check):** with `<bg-episodes>` = 20,
+  `concurrency_check.sh $S7/golden_fly.sh $G8/gru-B-load 20` and
+  `concurrency_check.sh $S/golden_tfs.sh $G8/tfs-B-load 20`. **Both** must hold:
+  `compare_golden.py $G/gru-B $G8/gru-B-load` and `compare_golden.py $G8/tfs-B-a $G8/tfs-B-load`.
+- **Known-bad for the overlap guard:** `concurrency_check.sh $S7/golden_fly.sh /tmp/p08-t1/short 1`
+  (background flights of one course finish before the golden does) must exit 7.
 - The known-bad for `compare_golden.py` is T0 step 5's.
 
-Decision, recorded in the status row: equal → T9 and T10 fly four at a time. Not equal → all later
-flights one at a time, recorded under Deviations; T9's estimate becomes about 5.2 h.
+Decision, recorded in the status row: both equal → T9 and T10 fly four at a time. Otherwise → all later
+flights one at a time, recorded under Deviations; T9's estimate becomes about 5.2 h and the T9 deadline
++ 6 h.
 
 ## T2 — span, registration, range test (Claude)
 
@@ -197,7 +223,7 @@ def cross_pairings(base_success, arm_success, margin=16) -> dict
 
 - `rows` is a list of `{"base_only": int, "arm_only": int, "p": float, ...}`, one per seed, in the same
   order as the success lists. `ValueError` unless `len(base_successes) == len(arm_successes) == len(rows)`
-  and that length ≥ 1.
+  and that length ≥ 1 (empty lists raise `ValueError`).
 - Significance is `p < 0.05` (strict). "For the arm" means `arm_only > base_only`; "against" means
   `base_only > arm_only`.
 - Both rules return `{"base_mean", "arm_mean", "failures_below", "significant_for_arm",
@@ -330,6 +356,24 @@ def test_cross_pairings_p_uses_nav_compare():
     assert out["pairings"][0]["p"] == nav.mcnemar_exact(10, 0)
 
 
+def test_rule_rejects_empty_lists():
+    with pytest.raises(ValueError):
+        R.rule_v2([], [], [])
+
+
+def test_cross_pairings_mixed_base_seeds_no_difference():
+    out = R.cross_pairings({0: success_map(140), 1: success_map(100)},
+                           {0: success_map(100), 1: success_map(100), 2: success_map(100)})
+    assert out["significant_against_arm"] == 3 and out["significant_for_arm"] == 0
+    assert out["verdict"] == "no difference shown"
+
+
+def test_cross_pairings_one_bad_arm_seed_no_difference():
+    out = R.cross_pairings({0: success_map(100)}, {0: success_map(140), 1: success_map(140), 2: success_map(80)})
+    assert out["significant_for_arm"] == 2 and out["significant_against_arm"] == 1
+    assert out["verdict"] == "no difference shown"
+
+
 def test_cross_pairings_rejects_different_layouts():
     with pytest.raises(ValueError):
         R.cross_pairings({0: success_map(10)}, {0: success_map(10, first=1370000)})
@@ -345,7 +389,7 @@ function with a one-line docstring). Edit no other file. Do not add a `main`.
 
 ### Acceptance
 
-`pytest.sh tests/test_phase08_rules.py` all pass (15); full suite = T2 + 15. Known-bad selftest of the
+`pytest.sh tests/test_phase08_rules.py` all pass (18); full suite = T2 + 18. Known-bad selftest of the
 scoring is not needed beyond the mutants below, since these tests are the known-good/bad set.
 
 ### Known-bads (Claude, `/tmp/p08-t4`)
@@ -387,8 +431,9 @@ def main(argv=None) -> int
   `collision_b` present and finite; `risk_threshold` present, finite and 0 < t < 1. Never raises for a
   missing key.
 - `main(argv)`: `calibration_variant.py SOURCE OUTPUT [--threshold FLOAT]` (default 1.0) calls
-  `write_variant`, prints `changed: <sorted keys>`, returns 0 if the result is exactly
-  `{"risk_threshold"}` or (threshold equal to the source's) an empty set, else 1.
+  `write_variant` through the module attribute (so a test can replace it), prints `changed: <sorted
+  keys>`, and returns 0 if the result is exactly `{"risk_threshold"}`, or if it is empty **and** the
+  source's `risk_threshold` (loaded with `weights_only=True`) equals the requested threshold; else 1.
 
 ### Tests (literal; Claude commits these red): `tests/test_calibration_variant.py`
 
@@ -475,10 +520,15 @@ def test_planner_calibration_problems():
     assert V.planner_calibration_problems(ckpt()) == []
     assert V.planner_calibration_problems(ckpt(calibration={"transitions": 10}))
     for bad in (dict(collision_a=0.0), dict(collision_a=-0.4), dict(collision_a=math.nan),
-                dict(collision_b=math.inf), dict(risk_threshold=0.0), dict(risk_threshold=1.0),
+                dict(collision_a=None), dict(collision_b=math.inf), dict(risk_threshold=0.0),
+                dict(risk_threshold=1.0), dict(risk_threshold=1.5), dict(risk_threshold=-0.2),
                 dict(risk_threshold=math.nan)):
         assert V.planner_calibration_problems(ckpt(**bad)), bad
     assert V.planner_calibration_problems({"model": {}})
+    for key in ("collision_b", "risk_threshold"):
+        missing = ckpt()
+        del missing[key]
+        assert V.planner_calibration_problems(missing), key
 
 
 def test_cli(tmp_path):
@@ -486,17 +536,27 @@ def test_cli(tmp_path):
     assert V.main([str(tmp_path / "src.pt"), str(tmp_path / "v.pt")]) == 0
     assert reload(tmp_path / "v.pt")["risk_threshold"] == 1.0
     assert V.main([str(tmp_path / "src.pt"), str(tmp_path / "w.pt"), "--threshold", "0.4"]) == 0
+
+
+def test_cli_fails_when_more_or_nothing_changed(tmp_path, monkeypatch):
+    torch.save(ckpt(), tmp_path / "src.pt")
+    monkeypatch.setattr(V, "write_variant", lambda *a, **k: {"risk_threshold", "collision_b"})
+    assert V.main([str(tmp_path / "src.pt"), str(tmp_path / "x.pt")]) == 1
+    monkeypatch.setattr(V, "write_variant", lambda *a, **k: set())
+    assert V.main([str(tmp_path / "src.pt"), str(tmp_path / "y.pt"), "--threshold", "1.0"]) == 1
 ```
 
 Red: missing module at collection. Commit `Add failing calibration variant tests`.
 
 ### Delegation block, acceptance, known-bads
 
-Qwen creates `scripts/calibration_variant.py` per the Interfaces; edits nothing else. Acceptance: 7
-tests pass; full suite = T4 + 7. Known-bads (`/tmp/p08-t5`): (1) variant also rewrites `collision_b`;
+Qwen creates `scripts/calibration_variant.py` per the Interfaces; edits nothing else. Acceptance: 8
+tests pass; full suite = T4 + 8. Known-bads (`/tmp/p08-t5`): (1) variant also rewrites `collision_b`;
 (2) no `FileExistsError` check; (3) `same` uses `torch.allclose`; (4) `same` ignores dtype; (5)
 `planner_calibration_problems` accepts threshold 1.0; (6) accepts a missing regime; (7) `differing_keys`
-ignores keys missing on one side. Each must fail a test.
+ignores keys missing on one side; (8) `main` returns 0 for any non-empty result; (9) `main` returns 0
+for an empty result regardless of the threshold; (10) no upper bound on the threshold; (11) a missing
+`collision_b` is accepted. Each must fail a test.
 
 ## T6 — `scripts/pcal_mechanism.py` (tests Claude, code Qwen)
 
@@ -586,6 +646,9 @@ def test_durations_both_success():
     base = [ep(1, True, False, duration=10.0), ep(2, True, False, duration=12.0), ep(3, False, True)]
     arm = [ep(3, True, False, duration=9.0), ep(1, True, False, duration=15.0), ep(2, False, False)]
     assert M.durations_both_success(base, arm) == [(1, 10.0, 15.0)]
+    base2 = [ep(5, True, False, duration=5.0), ep(4, True, False, duration=4.0)]
+    arm2 = [ep(4, True, False, duration=8.0), ep(5, True, False, duration=6.0)]
+    assert M.durations_both_success(base2, arm2) == [(4, 4.0, 8.0), (5, 5.0, 6.0)]
     with pytest.raises(ValueError):
         M.durations_both_success(base, arm[:2])
 
@@ -598,7 +661,7 @@ def test_read_csv(tmp_path):
 Red: missing module. Commit `Add failing pcal mechanism tests`. Qwen creates the file only.
 Acceptance: 6 pass; full suite = T5 + 6. Known-bads (`/tmp/p08-t6`): (1) reads `a0..a3`; (2) `<=`
 instead of `<`; (3) no `abs`; (4) fallback share divided by all step rows of the flight; (5) unsorted
-output; (6) `durations_both_success` without the layout-set check. Each must fail a test.
+output (either function); (6) `durations_both_success` without the layout-set check. Each must fail a test.
 
 ---
 
@@ -610,15 +673,21 @@ Paths: `R8W=runs/phase08/world`; outputs `$R8W/tf-small/seed$s/{world.pt,world-c
 1. **Scripts.** `_scripts/p08/train_tf.sh <seed> <out>` = `_scripts/p06/train.sh` (size small; flags
    exactly as spec §3.3, including `--rollout-steps 5`) with the p08 header. `_scripts/p08/train_r22.sh`
    = `_scripts/p07/train_r22.sh` with the p08 header. Both refuse an existing output.
-2. **Recipe check** `_scripts/p08/check_recipe.py <new training.json> <reference training.json>`: open
-   seed 0's `training.json` first and list the keys that record the command's arguments; compare all of
-   them except `seed` and output paths; print the compared keys. References: `$TF6/tf-small/seed0` for
+2. **Recipe check** `_scripts/p08/check_recipe.py <new training.json> <reference training.json>`:
+   compares `architecture`, `data_sources`, `val_sources`, `train_transitions`, `lead_steps`,
+   `model_config`, `patience`, `positive_weight`, `lead_positive_weight`, `rollout_training_steps`,
+   `sequence_length` (keys of phase 06 seed 0's `training.json`), plus every other key whose name
+   contains `rollout`; prints the compared keys. `training.json` has no `epochs` key, so it also asserts
+   `stopped_epoch == best_epoch + patience or stopped_epoch == 100`. Separately, `diff` of the
+   `train-world` lines of `_scripts/p08/train_tf.sh` and `_scripts/p06/train.sh` (and of
+   `train_r22.sh` and phase 07's) must show no flag difference. References: `$TF6/tf-small/seed0` for
    `tf-small`, `runs/phase07/world/tf-small-r22/seed0` for r22. Known-good: phase 06 seed 1 against seed 0
    passes. Known-bad: a copy with `train_transitions` changed fails; a `tf-small` file checked against the
    r22 reference fails (rollout settings differ).
 3. **Live smoke 2.** One epoch (`--epochs 1`) of each recipe for seed 3 to `/tmp/p08-t7/`; each loads with
-   `dreamnav.model.load_world_model`; `check_recipe.py` passes except for `epochs` (recorded).
-4. **Training.** Six runs in parallel (`train_all.sh`), one thread each. Record per run: best epoch,
+   `dreamnav.model.load_world_model`; `check_recipe.py` passes except the `stopped_epoch` assertion
+   (one epoch; recorded).
+4. **Training.** Six runs in parallel (`train_all.sh`, launched with `nohup setsid`), one thread each. Record per run: best epoch,
    stopped epoch, seconds, `best_val_loss`. Then `check_recipe.py` for all six.
 5. **Teacher calibration** of all six: `calibrate --world <dir>/world.pt --data $VAL4 --output
    <dir>/world-cal.pt` (as `_scripts/p07/t7_train.sh`). Record a, b, threshold.
@@ -626,11 +695,15 @@ Paths: `R8W=runs/phase08/world`; outputs `$R8W/tf-small/seed$s/{world.pt,world-c
    --data $VALC --output $R8W/tf-small-pcal/seed$s/world-pcal.pt`.
 7. **pcal check** `_scripts/p08/pcal_check8.py <world-pcal.pt> <world.pt>`: loads the checkpoint
    (`weights_only=True`), requires `planner_calibration_problems(ckpt) == []`
-   (`scripts/calibration_variant.py`), then loads the model with `load_world_model`, reads episodes with
-   `dreamnav.calibrate._read_validation_data(checkpoint, VALC)`, runs
-   `dreamnav.planner_regime.imagined_logits(model, episodes)` and requires ≥ 99 % finite logits. Known-good:
-   `runs/phase07/world/tf-small-pcal/seed0/world-pcal.pt` passes. Known-bad: `$TF6/tf-small/seed0/world-cal.pt`
-   fails (regime not planner).
+   (`scripts/calibration_variant.py`), then `model, checkpoint = load_world_model(<world.pt>)`, reads
+   episodes with `dreamnav.calibrate._read_validation_data(checkpoint, VALC_LIST)` where `VALC_LIST =
+   ["data/val-challenge-v2", "data/val-mpc-challenge"]` (a list), and runs
+   `logits, labels = imagined_logits(model, episodes, "subgoal", EnvConfig(**checkpoint["env_config"]))`
+   (as `dreamnav/calibrate.py` `calibrate`); requires ≥ 99 % finite logits. Known-good:
+   `runs/phase07/world/tf-small-pcal/seed0/world-pcal.pt` with `$TF6/tf-small/seed0/world.pt` passes.
+   Known-bads: `$TF6/tf-small/seed0/world-cal.pt` fails (regime not planner); a copy of
+   `$TF6/tf-small/seed0/world.pt` in `/tmp/p08-t7/` with every weight set to NaN fails the
+   finite-logits branch.
 8. **Live smoke 3.** The seed 3 pcal fit is run a second time to `/tmp/p08-t7/pcal3b.pt`;
    `$S7/compare_ckpt.py` finds them equal.
 
@@ -662,12 +735,22 @@ known-good/bad recorded; smokes 2–3 recorded. Commit the status row (`Record p
    table in the script; known-bad names `tf-small-seed6-B`, `gru-D-seed0`, `gru-B-seed3` exit 8. Refusals 3,
    5 and 6 are each triggered once (existing dir; a scratch-dirty `scripts/`; a fake `PRED`) and the exit
    codes recorded.
-3. **`_scripts/p08/check_flight.py <dir> <first> <n>`**: `episodes.csv` has n rows, the layout_id set is
-   exactly `range(first, first + n)`, `summary.json`'s `layout_seed_start == first`. Known-good:
-   `runs/phase07/gru-seed0-B 1370000 75`. Known-bad: the same with `1380000`, and with `74`.
-4. **`_scripts/p08/fly_batch.sh <names-file>`**: `xargs -P 4` (or `-P 1` if T1 failed) over the names,
-   each `fly.sh NAME`, appending `flew NAME rc=<rc> <time>` to `~/p08-logs/batch.out`; never stops the
-   other flights on one failure.
+3. **`_scripts/p08/check_flight.py <dir> <first> <n> <controller> <checkpoint> [--nofb]`**:
+   `episodes.csv` has n rows, the layout_id set is exactly `range(first, first + n)`, every row's
+   `controller` column equals `<controller>`; `summary.json` has `layout_seed_start == first`,
+   `list(summary["controllers"]) == [<controller>]`, and `checkpoint_sha256` has exactly one entry whose
+   value equals the sha256 of `<checkpoint>`. With `--nofb`: the checkpoint's `risk_threshold == 1.0` and
+   `fallbacks_risk == 0` on every row. `fly.sh` calls it after every flight with its own routing.
+   Known-good: `runs/phase07/gru-seed0-B 1370000 75 mpc+subgoal $L5/seed0/world-cal.pt`. Known-bads: the
+   same with `1380000`; with `74`; with controller `mpc` (gru-B checked as A); with `$L5/seed1/world-cal.pt`;
+   and `--nofb` on a pcal flight (threshold 0.40).
+4. **`_scripts/p08/fly_batch.sh <names-file>`**: `xargs -P 4` (or `-P 1` if T1 failed) over the names.
+   For each name, before starting: skip if listed in `_scripts/p08/skip.txt` (log `skipped NAME`); skip
+   if `check_flight.py` already passes on its output (log `done NAME`); if the output exists without
+   `summary.json`, move it to `$R8/aborted/<NAME>-<timestamp>` (log `aborted NAME`). Then `fly.sh NAME`,
+   appending `flew NAME rc=<rc> <time>` to `~/p08-logs/batch.out`; one failure never stops the others.
+   Launched with `nohup setsid`. Known-good/bad on smoke names: a listed name is skipped; a finished
+   name is skipped; a planted summary-less directory is moved.
 5. **Live smoke 5.** `SMOKE=1` flights of `gru-A-seed0`, `gru-C-seed0`, `gru-B-seed0`,
    `tf-small-r22-seed3-B` (latency-gate mapping for a new seed), `tf-small-pcal-seed3-B`: rc 0 and
    `check_flight.py /tmp/p08-smoke/<NAME> 1950000 5` passes for each.
@@ -681,7 +764,8 @@ scripts into `docs/phases/08-replication-seeds-pcal/artifacts/`; commit `Add pha
 `gru-B-seed0..2`, `gru-A-seed0..2`, `tf-small-seed0..5-B`, `tf-small-r22-seed0..5-B`,
 `tf-small-pcal-seed0..2-B`, `gru-C-seed0..2`, `tf-small-pcal-seed3..5-B`.
 
-1. `fly_batch.sh t9_names.txt` (four at a time per T1).
+1. `nohup setsid bash $S/fly_batch.sh $S/t9_names.txt > ~/p08-logs/t9.out 2>&1 &` (four at a time per
+   T1). Write the launch time and the deadline (Order section) into the status row first.
 2. **Live smoke 7.** Every flown name has rc 0 and passes `check_flight.py $R8/<NAME> 1380000 150`; a
    script asserts all flown `episodes.csv` have the identical sorted layout list.
 3. If a drop is invoked, record which names were not flown and why under Deviations.
@@ -698,14 +782,17 @@ Acceptance: 27 (or fewer per the drop order) flights verified. Copy the summarie
 3. **Flights.** `fly_batch.sh` over the six `-M` names; `check_flight.py <dir> 1370000 75` for each.
 4. **M-log** `_scripts/p08/mlog.py` (refuses unless `PRED` is an ancestor, exit 6): for each seed 0–2,
    `timeout_course_shares` on `runs/phase07/tf-small-pcal-seed$s-B` (also at `zero_eps` 0.02 and 0.10),
-   `durations_both_success(tf-small, pcal)`, the last-100-row `min_range` of each pcal timeout, and the
+   `durations_both_success(tf-small, pcal)`, the last-100-row `min_range` of each pcal timeout, the
+   part of the near-zero share that falls on courses with `fallbacks_non_finite > 0` (reported beside
+   M5), and the
    paired nav_compare of each variant against its source flight (`runs/phase07/<source>-seed$s-B`).
    Writes `$R8/stage-m/mlog.json`. Known-good: run on phase 07's flights produces 39 timeout records in
    total (18 + 3 + 18). Known-bad: run with `PRED` set to a non-ancestor exits 6.
-5. **M-risk** `_scripts/p08/mrisk.py` (same refusal): for seeds 0–2, `imagined_logits` of
-   `$TF6/tf-small/seed$s/world.pt` on `VALC` (mode `subgoal`), lower median (`torch.median`) of `sigmoid(a z + b)` over finite,
+5. **M-risk** `_scripts/p08/mrisk.py` (same refusal): for seeds 0–2,
+   `logits, labels = imagined_logits(model, episodes, "subgoal", EnvConfig(**checkpoint["env_config"]))`
+   with the model and episodes of `$TF6/tf-small/seed$s/world.pt` on `VALC_LIST` (as T7 step 7), lower median (`torch.median`) of `sigmoid(a z + b)` over finite,
    label-0 steps under the teacher (`world-cal.pt`) and pcal (`world-pcal.pt`) a, b, and `(1 − median)^10`.
-   Writes `$R8/stage-m/mrisk.json`. Known-good: with a = 1, b = 0 its median equals `sigmoid(torch.median(z))`
+   Writes `$R8/stage-m/mrisk.json`; `results.md` states that M4 uses the lower median. Known-good: with a = 1, b = 0 its median equals `sigmoid(torch.median(z))`
    over the same steps (monotone map, lower median is an element) to 1e-6. Known-bad: swapping the label mask (label-1 steps) changes the medians.
 
 Acceptance: variants, smoke 6, six flights, `mlog.json`, `mrisk.json` recorded. Commit `Record phase 08
@@ -722,8 +809,12 @@ stage M`.
    - R3, R4: `gru-B` vs `gru-A`, `gru-C` vs `gru-A`, rule v2.
    - R5–R9 descriptive (R6, R8 via `cross_pairings`; R9 against `runs/phase07/<name>/episodes.csv`).
    - M1–M6 from `mlog.json`; M4 from `mrisk.json`; attribution per spec §4.
-   Selftest known-good / known-bad: a synthetic set where R1b is constructed true and one where it is
-   false, and the same for M1 and M2; a mutant that scores R1 on seeds 0–5 must fail the selftest.
+   Selftest, each a known-good and a known-bad synthetic set: R1b true / false; R2a at the thresholds
+   (10 of 150 at exactly 4 of 6 seeds holds, at 3 of 6 fails; a non-pcal flight with 6 timeouts fails);
+   R2 under drop item 1 (k = 3: 2 of 3 holds, 1 of 3 fails); each attribution branch (risk term: M1, M2
+   and M5 hold, M3 fails → "risk term"; fallback: M1 and M2 fail → "fallback"; M1 holds and M2 fails →
+   "mixed"). Mutants that must fail the selftest: R1 scored on seeds 0–5; margin 8 instead of 16; the
+   risk-term branch without M1.
    Writes `docs/phases/08-replication-seeds-pcal/artifacts/score.json`.
 2. **`results.md`** in phase 07's shape, wording rules of spec §4 (never "ruled out"; descriptive vs
    confirmatory labelled; deviations disclosed). Tables only, no figure.
@@ -743,18 +834,35 @@ Commit `Record phase 08 results and final gates`. The merge to local main waits 
 
 | Task | Wall estimate |
 |---|---|
-| T0–T3 | about 1 h |
+| T0–T3 | about 1.25 h |
 | T4–T6 (three delegations, reviews, mutants) | about 2 h |
 | T7 | about 45 min (17 min training, 15 min calibrations, smokes) |
 | T8 | about 30 min |
 | T9 | about 2 h four at a time (5.2 h serial if T1 fails) |
 | T10 | about 1.25 h |
 | T11 | about 1.5 h |
-| **Total** | **about 9 h** (about 12 h if T1 forces serial flights) |
+| **Total** | **about 9.5 h** (about 12.5 h if T1 forces serial flights) |
 
-## Review log
+## Review fold (rev 2)
 
-Pending (adversarial plan review of rev 1).
+| # | Finding | Verified? | Change |
+|---|---|---|---|
+| B1 | T1 known-bad could not fail (`pgrep -fc ≥ 0`; `set -e` exits 1 on no match) | Yes | PIDs from `$!`, `kill -0` plus "no `summary.json` yet" (`evaluate.py` writes outputs at the end); known-bad = 1-course background flights → exit 7 |
+| B2 | T1 evidence too weak (start timing, GRU only, broad `pgrep`) | Accepted | golden starts 10 s after every `PyTorch ready` line; `tf-small` golden alone (T0) and under load (T1), both equal |
+| S3 | Long runs die with the session; no resume rule | Accepted | `nohup setsid` launches; aborted-dir rule; `fly_batch.sh` skips finished names |
+| S4 | T5 mutants of `main` and bounds survive | Accepted | `main` tests via monkeypatch; thresholds 1.5, −0.2; `collision_a=None`; missing `collision_b` / `risk_threshold` |
+| S5 | `cross_pairings` mixed-seed cases untested | Accepted | two tests added |
+| S6 | `check_flight.py` did not check controller or checkpoint | Yes: `summary.json` has `controllers` and `checkpoint_sha256` | controller, checksum, `--nofb` assertions; gru-B-as-A known-bad |
+| S7 | `pcal_check8` / `mrisk` call shapes and missing known-bad | Yes: `calibrate.py` passes `EnvConfig(**checkpoint["env_config"])` | exact call, `VALC_LIST`, NaN-weight known-bad |
+| S8 | `check_recipe.py` relied on an `epochs` key that does not exist | Yes: `training.json` keys listed | explicit key list, stopped-epoch assertion, `train-world` line diff |
+| S9 | `score8` selftest too thin | Accepted | known-good/bad per attribution branch, R2a thresholds, k = 3, margin mutant |
+| S10 | Drop rule had no time trigger and could kill flights | Accepted | deadline T9 launch + 2 h 30 min (+ 6 h serial); `skip.txt` read before each name |
+| N1 | T6 sort order of `durations_both_success` | Accepted | test with two both-success courses out of order |
+| N2 | `rule_v2` on empty lists | Accepted | `ValueError`, test |
+| N3 | Non-finite fallbacks inside the near-zero share | Accepted | reported beside M5 |
+| N4 | Smoke flights before `PRED` | Accepted | exemption in Order; spec §4 dated note |
+| N5 | `PRED` not in the status table | Accepted | row added |
+| N6 | `mrisk` lower median undisclosed | Accepted | stated in T10 and `results.md` |
 
 ## Deviations / takeovers
 

@@ -180,6 +180,9 @@ scripts refuse to run unless the part 17 predictions commit is an ancestor of `H
 
 ## 4. Pre-registered predictions (`predictions.md` part 17, committed before any training or flight)
 
+*Note (2026-12-01, plan rev 2):* flights on the smoke ids 1950000–1950004 (T0/T1 goldens, T8/T10
+smokes) are not evidence and are exempt from "before any flight".
+
 **What was looked at before this commit.** While drafting, only the column headers of the phase 07
 `episodes.csv` / `steps.csv` and the per-flight wall times in `~/p07-logs/fly_all.out` were read. No
 M-log quantity (fallback shares, near-zero action shares, durations per course, timeout positions,
