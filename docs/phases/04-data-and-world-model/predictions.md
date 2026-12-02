@@ -1284,3 +1284,20 @@ X "fixes pcal" iff P1 ∧ P2 ∧ P3. R0 and W0 are gates, not predictions.
   9 flights; the weight-20 reference is the phase 07 pcal flights on that span (18/3/18 timeouts).
   Rule: among weights whose total collisions over the 3 seeds ≤ 1.5 × pcal's, pick the one with the
   fewest total timeouts; ties → larger weight. None qualifies → arm W dropped, recorded.
+
+### Part 18 outcomes (added 2026-12-02, after all flights; the text above is unchanged)
+
+`docs/phases/09-pcal-fix/results.md`, `artifacts/score.json`.
+
+- Gate R0: passed at all six seeds (slope ratio 0.263–0.276 ≤ 1/3) → arm R flown.
+- Stage W0: no weight qualifies (collisions / timeouts over seeds 0–2: w10 39/10, w5 70/2, w2.5 83/2;
+  limit 33 vs pcal 22/39) → **arm W dropped**, six flights removed.
+- P1 (arm R): held — 19 timeouts vs pcal 111 (limit 55.5); ≤ 5 timeouts at 5 of 6 seeds; testable (pcal
+  ≥ 10 at 3 of 6: 31, 38, 25).
+- P2 (arm R): **failed** — below `tf-small` collisions at 5 of 6 seeds, but 170 collisions > 1.5 × 67 = 100.5.
+- P3 (arm R): **failed** — seed 1 significant against R (pcal-only 44 / R-only 10, p < 0.0001); mean
+  failures 31.5 vs pcal 29.7 (within + 5).
+- P4 (arm R): **failed** — rule v2 vs `tf-small` "no difference shown" (13.0 fewer mean failures, below
+  margin 16; significant for R at 2 of 6, against at 0).
+- P5 (descriptive, arm R vs `gru-B`): "no difference shown" (gap −16.2; 8 of 18 pairings against R, 2 for).
+- Arm R fixes pcal: **no** (P1 ∧ P2 ∧ P3 false).
