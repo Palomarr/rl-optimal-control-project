@@ -1,6 +1,7 @@
 # Phase 10 — close the transformer–GRU gap: spec (rev 2, 2026-12-02)
 
-**Not yet approved.** Branch `yikai-tf-gap` from local main 4cda808. Never push. Rev 2 folds the adversarial review (§9).
+**Approved by the user 2026-12-02 (rev 2, `2e9b854`).** Answers: Q1 fly arm E anyway, labelled a
+non-deployable upper bound if E0 fails; Q2 keep arm S; Q3 optimizer changes stay out (§10). Branch `yikai-tf-gap` from local main 4cda808. Never push. Rev 2 folds the adversarial review (§9).
 
 ## 1. Question
 
@@ -239,6 +240,10 @@ Adversarial review, 13 findings, all folded:
 ## 10. Open questions for the user
 - Q1 (asked at spec approval; E0 is expected near the line, §2): if E0 fails (p95 > 100 ms), fly arm E anyway as a non-deployable upper bound (default above), or drop
   it?
+  **Answer (2026-12-02): fly anyway; every E result is labelled an upper bound that is not deployable at
+  10 Hz if E0 fails.**
 - Q2: keep arm S (6 new seeds + 7 screen flights), or run arm E only (seeds 6–8 still trained and flown
   as singles for T3)?
+  **Answer (2026-12-02): keep arm S.**
 - Q3: confirm optimizer recipe changes (AdamW, warmup, cosine, weight decay, dropout) stay set aside (§3.8).
+  **Answer (2026-12-02): yes, optimizer changes stay out.**
