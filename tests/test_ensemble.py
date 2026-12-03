@@ -751,3 +751,161 @@ def test_cli_validity_stats_flag(tmp_path):
                           capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
     assert (tmp_path / "cli/validity.csv").read_text().startswith("episode,layout_id,step,n_any,n_two,n_all,m0_valid,")
+
+
+# ---- phase 11 T3 (rev 3): best-by-mean-score fallback comparator (spec Decisions 2026-12-02, Q5 as changed) ----
+
+class NanAhead(Stub):
+    """Phase 11 T3 fixture: Stub, then goal x = NaN on every row whose action[:, 0] > 0.3. The planner's nan_to_num
+    turns that into goal x = 0, a large *finite* progress score, so only the forecast-finiteness mask excludes it."""
+
+    def step(self, observation, action, hidden=None):
+        prediction, logits, hidden = super().step(observation, action, hidden)
+        prediction[action[:, 0] > 0.3, 41] = float("nan")
+        return prediction, logits, hidden
+
+
+def best_planner(models, **arguments):
+    return CEMPlanner(models, EnvConfig(), MPCConfig(fallback_action="best-mean", **SMALL), seed=0, **arguments)
+
+
+def lock():
+    return Stub(gain=0.1, bad="all", jump=1.0)          # finite forecasts; rejects every candidate (goal jump)
+
+
+def test_best_mean_flies_from_a_cold_lock():                               # (d): red on the rev 2 warm-start semantics
+    planner = best_planner([Stub(gain=0.3), lock()])
+    action = planner.act(observation(2))                 # mean is all zero here: warm-start hovered at this step
+    assert action[0] > 0
+    assert planner.fallbacks == 0
+    assert planner.fallback_reasons == ZERO | {"best_mean": 1}
+    assert planner.last_predictions is not None and planner.mean.any()
+    for k in range(3, 8):                                # a lock: every step flies a pick, none is a no-valid fallback
+        assert planner.act(observation(k)).any()
+    assert planner.fallbacks == 0 and planner.fallback_reasons == ZERO | {"best_mean": 6}
+
+
+def test_best_mean_pool_masks_every_non_finite_forecast():                  # (a), pool level
+    obs, actions = torch.as_tensor(observation(2)), candidates()
+    members = [Stub(gain=0.1), Stub(gain=0.2, bad=[5], inf=True), Stub(gain=0.5, bad=[3], fill={0: float("nan")})]
+    planner = best_planner(members)
+    with torch.inference_mode():
+        raw = [planner._member_rollout(m, None, 1.0, 0.0, obs, actions, 16, 4)[0] for m in members]
+    assert not torch.isfinite(raw[1][5]) and torch.isfinite(raw[2][3])  # fixture: row 3's NaN forecast scores finite
+    pool = []
+    score, _, _ = planner._rollout(obs, actions, pick=pool)
+    reference, _, _ = best_planner(members)._rollout(obs, actions)
+    assert torch.equal(score, reference)                 # the pool changes nothing about the AND score
+    assert len(pool) == 1 and pool[0].shape == (16,)
+    assert torch.isneginf(pool[0][3]) and torch.isneginf(pool[0][5])
+    assert not torch.isnan(pool[0]).any()
+    rest = [k for k in range(16) if k not in (3, 5)]
+    assert torch.allclose(pool[0][rest], torch.stack(raw).mean(0)[rest], rtol=0, atol=1e-6)
+
+
+def test_best_mean_never_picks_a_non_finite_forecast():                     # (a), act level
+    control = best_planner([Stub(gain=0.3), Stub(gain=0.3), lock()])
+    assert control.act(observation(2))[0] > 0.3          # fixture: unmasked, the top candidate is strongly forward
+    planner = best_planner([Stub(gain=0.3), NanAhead(gain=0.3), lock()])
+    action = planner.act(observation(2))
+    assert action.any() and action[0] <= 0.3
+    assert (planner.mean[:, 0] <= 0.3).all()             # mean = the pick's steps 1.. : the whole pick is finite
+    assert planner.fallbacks == 0 and planner.fallback_reasons == ZERO | {"best_mean": 1}
+
+
+def test_best_mean_pick_is_the_best_over_every_round(monkeypatch):
+    seen = []
+    original = CEMPlanner._rollout
+
+    def spy(self, observation, actions, **kwargs):
+        result = original(self, observation, actions, **kwargs)
+        seen.append((actions.clone(), kwargs["pick"][-1].clone()))
+        return result
+    monkeypatch.setattr(CEMPlanner, "_rollout", spy)
+    rounds = set()
+    for seed in (0, 1):
+        seen.clear()
+        planner = best_planner([Stub(gain=0.3), NanAhead(gain=0.3), lock()])
+        planner.generator.manual_seed(seed)
+        action = planner.act(observation(2))
+        assert len(seen) == SMALL["iterations"]
+        flat_actions = torch.cat([a for a, _ in seen])
+        flat_scores = torch.cat([s for _, s in seen])
+        assert not torch.isnan(flat_scores).any()
+        best = int(flat_scores.argmax())
+        rounds.add(best // SMALL["candidates"])
+        assert np.array_equal(action, flat_actions[best, 0].numpy())
+        assert torch.isneginf(flat_scores[1]) and torch.isneginf(flat_scores[0])   # hover and the zero warm start
+    assert rounds == {0, 1}                              # fixture: seed 1's best is in round 0, seed 0's in round 1
+
+
+def test_best_mean_hovers_when_no_candidate_is_finite():                    # (b)
+    for broken in (Stub(gain=0.3, bad="all", inf=True), Stub(gain=0.3, bad="all", fill={0: float("nan")})):
+        planner = best_planner([Stub(gain=0.3), broken])
+        assert not planner.act(observation(2)).any()
+        assert planner.fallbacks == 1 and planner.last_predictions is None and not planner.mean.any()
+        assert planner.fallback_reasons == ZERO | {"no_valid_candidate": 1, "best_mean": 0}
+
+
+def test_best_mean_keeps_the_risk_check():                                 # as the T1 rescue: risk hover, no count
+    planner = best_planner([Stub(gain=0.3, logit=5.0), Stub(gain=0.1, bad="all", jump=1.0, logit=5.0)])
+    assert not planner.act(observation(2)).any()
+    assert planner.fallbacks == 1 and planner.last_predictions is None and not planner.mean.any()
+    assert planner.fallback_reasons == ZERO | {"risk_above_threshold": 1, "best_mean": 0}
+
+
+def test_default_fallback_is_byte_identical():                             # (c)
+    torch.set_num_threads(1)
+    hover_planner = lambda models: CEMPlanner(models, EnvConfig(), MPCConfig(fallback_action="hover", **SMALL), seed=0)
+    pair = lambda: [Stub(gain=0.3), Stub(gain=0.1)]
+    absent, explicit, best = quorum_planner(pair()), hover_planner(pair()), best_planner(pair())
+    first = steps(absent, 20)
+    assert same_actions(first, steps(explicit, 20)) and same_actions(first, steps(best, 20))
+    assert torch.equal(absent.generator.get_state(), best.generator.get_state())
+    assert absent.fallback_reasons == explicit.fallback_reasons == ZERO and best.fallback_reasons == ZERO | {"best_mean": 0}
+    locked = lambda: [Stub(gain=0.3), lock()]
+    absent, explicit, best = quorum_planner(locked()), hover_planner(locked()), best_planner(locked())
+    assert same_actions(steps(absent, 10), steps(explicit, 10))
+    assert absent.fallback_reasons == explicit.fallback_reasons == ZERO | {"no_valid_candidate": 10}
+    best.act(observation(0))
+    fresh = quorum_planner(locked())
+    fresh.act(observation(0))
+    assert torch.equal(fresh.generator.get_state(), best.generator.get_state())   # the pick draws no extra noise
+
+
+def test_fallback_action_refusals():
+    for bad in ("best", "Hover", "", "warm-start"):
+        with pytest.raises(ValueError, match="fallback_action"):
+            MPCConfig(fallback_action=bad)
+    with pytest.raises(ValueError, match="fallback_action"):
+        MPCConfig(fallback_action="best-mean", valid_quorum=1)
+    with pytest.raises(ValueError, match="fallback_action"):
+        best_planner([Stub(), Stub()], disagreement_weight=0.5)
+    assert MPCConfig().fallback_action == "hover"
+    assert best_planner([Stub()]).config.fallback_action == "best-mean"
+
+
+def test_evaluate_reports_best_mean_picks(tmp_path):
+    paths, config = three(tmp_path)
+    plain = fly_three(tmp_path, "plain", paths, config)
+    best = fly_three(tmp_path, "best", paths, config, fallback_action="best-mean")
+    assert best["mpc_planner"]["fallback_action"] == "best-mean" and "fallback_action" not in plain["mpc_planner"]
+    assert best["mpc_config"]["fallback_action"] == "best-mean" and plain["mpc_config"]["fallback_action"] == "hover"
+    rows, plain_rows = csv_rows(tmp_path / "best/episodes.csv"), csv_rows(tmp_path / "plain/episodes.csv")
+    assert list(rows[0])[-1] == "best_mean_picks" and list(rows[0])[:-1] == list(plain_rows[0])
+    assert all(int(row["best_mean_picks"]) >= 0 for row in rows)
+    with pytest.raises(ValueError, match="one controller"):
+        fly_three(tmp_path, "two", paths, config, controllers=("mpc+subgoal", "guided"), fallback_action="best-mean")
+    done = subprocess.run([sys.executable, "-m", "dreamnav", "evaluate", "--controllers", "mpc+subgoal", "--scenario", "challenge", "--max-steps",
+                           "20", "--episodes", "1", "--split", "train", "--layout-offset", "900010", "--horizon", "3",
+                           "--candidates", "8", "--elites", "2", "--iterations", "1", "--ensemble-config", str(config),
+                           "--world", *map(str, paths), "--fallback-action", "best-mean", "--output", str(tmp_path / "cli")],
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert json.loads((tmp_path / "cli/summary.json").read_text())["mpc_planner"]["fallback_action"] == "best-mean"
+    for extra in (["--fallback-action", "warm-start"], ["--valid-quorum", "2", "--fallback-action", "best-mean"]):
+        done = subprocess.run([sys.executable, "-m", "dreamnav", "evaluate", "--controllers", "mpc+subgoal",
+                               "--scenario", "challenge", "--max-steps", "20", "--episodes", "1", "--split", "train",
+                               "--layout-offset", "900010", "--ensemble-config", str(config), "--world",
+                               *map(str, paths), *extra, "--output", str(tmp_path / "bad")], capture_output=True, text=True)
+        assert done.returncode == 2 and "fallback_action" in done.stderr, (extra, done.stderr)
