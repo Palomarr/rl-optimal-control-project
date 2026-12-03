@@ -6,7 +6,7 @@ one() {
   NAME=$1; cd "/mnt/c/Users/Palomar/Desktop/RL&OC/Project/rl-optimal-control-project"
   PY=~/venvs/dreamnav/bin/python; LOG=~/p11-logs/batch.out
   if grep -qx -- "$NAME" "$S/skip.txt" 2>/dev/null; then echo "skipped $NAME $(date +%H:%M:%S)" >> $LOG; return 0; fi
-  R=$(DRY=1 bash "$S/fly.sh" $NAME) || { echo "flew $NAME rc=8 $(date +%H:%M:%S)" >> $LOG; return 0; }
+  R=$(DRY=1 bash "$S/fly.sh" $NAME); rc=$?; [ $rc = 0 ] || { echo "routed $NAME rc=$rc $(date +%H:%M:%S)" >> $LOG; return 0; }
   CKPT=${R%% | *}; read -r CTRL OFFSET EPISODES OUT EXTRA <<< "${R#* | }"
   if [ -f "$OUT/summary.json" ] && PYTHONPATH=. $PY "$S/check_flight.py" $OUT $((1000000 + OFFSET)) $EPISODES $CTRL $CKPT $EXTRA > /dev/null 2>&1; then
     echo "done $NAME $(date +%H:%M:%S)" >> $LOG; return 0; fi
