@@ -1,6 +1,7 @@
 # Phase 11 — ensemble "no valid candidate" locks: spec (rev 2, 2026-12-02)
 
-**Draft, not approved.** Branch `yikai-ens-fallback` from local main 26e10d8. Never push. Rev 2 folds the
+**Approved by the user 2026-12-02; Q4 and Q5 decided (see "Decisions 2026-12-02" at the end, which
+overrides §3–§7 where they differ).** Branch `yikai-ens-fallback` from local main 26e10d8. Never push. Rev 2 folds the
 adversarial review (§9); the main change is that the quorum is a **fallback tier** (AND first, quorum only
 where AND finds nothing), not a replacement of AND.
 
@@ -340,3 +341,61 @@ legitimate; the shared-baseline rule holds (gru-B + every fresh arm on 1410000�
 - Q5 (rev 2): Add one fallback-action comparator arm in K0 (AND, but on no-valid fly the best candidate by
   mean score ignoring validity) to separate "aggregation" from "any movement breaks the lock"? +2 spent-span
   flights, descriptive only. Default: no (ledger), unless D0 shows mostly k = 0 hover rejections.
+
+## Decisions 2026-12-02 (user; binding, overrides §3–§7 where they differ)
+
+- **Q4 — tiered quorum.** The arm is §3.2's tier: AND first; the K-of-M re-run happens only at a step where
+  AND finds no valid candidate. Rev 1's plain quorum stays in the ledger.
+- **Q5 — the fallback-action comparator arm is always flown** (+2 flights, E-a and E-c, spent span
+  1400000–1400149, regardless of D0's outcome; total 16 → **18** flights). Definition (from R3):
+  **warm-start continuation.** At a step where AND finds no valid candidate and the step-0 member-mean risk
+  of the warm-start candidate (candidate 0 of the last CEM iteration) is ≤ the risk threshold, fly
+  `mean[0]` — the next action of the last plan every member accepted — and shift the plan
+  (`mean ← [mean[1:], 0]`), so movement lasts at most `horizon` (10) consecutive fallback steps before the
+  plan is used up and the action is hover again. Otherwise (risk above threshold) the unchanged hover
+  fallback. Each such step still counts `fallbacks` and `fallback_reasons["no_valid_candidate"]`, plus
+  `fallback_reasons["warm_start"]` (episodes.csv column `warm_start_fallbacks`). Config:
+  `MPCConfig.fallback_action ∈ {"hover", "warm-start"}`, default `"hover"` (byte-identical default
+  path); CLI `--fallback-action`; refused together with `valid_quorum`. No RNG is drawn by the fallback, so a
+  flight is identical to AND up to its first no-valid step.
+  - *Why this action.* R3 says the competing explanation is "any movement breaks the lock" (hover is
+    absorbing under `mpc+subgoal`). The comparator must therefore move the drone **without** enlarging the
+    valid set, so that it shares nothing with the quorum except "not hover". (a) "Best candidate by mean
+    score ignoring validity" (§10's tentative wording) is rejected: the plausibility filter exists because
+    implausible forecasts inflate scores (`_member_rollout` comment), so it would systematically fly the
+    most hallucinated candidate and needs NaN ordering rules — a test of the filter, not of movement.
+    (b) "Best among candidates valid under ≥ 1 member" is K1's candidate set — confounded with the arm.
+    The warm-start plan is the most conservative movement available: it was accepted by every member one
+    step earlier, and it keeps the planner's own risk check. This is a fallback *action*, distinct from the
+    ledger's "keeping the warm start on fallback (cannot matter)", which keeps it only as a *candidate*.
+  - *What it is not.* Not a deployable fix and not a prediction: it is read descriptively (F6).
+- **F6 (descriptive comparator read, pre-registered rule; spent span; E-a + E-c sums).**
+  removed_k = Σ AND T − Σ K0-selected T; removed_fb = Σ AND T − Σ FB T (AND = phase 10 `ens-a-B`,
+  `ens-c-B`; K0-selected = the K0 flight with K = Ksel). Label: removed_k ≤ 0 → "inconclusive";
+  removed_fb ≥ removed_k → "movement suffices"; 2·removed_fb ≤ removed_k → "favours aggregation"; else
+  "inconclusive". Also reported: FB S/C/T, `fallbacks_no_valid`, `warm_start_fallbacks`, and the paired
+  McNemar FB vs AND per ensemble. If D0b drops K0, F6 reports FB vs AND only (label "fb only"). F6 never
+  enters a compound verdict; a "movement suffices" read is stated next to F1/F2 as the competing explanation.
+- **Scope widening.** §3.2's "only planner change" and §5's diff scope additionally allow
+  `MPCConfig.fallback_action`, `planner_args --fallback-action`, the `act` warm-start branch and the
+  `warm_start_fallbacks` column. §7 gains smoke 8 (`SMOKE=1` E-a with `--fallback-action warm-start`:
+  `steps.csv` equals the no-flag run up to each episode's first all-zero `raw_a` step;
+  `warm_start_fallbacks` ≤ `fallbacks_no_valid` per row and > 0 on at least one course).
+- **Q1–Q3:** not answered explicitly; the defaults stand (keep D0; K0 selection; no E-b).
+
+## Plan-review clarifications (plan rev 2, 2026-12-02; do not change any decision above)
+
+- **C1 (erratum, §4 F2 fixture).** The s1→E-c McNemar counts are stand-in-only 21 / AND-only 12 (p = 0.16,
+  stand-in ahead), not "12/21"; recomputed from `runs/phase10/{gru-B-seed1,ens-c-B}/episodes.csv`. The other
+  pairs (17/18, 15/5) and every sum stand. The fixture's purpose (G-E exercises the direction check) is unchanged.
+- **C2 (Q5 comparator counting).** The warm-start action is flown only when the remaining plan's next action
+  `mean[0]` is non-zero; a no-valid step whose remaining plan is zero is the unchanged hover fallback and does
+  not count `warm_start`. Behaviour is the Decision's (the zero action is flown either way); only the counter
+  changes, so `warm_start_fallbacks` counts steps that actually moved the drone. F6 is read with the caveat
+  that the comparator moves for at most one `horizon` burst per all-member-accepted plan (a risk hover
+  discards the plan): "favours aggregation" means bounded stale-plan movement did not suffice, not that no
+  movement could.
+- **C3 (§3.2 `quorum_rescue`).** Counts steps at which the tier found a candidate, including ones the risk
+  check then hovers (those also count `risk_above_threshold`); so `quorum_rescues + fallbacks_no_valid` =
+  the steps at which AND found nothing, and F5's rescue rate is the tier-found share, reported beside
+  `fallbacks_risk` Ksel − AND.
