@@ -8,5 +8,6 @@
   {"name": "phase 08 replication courses", "first": 1380000, "last": 1380149, "scenarios": ["challenge"]},
   {"name": "phase 09 pcal-fix courses", "first": 1390000, "last": 1390149, "scenarios": ["challenge"]},
   {"name": "phase 10 tf-gap courses", "first": 1400000, "last": 1400149, "scenarios": ["challenge"]},
-  {"name": "phase 11 ens-fallback courses", "first": 1410000, "last": 1410149, "scenarios": ["challenge"]}
+  {"name": "phase 11 ens-fallback courses", "first": 1410000, "last": 1410149, "scenarios": ["challenge"]},
+  {"name": "phase 12 dream-speed courses", "first": 1420000, "last": 1420149, "scenarios": ["challenge"]}
 ]

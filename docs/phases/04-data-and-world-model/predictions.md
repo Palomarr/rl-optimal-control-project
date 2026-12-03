@@ -1598,3 +1598,66 @@ stated, the rule is revised before Part 20 is committed.
 - F6 (descriptive): **inconclusive** — removed_k 15, removed_fb 14 (FB E-a 127 / 23 / 0, E-c 130 / 19 / 1).
 - AND aggregation causes the locks: **true**. Relaxing aggregation removes the locks at no collision cost:
   **false** (F2). …and closes the gap: **false**.
+
+## Part 21 — training a policy inside the GRU world model (committed 2026-12-03, before S0, D0, any smoke or any flight)
+
+Phase 12 asks whether a PPO policy trained inside the frozen GRU world model (seed 0, calibrated) reaches a task
+level faster in wall-clock than the same PPO trained in PyBullet. Arms: **P-sim** (PyBullet, SB3 PPO, 16
+subprocess envs, 2M transitions per seed), **P-wm** (`DreamVecEnv`, 1024 dream envs on CUDA, same PPO settings,
+budget = P-sim's median wall-clock at 2M) and **B-wm** (backprop through the dream, droppable). Seeds 0, 1, 2 per
+arm, run sequentially. Spec: `docs/phases/12-dream-speed/spec.md` (rev 2, approved; header `085cb02`), whose "Decisions 2026-12-03"
+are binding over §3–§7; plan: `plan.md` in the same directory (rev 2). Check set C = val 1350000–1350049 (50
+courses, spent; checkpoint curves and S0 only). Fresh span 1420000–1420149 (`--layout-offset 420000`, registered
+in `data/planned-ranges.json` in this commit, never flown before it): each arm's final checkpoint per seed, `mpc`
+and `mpc+subgoal` with the GRU seed 0.
+
+**Metric (spec Decisions, verbatim).**
+
+  - **Metric = straight-line goal progress `gp`** per course: Σ over legs of (start distance to the waypoint − closest distance reached), finished legs counted in full, divided by Σ start distances; mean over courses. Validated 2026-12-03 on 177 challenge flights / 19,650 episodes (`_scripts/p12/metric_compute.py`, `metric_validation.py`): hover 0.000, success exactly 1.000, Spearman vs success 0.985, observation-only PPO 0.17–0.23 vs plain MPC 0.43–0.46 on 1350000–1350049 (gap 4.3 SE at n=50). Route progress rejected (hover 0.047, weakest separation, prior seed z was a wander-credit artefact).
+
+**Predictions (spec §4 with the Decisions 2026-12-03 substitutions; un-substituted lines verbatim):**
+
+- **P0 (S0).** S0: P-sim challenge+subgoal at ~400k transitions, seed 0, flown on C = val 1350000–1350049,
+  reaches `gp` ≥ 0.35. If it does not, the task falls back to sparse observation-only (T then capped at 0.92 `gp`).
+- **P1.** `DreamVecEnv` env-step throughput is ≥ 200× PyBullet's 16-subprocess throughput, measured by the §3.4
+  method (env-step-only transitions/s over 1,000 steps after a 50-step warm-up, random actions; PyBullet 16
+  subprocesses, `DreamVecEnv` N=1024 with `torch.cuda.synchronize()`).
+- **P2.** P-wm crosses T in ≤ 1/3 of P-sim's wall-clock to crossing (median over 3 seeds; a "> budget" seed
+  counts as budget). It is falsified if the ratio is > 1/3, or if ≥ 2 P-wm seeds are "> budget".
+  - **T is in `gp`:** T = 0.8 × median over P-sim seeds of the mean of each seed's last 3 checkpoints' `gp`,
+    where a run's checkpoints are its wall-clock grid checkpoints (`ckpt-t*`) plus `ckpt-final`, ordered by
+    `wall_seconds` (the per-200k `ckpt-n*` are not used). If T < 0.35, P2 and P7 are "not applicable". Under the
+    sparse fallback, T is capped at 0.92.
+  - **Crossing:** the first of two consecutive checkpoints of that curve with `gp` ≥ T, at its grid minute
+    (`ckpt-final` sits at `wall_seconds`/60 and can only be the second of the pair). A P-wm/B-wm seed that never
+    crosses counts as the budget; a P-sim seed that never crosses counts as its `ckpt-final` minute. Every such
+    seed is censored: `score12.py` writes `censored: true` for it and results.md reports its time as "≥ N min" (a
+    lower bound, never a measured crossing), and states beside every ratio how many seeds of each arm are
+    censored. Primary minutes include setup time (interpreter, data, StartWindows); crossings with setup excluded
+    are reported beside them. Seeds are compared paired on the same courses; env return is a secondary curve.
+- **P3** (applies only if P-sim's fresh mean is ≥ 30/150). P-wm's fresh mean success is ≥ P-sim's mean − 15. Success here is the headline course success on
+  the fresh 150 (1420000–1420149).
+- **P4.** P-wm's fresh mean collisions are ≥ P-sim's (model exploitation).
+- **P5.** PPO updates take ≥ 50% of P-wm's training wall-clock. The dream speed-up is then bounded by update
+  cost, not the env. Measured from each P-wm run's `training.json` (env-time / update-time split).
+- **P6.** The implausible-exit rate is ≤ 5% of P-wm episodes in the final rollout. Measured from the last `rollouts.csv` row.
+- **P7 (B-wm, if run).** B-wm crosses T with ≥ 10× fewer imagined transitions than P-wm (median).
+
+**Accounting.** Dream arms' simulator transitions are reported marginal 0 and total 460,564 + 1528.98 s + calibration.
+Spec Decisions, verbatim:
+
+- **Q4 accounting:** dream-arm simulator transitions reported both ways (marginal 0; total 460,564 + world-model training/calibration time).
+
+**Disclosed `gp` limits (spec Decisions, verbatim).**
+
+  - Limits disclosed: `gp` not yet shown to rise with training (no intermediate checkpoints existed); a fly-straight-and-crash policy scores ≈ 0.2; 0.35 calibrated on non-subgoal flights.
+
+**Drop order (plan, verbatim).**
+
+- **Pre-committed drop order** (use when the machine-time budget of about 11 h, or the user's deadline, is at
+  risk; each step is recorded under Deviations):
+  1. **B-wm**: T15 runs, its flights in T16/T17, and P7 (reported "not run"). If T8 fails twice (second
+     failure taken over by Claude and failing again), B-wm is dropped at that point.
+  2. P-sim per-200k (`ckpt-n*`) curve flights in T16 (grid and final flights are kept).
+  3. The fresh `mpc` (controller A) flight in T17 (the `mpc+subgoal` flight is kept).
+  - Anything else: stop and ask the user.
