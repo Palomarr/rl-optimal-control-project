@@ -1400,3 +1400,25 @@ Every flight reports successes, collisions, timeouts and fallback reasons (`fall
 `fallbacks_no_valid`, `fallbacks_non_finite` from `episodes.csv`), pre-registered as reported columns.
 For ensembles, `CEMPlanner.last_predictions` (and so any logged forecast) comes from member 0 only
 (`_rollout` returns `predictions[0]`); scores and risks are member means.
+
+### Part 19 outcomes (added 2026-12-02, after all flights; the text above is unchanged)
+
+`docs/phases/10-tf-gap/results.md`, `artifacts/score.json`.
+
+- Gate E0: passed (E-a p95 95.63 ms ≤ 100 ms) → every E result is "deployable at 10 Hz".
+- Gate S0: holds (screen span 21: 66, 57, 45, 63, 52, 62); S-sel 6, 9, 11; S-rest 7, 8, 10. Early read E1:
+  `ens-a-E1` 67 ≥ 52.
+- All 19 flights flown on 1400000–1400149 (no deadline drop; `gru-ens-B` flown).
+- T0: held — gap 27.2 (`gru-B` mean 133.7 vs `tf-small` s0–5 mean 106.5; ≥ 16).
+- T1: held — E-a 125 vs members' mean 79.7 (+ 16 = 95.7); significant for E-a vs s0 (65 / 10) and vs s1
+  (76 / 5), both p < 0.0001.
+- T2: **failed** — E-a gap 8.7 > 8 (1 of 3 against), E-c gap 10.7 > 8 (1 of 3 against); neither closed.
+- T3: held — ensemble range 18 (125, 141, 123) ≤ ½ × null range 53.7 (79.7, 133.3, 110.0).
+- T4: held — ρ = 29/35 = 0.8286, exactly at the threshold (screen 66, 57, 45, 63, 52, 62; fresh 129, 118,
+  83, 125, 108, 107).
+- T5: **failed** — S-sel gap 13.3, 5 of 9 pairings against (3 allowed) → not closed; the margin part holds
+  (S-sel mean 120.3 ≥ S-rest 103.0 + 16).
+- T6 (descriptive): G-E vs `gru-B` "no difference shown" (gap −1.3, 0 for / 1 against); E-b vs `gru-B` gap
+  −7.3, 0 of 3 against → closed; G-E minus E-a / E-b / E-c = 10 / −6 / 12; `tf-small` s6–11 mean 111.7
+  (83–129) vs s0–5 106.5 (54–144); per-flight collisions, timeouts and fallbacks in results.md §3.
+- Ensembling closes the gap: **false** (T1 ∧ T2 false). Screening closes the gap: **false** (T4 ∧ T5 false).
