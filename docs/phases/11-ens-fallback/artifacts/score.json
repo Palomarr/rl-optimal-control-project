@@ -1,0 +1,380 @@
+{
+  "pred": "3cc2a0c7d49d945257b7ee94fc9282a354dd631d",
+  "span": [
+    1410000,
+    1410149
+  ],
+  "ksel": 1,
+  "d0a": true,
+  "d0b": {
+    "ea": {
+      "frac": "4089/4109",
+      "value": 0.9951326356777804
+    },
+    "passes": true
+  },
+  "skipped": [],
+  "counts": {
+    "gru-B-seed0": {
+      "S": 128,
+      "C": 22,
+      "T": 0,
+      "no_valid": 79,
+      "fallbacks_risk": 5,
+      "fallbacks_non_finite": 0,
+      "quorum_rescues": null,
+      "best_mean_picks": null
+    },
+    "gru-B-seed1": {
+      "S": 138,
+      "C": 12,
+      "T": 0,
+      "no_valid": 74,
+      "fallbacks_risk": 0,
+      "fallbacks_non_finite": 0,
+      "quorum_rescues": null,
+      "best_mean_picks": null
+    },
+    "gru-B-seed2": {
+      "S": 141,
+      "C": 9,
+      "T": 0,
+      "no_valid": 49,
+      "fallbacks_risk": 7,
+      "fallbacks_non_finite": 0,
+      "quorum_rescues": null,
+      "best_mean_picks": null
+    },
+    "ens-a-AND": {
+      "S": 134,
+      "C": 14,
+      "T": 2,
+      "no_valid": 1656,
+      "fallbacks_risk": 0,
+      "fallbacks_non_finite": 0,
+      "quorum_rescues": null,
+      "best_mean_picks": null
+    },
+    "ens-a-KSEL": {
+      "S": 132,
+      "C": 18,
+      "T": 0,
+      "no_valid": 9,
+      "fallbacks_risk": 0,
+      "fallbacks_non_finite": 0,
+      "quorum_rescues": 239,
+      "best_mean_picks": null
+    },
+    "ens-c-AND": {
+      "S": 124,
+      "C": 17,
+      "T": 9,
+      "no_valid": 4409,
+      "fallbacks_risk": 2,
+      "fallbacks_non_finite": 0,
+      "quorum_rescues": null,
+      "best_mean_picks": null
+    },
+    "ens-c-KSEL": {
+      "S": 131,
+      "C": 19,
+      "T": 0,
+      "no_valid": 13,
+      "fallbacks_risk": 6,
+      "fallbacks_non_finite": 0,
+      "quorum_rescues": 289,
+      "best_mean_picks": null
+    },
+    "gru-ens-AND": {
+      "S": 142,
+      "C": 6,
+      "T": 2,
+      "no_valid": 2403,
+      "fallbacks_risk": 4,
+      "fallbacks_non_finite": 0,
+      "quorum_rescues": null,
+      "best_mean_picks": null
+    },
+    "gru-ens-KSEL": {
+      "S": 141,
+      "C": 9,
+      "T": 0,
+      "no_valid": 12,
+      "fallbacks_risk": 3,
+      "fallbacks_non_finite": 0,
+      "quorum_rescues": 359,
+      "best_mean_picks": null
+    }
+  },
+  "results": {
+    "flown": [
+      "E-a",
+      "E-c",
+      "G-E"
+    ],
+    "F0": {
+      "and_timeouts": 13,
+      "testable": true,
+      "verdict": "testable"
+    },
+    "F1": {
+      "and_timeouts": 13,
+      "ksel_timeouts": 0,
+      "and_no_valid": 8468,
+      "ksel_no_valid": 34,
+      "sum_timeouts": true,
+      "each_timeouts": true,
+      "sum_no_valid": true,
+      "holds": true,
+      "per_flight_ksel_timeouts": {
+        "E-a": 0,
+        "E-c": 0,
+        "G-E": 0
+      },
+      "verdict": "held"
+    },
+    "F2": {
+      "gain": 4,
+      "removed": 13,
+      "sum_clause": false,
+      "pairs": {
+        "E-a": {
+          "ksel_only": 9,
+          "and_only": 11,
+          "p": 0.8238029479980469,
+          "and_ahead": false
+        },
+        "E-c": {
+          "ksel_only": 13,
+          "and_only": 6,
+          "p": 0.1670684814453125,
+          "and_ahead": false
+        },
+        "G-E": {
+          "ksel_only": 6,
+          "and_only": 7,
+          "p": 1.0,
+          "and_ahead": false
+        }
+      },
+      "holds": false,
+      "verdict": "failed"
+    },
+    "F3": {
+      "and": {
+        "E-a": {
+          "gap": 1.6666666666666667,
+          "k": 1,
+          "pairings": 3,
+          "against": 0,
+          "closed": true
+        },
+        "E-c": {
+          "gap": 11.666666666666666,
+          "k": 1,
+          "pairings": 3,
+          "against": 2,
+          "closed": false
+        }
+      },
+      "ksel": {
+        "E-a": {
+          "gap": 3.6666666666666665,
+          "k": 1,
+          "pairings": 3,
+          "against": 0,
+          "closed": true
+        },
+        "E-c": {
+          "gap": 4.666666666666667,
+          "k": 1,
+          "pairings": 3,
+          "against": 0,
+          "closed": true
+        }
+      },
+      "targets": [
+        "E-c"
+      ],
+      "holds": true,
+      "verdict": "held"
+    },
+    "F4": {
+      "ea": "4089/4109",
+      "ge": "3929/3950",
+      "holds": true,
+      "verdict": "held"
+    },
+    "compound": {
+      "AND aggregation causes the locks": "true",
+      "relaxing aggregation removes the locks at no collision cost": "false",
+      "...and closes the gap": "false"
+    },
+    "F5": {
+      "E-a": {
+        "AND S/C/T": [
+          134,
+          14,
+          2
+        ],
+        "Ksel S/C/T": [
+          132,
+          18,
+          0
+        ],
+        "fallbacks_risk AND, Ksel, Ksel-AND": [
+          0,
+          0,
+          0
+        ],
+        "fallbacks_no_valid AND, Ksel": [
+          1656,
+          9
+        ],
+        "quorum_rescues": 239,
+        "rescue_rate": "239/248",
+        "locks": {
+          "and_lock_courses": 2,
+          "ksel_S": 2,
+          "ksel_C": 0,
+          "ksel_T": 0
+        }
+      },
+      "E-c": {
+        "AND S/C/T": [
+          124,
+          17,
+          9
+        ],
+        "Ksel S/C/T": [
+          131,
+          19,
+          0
+        ],
+        "fallbacks_risk AND, Ksel, Ksel-AND": [
+          2,
+          6,
+          4
+        ],
+        "fallbacks_no_valid AND, Ksel": [
+          4409,
+          13
+        ],
+        "quorum_rescues": 289,
+        "rescue_rate": "289/302",
+        "locks": {
+          "and_lock_courses": 9,
+          "ksel_S": 7,
+          "ksel_C": 2,
+          "ksel_T": 0
+        }
+      },
+      "G-E": {
+        "AND S/C/T": [
+          142,
+          6,
+          2
+        ],
+        "Ksel S/C/T": [
+          141,
+          9,
+          0
+        ],
+        "fallbacks_risk AND, Ksel, Ksel-AND": [
+          4,
+          3,
+          -1
+        ],
+        "fallbacks_no_valid AND, Ksel": [
+          2403,
+          12
+        ],
+        "quorum_rescues": 359,
+        "rescue_rate": "359/371",
+        "locks": {
+          "and_lock_courses": 2,
+          "ksel_S": 1,
+          "ksel_C": 1,
+          "ksel_T": 0
+        }
+      },
+      "G-E Ksel vs gru-B (cross_pairings)": {
+        "gap_gru_minus_arm": -5.333333333333333,
+        "significant_against_arm": 0,
+        "pairings": [
+          [
+            0,
+            6,
+            19,
+            0.01463
+          ],
+          [
+            1,
+            7,
+            10,
+            0.62906
+          ],
+          [
+            2,
+            8,
+            8,
+            1.0
+          ]
+        ]
+      },
+      "gru-B S/C/T": [
+        [
+          128,
+          22,
+          0
+        ],
+        [
+          138,
+          12,
+          0
+        ],
+        [
+          141,
+          9,
+          0
+        ]
+      ]
+    },
+    "F6": {
+      "removed_k": 15,
+      "removed_fb": 14,
+      "read": "inconclusive",
+      "fb_vs_and": {
+        "E-a": {
+          "ksel_only": 14,
+          "and_only": 12,
+          "p": 0.8450189828872681,
+          "and_ahead": false,
+          "FB S/C/T": [
+            127,
+            23,
+            0
+          ],
+          "fallbacks_no_valid": 0,
+          "fallbacks_risk": 1,
+          "best_mean_picks": 363
+        },
+        "E-c": {
+          "ksel_only": 15,
+          "and_only": 8,
+          "p": 0.21003961563110352,
+          "and_ahead": false,
+          "FB S/C/T": [
+            130,
+            19,
+            1
+          ],
+          "fallbacks_no_valid": 0,
+          "fallbacks_risk": 14,
+          "best_mean_picks": 484
+        }
+      },
+      "caveat": "comparator = best plain member-mean candidate, plausibility ignored (Q5 rev 3): 'movement suffices' means flying the best finite candidate regardless of plausibility removes at least as many timeouts as the quorum; FB's pool overlaps K1's (ranked by all members' mean); best_mean_picks counts flown picks, quorum_rescues found ones (not compared directly); best_mean = the returned action, = flown only because every phase 11 flight is mpc+subgoal; hovered picks <= fallbacks_risk FB - AND (T3 review). Not inert: T8 step 5 found AND-lock courses with >= 1 pick E-a 5/8, E-c 6/6."
+    }
+  }
+}
