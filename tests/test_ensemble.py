@@ -633,3 +633,121 @@ def test_cli_quorum_flags(tmp_path):
     one = subprocess.run(base[:-2] + ["--world", str(paths[0]), "--valid-quorum", "1", "--output", str(tmp_path / "one")],
                          capture_output=True, text=True)
     assert one.returncode == 2 and "valid_quorum" in one.stderr
+
+
+# ---- phase 11 T2: validity statistics, stage D0 (spec §3.3, §5 (v)) ----
+
+def test_validity_stats_change_nothing_and_count_by_hand():                # spec §5 (v)
+    from dreamnav.planner import validity_columns
+    torch.set_num_threads(1)
+    members = lambda: [Stub(gain=0.3, bad=[0, 1], jump=1.0), Stub(gain=0.1, bad="all", drop=3.0)]
+    plain, logged = quorum_planner(members()), quorum_planner(members())
+    logged.validity_rows = []
+    assert same_actions(steps(plain), steps(logged))
+    assert torch.equal(plain.generator.get_state(), logged.generator.get_state())
+    assert plain.validity_rows is None
+    assert len(logged.validity_rows) == logged.fallback_reasons["no_valid_candidate"] == 50
+    row = logged.validity_rows[3]
+    assert list(row) == validity_columns(2)
+    assert row == {"step": 3, "n_any": 28, "n_two": 0, "n_all": 0,
+                   "m0_valid": 28, "m0_nonfinite": 0, "m0_goal_jump": 4, "m0_speed": 0, "m0_lidar_low": 0,
+                   "m0_lidar_high": 0, "m0_hover_valid": 0, "m0_hover_fail_k": 0,
+                   "m1_valid": 0, "m1_nonfinite": 0, "m1_goal_jump": 0, "m1_speed": 0, "m1_lidar_low": 32,
+                   "m1_lidar_high": 0, "m1_hover_valid": 0, "m1_hover_fail_k": 0}
+
+
+def test_validity_stats_count_each_candidate_at_its_first_failing_step():
+    from dreamnav.planner import validity_columns
+    planner = quorum_planner([Stub(gain=0.3, bad=[1], drop=1.0), Stub(gain=0.3, bad="all", jump=1.0)])
+    planner.validity_rows = []
+    assert not planner.act(observation(2)).any()
+    row = planner.validity_rows[0]
+    assert row["step"] == 0
+    assert row["m0_hover_fail_k"] == 2 and row["m0_hover_valid"] == 0      # lidar 2 -> 1 -> 0 -> -1: fails at k = 2
+    assert row["m0_lidar_low"] == 2 and row["m0_valid"] == 30              # once per iteration, not again at k = 3
+    assert row["m1_goal_jump"] == 32 and row["m1_hover_fail_k"] == 0
+    assert row["n_any"] == 30 and row["n_two"] == 0 and row["n_all"] == 0
+    assert validity_columns(1) == ["step", "n_any", "n_two", "n_all", "m0_valid", "m0_nonfinite", "m0_goal_jump",
+                                   "m0_speed", "m0_lidar_low", "m0_lidar_high", "m0_hover_valid", "m0_hover_fail_k"]
+
+
+def test_validity_stats_see_speed_lidar_high_and_non_finite_rejections():
+    planner = quorum_planner([Stub(bad="all", fill={32: 5.0}), Stub(bad="all", inf=True), Stub(bad="all", fill={0: 5.6})])
+    planner.validity_rows = []
+    planner.act(observation(2))
+    row = planner.validity_rows[0]
+    assert row["m0_speed"] == 32 and row["m0_goal_jump"] == 0 and row["m0_nonfinite"] == 0
+    assert row["m1_nonfinite"] == 32
+    assert row["m2_lidar_high"] == 32 and row["m2_lidar_low"] == 0
+
+
+def test_validity_stats_use_the_planners_own_thresholds():
+    inside = Stub(gain=0.0, bad="all", jump=0.55, drop=2.2, fill={32: 3.9, 0: 5.4}, logit=float("nan"))
+    outside = Stub(gain=0.0, bad="all", jump=0.65, drop=2.3, fill={32: 4.1, 0: 5.6})
+    planner = quorum_planner([inside, outside])
+    planner.validity_rows = []
+    planner.act(observation(2))
+    row = planner.validity_rows[0]
+    assert [row[f"m0_{term}"] for term in ("nonfinite", "goal_jump", "speed", "lidar_low", "lidar_high")] == [32, 0, 0, 0, 0]
+    assert [row[f"m1_{term}"] for term in ("nonfinite", "goal_jump", "speed", "lidar_low", "lidar_high")] == [0, 32, 32, 32, 32]
+
+
+def test_validity_stats_cover_the_and_search_only():
+    members = lambda: [Stub(bad="all", jump=1.0), Stub(bad="all", drop=3.0)]
+    plain, tiered = quorum_planner(members()), quorum_planner(members(), quorum=1)
+    plain.validity_rows, tiered.validity_rows = [], []
+    plain.act(observation(2))
+    tiered.act(observation(2))
+    assert len(plain.validity_rows) == 1 and tiered.validity_rows == plain.validity_rows
+
+
+def test_evaluate_writes_validity_rows(tmp_path, monkeypatch):
+    from dreamnav.planner import validity_columns
+    original = CEMPlanner._member_rollout
+
+    def strict(self, model, *args, **kwargs):                        # member 2 rejects every candidate
+        score, valid, predictions, risks = original(self, model, *args, **kwargs)
+        return score, valid & (model is not self.models[2]), predictions, risks
+    monkeypatch.setattr(CEMPlanner, "_member_rollout", strict)
+    paths, config = three(tmp_path)
+    plain = fly_three(tmp_path, "plain", paths, config)
+    logged = evaluate(EnvConfig(scenario="challenge", max_steps=40), tmp_path / "logged", ["mpc+subgoal"], world=paths,
+                      mpc_config=MPCConfig(horizon=3, candidates=8, elites=2, iterations=1), episodes=2,
+                      split="train", layout_offset=900_010, ensemble_config=config, validity_stats=True)
+    timing = ("latency_mean_ms", "latency_p95_ms", "deadline_miss_fraction")
+    untimed = lambda rows: [{k: v for k, v in row.items() if k not in timing} for row in rows]
+    assert untimed(csv_rows(tmp_path / "plain/episodes.csv")) == untimed(csv_rows(tmp_path / "logged/episodes.csv"))
+    assert np.array_equal(np.load(tmp_path / "plain/trajectories.npz")["mpc+subgoal_1"],
+                          np.load(tmp_path / "logged/trajectories.npz")["mpc+subgoal_1"])
+    assert not (tmp_path / "plain/validity.csv").exists()
+    episodes = csv_rows(tmp_path / "logged/episodes.csv")
+    with (tmp_path / "logged/validity.csv").open() as stream:
+        reader = csv.DictReader(stream)
+        assert reader.fieldnames == ["episode", "layout_id"] + validity_columns(3)
+        rows = list(reader)
+    assert sum(int(row["fallbacks_no_valid"]) for row in episodes) == len(rows) >= 1
+    for episode, row in enumerate(episodes):
+        mine = [v for v in rows if v["episode"] == str(episode)]
+        assert len(mine) == int(row["fallbacks_no_valid"])
+        assert all(v["layout_id"] == row["layout_id"] for v in mine)
+        assert [int(v["step"]) for v in mine] == sorted({int(v["step"]) for v in mine})
+        assert all(0 <= int(v["step"]) < 40 for v in mine)
+    assert logged["mpc_planner"] == plain["mpc_planner"]
+    with pytest.raises(ValueError, match="validity_stats"):
+        evaluate(EnvConfig(scenario="challenge", max_steps=20), tmp_path / "guided", ["guided"], episodes=1, split="train",
+                 layout_offset=900_010, validity_stats=True)
+    with pytest.raises(ValueError, match="validity_stats"):
+        evaluate(EnvConfig(scenario="challenge", max_steps=20), tmp_path / "pair", ["mpc+subgoal", "mpc"], world=paths,
+                 mpc_config=MPCConfig(horizon=3, candidates=8, elites=2, iterations=1), episodes=1, split="train",
+                 layout_offset=900_010, ensemble_config=config, validity_stats=True)
+
+
+def test_cli_validity_stats_flag(tmp_path):
+    paths, config = three(tmp_path)
+    done = subprocess.run([sys.executable, "-m", "dreamnav", "evaluate", "--controllers", "mpc+subgoal", "--scenario", "challenge", "--max-steps",
+                           "20", "--episodes", "1", "--split", "train", "--layout-offset", "900010", "--horizon", "3",
+                           "--candidates", "8", "--elites", "2", "--iterations", "1", "--ensemble-config", str(config),
+                           "--world", *map(str, paths), "--validity-stats", "--output", str(tmp_path / "cli")],
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "cli/validity.csv").read_text().startswith("episode,layout_id,step,n_any,n_two,n_all,m0_valid,")
