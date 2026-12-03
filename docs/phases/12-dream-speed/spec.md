@@ -347,3 +347,15 @@ folded:
    *Recommended: yes. Otherwise the comparison measures update cost, not the environment.*
 4. **Accounting:** report dream-arm simulator transitions as both marginal (0) and total (460,564 transitions
    plus world-model training time)?
+
+## Decisions 2026-12-03 (user; binding, overrides §3–§7 where they differ)
+- **Q1 scope:** B-wm is IN (sequenced last, dropped first if needed).
+- **Q3 PPO settings:** approved as §3.1 (batch 512, CUDA updates, P-sim 16 subprocess envs, frozen real-data normalisation).
+- **Q4 accounting:** dream-arm simulator transitions reported both ways (marginal 0; total 460,564 + world-model training/calibration time).
+- **Q2 task gate and metric (replaces §3.3 thresholds and the §3.4 C-score):**
+  - **Metric = straight-line goal progress `gp`** per course: Σ over legs of (start distance to the waypoint − closest distance reached), finished legs counted in full, divided by Σ start distances; mean over courses. Validated 2026-12-03 on 177 challenge flights / 19,650 episodes (`_scripts/p12/metric_compute.py`, `metric_validation.py`): hover 0.000, success exactly 1.000, Spearman vs success 0.985, observation-only PPO 0.17–0.23 vs plain MPC 0.43–0.46 on 1350000–1350049 (gap 4.3 SE at n=50). Route progress rejected (hover 0.047, weakest separation, prior seed z was a wander-credit artefact).
+  - **Check set C = val 1350000–1350049 (50 courses, spent).**
+  - **S0 gate:** P-sim challenge+subgoal at 400k passes if `gp` ≥ **0.35** on C (≈ 8% success by the low-regime fit; 2.5 combined SE above the PPO floor 0.23). Else fallback to sparse observation-only (ceiling rule: T capped at 0.92 `gp`). P0 restated: "S0 challenge+subgoal `gp` ≥ 0.35".
+  - **T and crossing** use `gp` (T = 0.8 × median over P-sim seeds of the mean of each seed's last 3 checkpoint `gp`; if T < 0.35 → speed comparison not applicable). Seeds compared paired on the same courses. Env return is a secondary curve; course success on the fresh 150 remains the headline.
+  - Limits disclosed: `gp` not yet shown to rise with training (no intermediate checkpoints existed); a fly-straight-and-crash policy scores ≈ 0.2; 0.35 calibrated on non-subgoal flights.
+- Spec approved by the user 2026-12-03.
