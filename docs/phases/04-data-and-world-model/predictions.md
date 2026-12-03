@@ -1301,3 +1301,124 @@ X "fixes pcal" iff P1 ∧ P2 ∧ P3. R0 and W0 are gates, not predictions.
   margin 16; significant for R at 2 of 6, against at 0).
 - P5 (descriptive, arm R vs `gru-B`): "no difference shown" (gap −16.2; 8 of 18 pairings against R, 2 for).
 - Arm R fixes pcal: **no** (P1 ∧ P2 ∧ P3 false).
+
+## Part 19 — transformer–GRU gap (committed 2026-12-02, before seeds 6–11 train or any screen or evidence flight)
+
+Phase 10 asks whether the `tf-small`–GRU gap closes by ensembling three `tf-small` members (arm E) or by
+selecting seeds on a closed-loop screen (arm S). Spec: `docs/phases/10-tf-gap/spec.md` (rev 2 `2e9b854f08868afc70a7576d573f7d2817a970be`,
+approved by the user 2026-12-02; T4 threshold corrected to ρ ≥ 29/35 in `a016af56e78299884f7c46bca6b5020f17a1f7bf`, confirmed by the user at
+plan approval); plan: `plan.md` in the same directory (rev 2 `13902ac71aa52244430fa6f7bc902511aad6b1f6`, approved 2026-12-02). Decision rules:
+`scripts/phase10_rules.py` at `42eed233a7834aca227be1907828bbbebc0415fc` (M1 fixtures on real phase 08 flights: known-bad `tf-small` s0–5 vs
+`gru-B` gap 26.333, 9 of 18 against → not closed; known-good s3–5 gap −0.333, 1 of 9 against → closed).
+
+**Flights.** The new, never-flown challenge validation span 1400000–1400149 (150 courses):
+`evaluate --scenario challenge --controllers mpc+subgoal --split val --layout-offset 400000 --episodes 150
+--seed 0 --stop-table runs/phase05/stopping-table.json --step-log`, arm B, run only by `_scripts/p10/fly.sh`.
+At most 19 flights, all on the same 150 ids:
+
+- `gru-B`, seeds 0–2: `runs/world-v2-matrix/mixed+mpc-lead5/seed{0,1,2}/world-cal.pt`;
+- `tf-small`, seeds 0–2: `runs/phase06/world/tf-small/seed{0,1,2}/world-cal.pt`; seeds 3–5:
+  `runs/phase08/world/tf-small/seed{3,4,5}/world-cal.pt`; seeds 6–11 (new, `train_tf.sh` recipe unchanged,
+  teacher `calibrate`): `runs/phase10/world/tf-small/seed{6..11}/world-cal.pt`;
+- ensembles `runs/phase10/ens/{E-a,E-b,E-c,G-E}/ensemble.json` (`calibrate --ensemble`, quantile threshold),
+  members always in this order: E-a = `tf-small` s0, s1, s2; E-b = s3, s4, s5; E-c = s6, s7, s8; G-E = GRU
+  s0, s1, s2.
+
+**Screen (spent span 1370000–1370074, `--layout-offset 370000 --episodes 75`).** Seeds 6–11 as singles
+(arm S selection, gate S0) and E-a once (early read E1, threshold 52 successes of 75). A selection set, not evidence.
+
+**Gates and early read.** E0 (latency) and S0 (screen span) are gates; E1 is a recorded early read; none is
+a prediction. **E0 result (T2, provisional):** E-a smoke config (`calibrate --ensemble` on the three E-a
+`world-cal.pt`, risk_threshold 0.2165), 300 steps, one thread: p95 95.63 ms ≤ 100 ms → deployable at 10 Hz
+(mean 85.98 ms, max 100.37 ms). **Pre-registered:** T6 compares the real E-a `ensemble.json` with the smoke
+one (`members`, `risk_threshold`); if they differ, E0 is rerun on the real config and **that rerun replaces
+this E0 result**. If E0 fails, arm E still flies and every E result is labelled "not deployable at 10 Hz" (Q1).
+
+**Drop rule (T9 only).** Deadline = T9 launch + 3 h 15 min. The only automatic drop is `gru-ens-B` (G-E, the
+last flight in the batch; T6 is descriptive only, reported "not flown"). If any other flight has not started
+at the deadline — including `tf-small-seed9..11-B` — the phase stops and asks the user; nothing else is
+dropped without that answer. A running flight is never killed. Gate outcomes are not drops.
+
+**Predictions (spec section 4, verbatim):**
+
+Rule v2 / v1 and the cross-lineage rule as in phase 08 §4 (`scripts/phase08_rules.py`).
+
+**The gap is measured in successes, everywhere in this phase:** gap = `gru-B` mean successes − arm mean
+successes (of 150; positive = the arm is behind). `scripts/phase08_rules.py` `cross_pairings()["gap"]`
+has the **opposite sign** (arm mean − base mean, `exact_gap`); any phase 10 scorer that reuses it must
+negate it, and must assert the sign on a fixture before use.
+
+**Gap closed** (an arm with k flights against `gru-B` s0–2, 3k pairings, exact McNemar on success): gap
+≤ 8 **and** at most k of the 3k pairings are significant against the arm (one third).
+Pre-registered scorer fixtures: known-bad — phase 08 `tf-small` s0–5 vs phase 08 `gru-B` (gap 26.3) must
+score "not closed"; known-good — phase 08 `tf-small` s3–5 vs phase 08 `gru-B` (gap −0.3, E-b-like) must
+score "closed". If the known-good fixture does not score "closed" on its pairing count, the rule is revised
+before Part 19 is committed, not after.
+
+- **T0 (testability):** gap(`tf-small` s0–5) ≥ 16 on 1400000–1400149. If not, T2 and T5 are "not
+  testable" (there is no gap to close on this span).
+- **T1 (E-a rescues bad seeds, confirmatory):** E-a successes ≥ mean(`tf-small` s0, s1, s2) + 16, and
+  E-a is significant *for E-a* in its paired test against `tf-small` s0 and, separately, against s1.
+- **T2 (arm E closes the gap, confirmatory):** E-a is "gap closed" (k = 1) **and** E-c is "gap closed"
+  (k = 1), each on its own. E-b is descriptive only: its members already close the gap as single models
+  (p08 s3–5 gap −0.3), so E-b closing it would not show anything about ensembling.
+- **T3 (spread vs a null, confirmatory):** for each ensemble, the null prediction is its members' mean
+  single-model fresh-span successes (E-a: s0–2, E-b: s3–5, E-c: s6–8, all flown as singles on this span).
+  T3 holds iff (max − min over the actual E-a, E-b, E-c successes) ≤ ½ × (max − min over the three
+  member-mean predictions). *Split bias:* E-a and E-b were split by known quality, so the null range is
+  inflated by design and T3 is easier to pass than with a random split; this is stated, not corrected.
+- **T4 (screen predicts, confirmatory):** Spearman ρ(screen successes, fresh successes) over seeds 6–11
+  ≥ 29/35 ≈ 0.8286, exact (one-sided p = 0.029 < 0.05 at n = 6; corrected from 0.83 with user approval 2026-12-02); ties get average ranks. "Not testable" if S0 fails. ρ is also
+  reported descriptively in every case.
+- **T5 (arm S closes the gap, confirmatory):** S-sel (k = 3) is "gap closed", and S-sel mean successes
+  ≥ S-rest mean + 16.
+- **T6 (descriptive, no direction):** G-E vs `gru-B` singles (cross-lineage rule); E-b vs `gru-B`; arm E
+  vs G-E gap; `tf-small` s6–11 vs s0–5 success distribution; collisions, timeouts and fallback reasons per
+  flight.
+
+Compound verdicts take three values — **true / false / not testable**:
+"Ensembling closes the gap" = not testable if T0 fails; else true iff T1 ∧ T2, false otherwise.
+"Screening closes the gap" = not testable if T0 fails or S0 fails; else true iff T4 ∧ T5, false otherwise.
+E0 and S0 are gates; E1 is a recorded early read; none is a prediction.
+
+**Gates, early read and reported columns (spec sections 3.3, 3.4 and 3.6, verbatim):**
+
+- **Gate E0 (latency, before any E flight):** `bench_planner.py` gains `--ensemble-config PATH`; when it
+  is given, the `--world` entries are the ensemble's members (at least 2 required, else exit non-zero) and
+  one planner is benched over all of them; without it, behaviour is unchanged (one row per `--world`).
+  E-a, 300 steps, one thread. p95 ≤ 100 ms → deployable; > 100 ms → arm E still
+  flies (outcomes are unaffected) but every E result is labelled "not deployable at 10 Hz" (open question
+  Q1 in §10).
+- **Early read E1 (recorded, not a gate; spent span 1370000–1370074, 75 courses):** fly E-a once and
+  record whether E-a successes ≥ 52 (its members' phase 07 mean 44.3 on this span + 8, the full 16-of-150
+  margin scaled to 75 courses). Whatever the result, E-a, E-b and E-c all fly the fresh span; if E-a
+  misses 52, T1 is still scored on its fresh flight (and is then expected to fail).
+- **Gate S0:** if the screen's success span over seeds 6–11 is < 10, the selection is declared
+  uninformative and T4 and T5 are "not testable" (arm S still reported).
+
+Every flight reports successes, collisions, timeouts and fallback reasons (`fallbacks_risk`,
+`fallbacks_no_valid`, `fallbacks_non_finite` from `episodes.csv`), pre-registered as reported columns.
+For ensembles, `CEMPlanner.last_predictions` (and so any logged forecast) comes from member 0 only
+(`_rollout` returns `predictions[0]`); scores and risks are member means.
+
+### Part 19 outcomes (added 2026-12-02, after all flights; the text above is unchanged)
+
+`docs/phases/10-tf-gap/results.md`, `artifacts/score.json`.
+
+- Gate E0: passed (E-a p95 95.63 ms ≤ 100 ms) → every E result is "deployable at 10 Hz".
+- Gate S0: holds (screen span 21: 66, 57, 45, 63, 52, 62); S-sel 6, 9, 11; S-rest 7, 8, 10. Early read E1:
+  `ens-a-E1` 67 ≥ 52.
+- All 19 flights flown on 1400000–1400149 (no deadline drop; `gru-ens-B` flown).
+- T0: held — gap 27.2 (`gru-B` mean 133.7 vs `tf-small` s0–5 mean 106.5; ≥ 16).
+- T1: held — E-a 125 vs members' mean 79.7 (+ 16 = 95.7); significant for E-a vs s0 (65 / 10) and vs s1
+  (76 / 5), both p < 0.0001.
+- T2: **failed** — E-a gap 8.7 > 8 (1 of 3 against), E-c gap 10.7 > 8 (1 of 3 against); neither closed.
+- T3: held — ensemble range 18 (125, 141, 123) ≤ ½ × null range 53.7 (79.7, 133.3, 110.0).
+- T4: held — ρ = 29/35 = 0.8286, exactly at the threshold (screen 66, 57, 45, 63, 52, 62; fresh 129, 118,
+  83, 125, 108, 107).
+- T5: **failed** — S-sel gap 13.3, 5 of 9 pairings against (3 allowed) → not closed; the margin part holds
+  (S-sel mean 120.3 ≥ S-rest 103.0 + 16).
+- T6 (descriptive): G-E vs `gru-B` "no difference shown" (gap −1.3, 0 for / 1 against); E-b vs `gru-B` gap
+  −7.3, 0 of 3 against → closed; G-E minus E-a / E-b / E-c = 10 / −6 / 12; `tf-small` s6–11 mean 111.7
+  (83–129) vs s0–5 106.5 (54–144); per-flight collisions, timeouts and fallbacks in results.md §3.
+- Ensembling closes the gap: **false** (T1 ∧ T2 false). Screening closes the gap: **false** (T4 ∧ T5 false).

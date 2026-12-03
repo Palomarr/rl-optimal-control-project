@@ -1,0 +1,482 @@
+{
+  "pred": "13f7ad56799dd0a04f10542af2eede56dec73689",
+  "span": [
+    1400000,
+    1400149
+  ],
+  "e0": {
+    "p95_ms": 95.62727200282097,
+    "label": "deployable at 10 Hz (E0 p95 95.63 ms <= 100 ms)"
+  },
+  "s0": {
+    "span": 21,
+    "holds": true
+  },
+  "e1": {
+    "holds": true,
+    "success": 67
+  },
+  "counts": {
+    "ens-a-B": {
+      "success": 125,
+      "collisions": 17,
+      "timeouts": 8,
+      "fallbacks_risk": 5,
+      "fallbacks_no_valid": 4109,
+      "fallbacks_non_finite": 0
+    },
+    "ens-b-B": {
+      "success": 141,
+      "collisions": 7,
+      "timeouts": 2,
+      "fallbacks_risk": 3,
+      "fallbacks_no_valid": 1192,
+      "fallbacks_non_finite": 0
+    },
+    "ens-c-B": {
+      "success": 123,
+      "collisions": 20,
+      "timeouts": 7,
+      "fallbacks_risk": 2,
+      "fallbacks_no_valid": 3497,
+      "fallbacks_non_finite": 0
+    },
+    "gru-B-seed0": {
+      "success": 124,
+      "collisions": 26,
+      "timeouts": 0,
+      "fallbacks_risk": 10,
+      "fallbacks_no_valid": 101,
+      "fallbacks_non_finite": 0
+    },
+    "gru-B-seed1": {
+      "success": 132,
+      "collisions": 18,
+      "timeouts": 0,
+      "fallbacks_risk": 6,
+      "fallbacks_no_valid": 115,
+      "fallbacks_non_finite": 0
+    },
+    "gru-B-seed2": {
+      "success": 145,
+      "collisions": 5,
+      "timeouts": 0,
+      "fallbacks_risk": 4,
+      "fallbacks_no_valid": 35,
+      "fallbacks_non_finite": 0
+    },
+    "tf-small-seed0-B": {
+      "success": 70,
+      "collisions": 80,
+      "timeouts": 0,
+      "fallbacks_risk": 31,
+      "fallbacks_no_valid": 66,
+      "fallbacks_non_finite": 0
+    },
+    "tf-small-seed1-B": {
+      "success": 54,
+      "collisions": 95,
+      "timeouts": 1,
+      "fallbacks_risk": 10,
+      "fallbacks_no_valid": 399,
+      "fallbacks_non_finite": 0
+    },
+    "tf-small-seed2-B": {
+      "success": 115,
+      "collisions": 32,
+      "timeouts": 3,
+      "fallbacks_risk": 3,
+      "fallbacks_no_valid": 1354,
+      "fallbacks_non_finite": 0
+    },
+    "tf-small-seed3-B": {
+      "success": 144,
+      "collisions": 6,
+      "timeouts": 0,
+      "fallbacks_risk": 0,
+      "fallbacks_no_valid": 37,
+      "fallbacks_non_finite": 0
+    },
+    "tf-small-seed4-B": {
+      "success": 134,
+      "collisions": 16,
+      "timeouts": 0,
+      "fallbacks_risk": 2,
+      "fallbacks_no_valid": 113,
+      "fallbacks_non_finite": 0
+    },
+    "tf-small-seed5-B": {
+      "success": 122,
+      "collisions": 27,
+      "timeouts": 1,
+      "fallbacks_risk": 13,
+      "fallbacks_no_valid": 908,
+      "fallbacks_non_finite": 0
+    },
+    "tf-small-seed6-B": {
+      "success": 129,
+      "collisions": 21,
+      "timeouts": 0,
+      "fallbacks_risk": 0,
+      "fallbacks_no_valid": 52,
+      "fallbacks_non_finite": 0
+    },
+    "tf-small-seed7-B": {
+      "success": 118,
+      "collisions": 29,
+      "timeouts": 3,
+      "fallbacks_risk": 3,
+      "fallbacks_no_valid": 1597,
+      "fallbacks_non_finite": 0
+    },
+    "tf-small-seed8-B": {
+      "success": 83,
+      "collisions": 65,
+      "timeouts": 2,
+      "fallbacks_risk": 24,
+      "fallbacks_no_valid": 1305,
+      "fallbacks_non_finite": 0
+    },
+    "tf-small-seed9-B": {
+      "success": 125,
+      "collisions": 25,
+      "timeouts": 0,
+      "fallbacks_risk": 19,
+      "fallbacks_no_valid": 92,
+      "fallbacks_non_finite": 0
+    },
+    "tf-small-seed10-B": {
+      "success": 108,
+      "collisions": 42,
+      "timeouts": 0,
+      "fallbacks_risk": 17,
+      "fallbacks_no_valid": 325,
+      "fallbacks_non_finite": 0
+    },
+    "tf-small-seed11-B": {
+      "success": 107,
+      "collisions": 42,
+      "timeouts": 1,
+      "fallbacks_risk": 1,
+      "fallbacks_no_valid": 568,
+      "fallbacks_non_finite": 0
+    },
+    "gru-ens-B": {
+      "success": 135,
+      "collisions": 10,
+      "timeouts": 5,
+      "fallbacks_risk": 5,
+      "fallbacks_no_valid": 3950,
+      "fallbacks_non_finite": 0
+    }
+  },
+  "results": {
+    "T0": {
+      "gap": 27.166666666666668,
+      "holds": true,
+      "verdict": "held"
+    },
+    "T1": {
+      "ea": 125,
+      "singles_mean": 79.66666666666667,
+      "pairs": {
+        "0": {
+          "ea_only": 65,
+          "single_only": 10,
+          "p": 5.154208808246549e-11,
+          "win": true
+        },
+        "1": {
+          "ea_only": 76,
+          "single_only": 5,
+          "p": 2.2643223890053103e-17,
+          "win": true
+        }
+      },
+      "holds": true,
+      "verdict": "held",
+      "label": "deployable at 10 Hz (E0 p95 95.63 ms <= 100 ms)"
+    },
+    "T2": {
+      "E-a": {
+        "gap": 8.666666666666666,
+        "k": 1,
+        "pairings": 3,
+        "against": 1,
+        "closed": false
+      },
+      "E-c": {
+        "gap": 10.666666666666666,
+        "k": 1,
+        "pairings": 3,
+        "against": 1,
+        "closed": false
+      },
+      "holds": false,
+      "verdict": "failed",
+      "label": "deployable at 10 Hz (E0 p95 95.63 ms <= 100 ms)",
+      "pairings": {
+        "E-a": [
+          [
+            0,
+            0,
+            17,
+            18,
+            1.0
+          ],
+          [
+            1,
+            0,
+            20,
+            13,
+            0.29621
+          ],
+          [
+            2,
+            0,
+            23,
+            3,
+            9e-05
+          ]
+        ],
+        "E-c": [
+          [
+            0,
+            0,
+            18,
+            17,
+            1.0
+          ],
+          [
+            1,
+            0,
+            21,
+            12,
+            0.16276
+          ],
+          [
+            2,
+            0,
+            27,
+            5,
+            0.00011
+          ]
+        ]
+      }
+    },
+    "T3": {
+      "ens_range": 18.0,
+      "null_range": 53.666666666666664,
+      "holds": true,
+      "ensembles": {
+        "E-a": 125,
+        "E-b": 141,
+        "E-c": 123
+      },
+      "member_means": {
+        "E-a": 79.66666666666667,
+        "E-b": 133.33333333333334,
+        "E-c": 110.0
+      },
+      "verdict": "held",
+      "label": "deployable at 10 Hz (E0 p95 95.63 ms <= 100 ms)"
+    },
+    "T4": {
+      "rho": 0.8285714285714286,
+      "holds": true,
+      "screen": {
+        "6": 66,
+        "7": 57,
+        "8": 45,
+        "9": 63,
+        "10": 52,
+        "11": 62
+      },
+      "fresh": {
+        "6": 129,
+        "7": 118,
+        "8": 83,
+        "9": 125,
+        "10": 108,
+        "11": 107
+      },
+      "verdict": "held"
+    },
+    "T5": {
+      "closed": {
+        "gap": 13.333333333333334,
+        "k": 3,
+        "pairings": 9,
+        "against": 5,
+        "closed": false
+      },
+      "sel_mean": 120.33333333333333,
+      "rest_mean": 103.0,
+      "holds": false,
+      "s_sel": [
+        6,
+        9,
+        11
+      ],
+      "s_rest": [
+        7,
+        8,
+        10
+      ],
+      "verdict": "failed",
+      "pairings": [
+        [
+          0,
+          6,
+          14,
+          19,
+          0.48685
+        ],
+        [
+          0,
+          9,
+          15,
+          16,
+          1.0
+        ],
+        [
+          0,
+          11,
+          33,
+          16,
+          0.02129
+        ],
+        [
+          1,
+          6,
+          16,
+          13,
+          0.71107
+        ],
+        [
+          1,
+          9,
+          20,
+          13,
+          0.29621
+        ],
+        [
+          1,
+          11,
+          36,
+          11,
+          0.00035
+        ],
+        [
+          2,
+          6,
+          21,
+          5,
+          0.00249
+        ],
+        [
+          2,
+          9,
+          24,
+          4,
+          0.00018
+        ],
+        [
+          2,
+          11,
+          42,
+          4,
+          0.0
+        ]
+      ]
+    },
+    "compound": {
+      "ensembling closes the gap": "false",
+      "screening closes the gap": "false"
+    },
+    "T6": {
+      "E-b vs gru-B (gap_closed)": {
+        "gap": -7.333333333333333,
+        "k": 1,
+        "pairings": [
+          [
+            0,
+            0,
+            6,
+            23,
+            0.00232
+          ],
+          [
+            1,
+            0,
+            6,
+            15,
+            0.07835
+          ],
+          [
+            2,
+            0,
+            9,
+            5,
+            0.42395
+          ]
+        ],
+        "against": 0,
+        "closed": true
+      },
+      "tf-small s0-5 successes": [
+        70,
+        54,
+        115,
+        144,
+        134,
+        122
+      ],
+      "tf-small s6-11 successes": [
+        129,
+        118,
+        83,
+        125,
+        108,
+        107
+      ],
+      "tf-small s0-5 mean": 106.5,
+      "tf-small s6-11 mean": 111.66666666666667,
+      "label": "deployable at 10 Hz (E0 p95 95.63 ms <= 100 ms)",
+      "G-E vs gru-B (cross_pairings)": {
+        "pairings": [
+          [
+            0,
+            10,
+            21,
+            0.07076
+          ],
+          [
+            1,
+            10,
+            13,
+            0.67764
+          ],
+          [
+            2,
+            15,
+            5,
+            0.04139
+          ]
+        ],
+        "significant_for_arm": 0,
+        "significant_against_arm": 1,
+        "need": 2,
+        "verdict": "no difference shown",
+        "gap_gru_minus_arm": -1.3333333333333333
+      },
+      "arm E vs G-E gap": {
+        "E-a": 10.0,
+        "E-b": -6.0,
+        "E-c": 12.0,
+        "arm E mean (E-a, E-b, E-c)": 5.333333333333333,
+        "note": "G-E successes minus ensemble successes (positive = ensemble behind G-E)"
+      }
+    }
+  }
+}
