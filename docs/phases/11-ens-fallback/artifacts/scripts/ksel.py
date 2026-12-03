@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-KSEL = "NONE"
+KSEL = "6fc1e27889921b242b2ae8e76f72d5ed65e7b68d"
 RUN = Path("runs/phase11/k0/ksel.json")
 ART = "docs/phases/11-ens-fallback/artifacts/ksel.json"
 
