@@ -448,3 +448,188 @@ def test_demo_hands_every_planner_argument_to_the_controller(tmp_path, monkeypat
     assert given["checkpoint"] == ["a.pt", "b.pt"] and default["checkpoint"] == ["a.pt"]
     assert [given[key] for key in ("uncalibrated", "ensemble_config", "disagreement_weight")] == [True, "e.json", 0.25]
     assert [default.get(key, "absent") for key in ("uncalibrated", "ensemble_config", "disagreement_weight")] == [False, None, 0.0]
+
+
+# ---- phase 11 T1: tiered validity quorum (spec §3.2, §5 (i)-(iv), (vi), (vii)) ----
+
+class Stub(torch.nn.Module):
+    """Deterministic stand-in member (phase 11). Each step predicts the observation with goal x reduced by
+    gain * action[:, 0] (a forward first action makes progress). Rows in `bad` ("all" = every row) also get goal x
+    + jump and lidar - drop, then fill {index: value}, and goal x = +inf when inf is True. Constant collision logit."""
+
+    def __init__(self, gain=0.3, bad=(), jump=0.0, drop=0.0, inf=False, logit=-5.0, fill=None):
+        super().__init__()
+        self.anchor = torch.nn.Parameter(torch.zeros(1))
+        self.gain, self.bad, self.jump, self.drop, self.inf, self.logit = gain, bad, jump, drop, inf, logit
+        self.fill = fill or {}
+
+    def expand_hidden(self, hidden, n, steps):
+        return None
+
+    def step(self, observation, action, hidden=None):
+        prediction = observation.clone()
+        prediction[:, 41] = observation[:, 41] - self.gain * action[:, 0]
+        n = observation.shape[0]
+        rows = list(range(n)) if self.bad == "all" else [row for row in self.bad if row < n]
+        if rows:
+            prediction[rows, 41] += self.jump
+            prediction[rows, :32] -= self.drop
+            for index, value in self.fill.items():
+                prediction[rows, index] = value
+            if self.inf:
+                prediction[rows, 41] = float("inf")
+        return prediction, torch.full((n,), self.logit), hidden
+
+
+def quorum_planner(models, quorum=None, **arguments):
+    return CEMPlanner(models, EnvConfig(), MPCConfig(valid_quorum=quorum, **SMALL), seed=0, **arguments)
+
+
+def steps(planner, count=50):
+    actions = []
+    for k in range(count):
+        obs = observation(k % 20)
+        action = planner.act(obs)
+        actions.append(action.copy())
+        planner.observe_transition(obs, action)
+    return actions
+
+
+def same_actions(first, second):
+    return len(first) == len(second) and all(np.array_equal(x, y) for x, y in zip(first, second))
+
+
+def test_quorum_equal_to_the_member_count_is_the_and_path():               # spec §5 (i)
+    torch.set_num_threads(1)
+    obs, actions = torch.as_tensor(observation(2)), candidates()
+    planner = prepared([make_model(7), make_model(8), make_model(9)])
+    reference, _, _ = planner._rollout(obs, actions)
+    assert torch.isfinite(reference).sum() >= 4                      # fixture: candidates valid under all three
+    assert torch.equal(planner._rollout(obs, actions, quorum=None)[0], reference)
+    assert torch.equal(planner._rollout(obs, actions, quorum=3)[0], reference)
+    members = lambda: [make_model(7), make_model(8), Stub(bad="all", jump=1.0)]   # member 2 rejects everything
+    no_flag, full = quorum_planner(members()), quorum_planner(members(), quorum=3)
+    assert same_actions(steps(no_flag), steps(full))
+    assert torch.equal(no_flag.generator.get_state(), full.generator.get_state())   # no tier re-run, no extra draws
+    assert no_flag.fallback_reasons["no_valid_candidate"] == full.fallback_reasons["no_valid_candidate"] == 50
+    assert full.fallback_reasons["quorum_rescue"] == 0 and "quorum_rescue" not in no_flag.fallback_reasons
+
+
+def test_quorum_tier_scores_by_the_members_that_accept():                 # spec §5 (ii), (iii)
+    obs, actions = torch.as_tensor(observation(2)), candidates()
+    pair = [Stub(gain=0.1), Stub(gain=0.5, bad=[3, 5], jump=1.0)]
+    alone, _, _ = quorum_planner(Stub(gain=0.1))._rollout(obs, actions)
+    two, _, _ = quorum_planner(pair, quorum=2)._rollout(obs, actions, quorum=2)
+    one, _, _ = quorum_planner(pair, quorum=1)._rollout(obs, actions, quorum=1)
+    assert torch.isneginf(two[3]) and torch.isneginf(two[5])
+    assert torch.isfinite(one[3]) and torch.equal(one[3], alone[3]) and torch.equal(one[5], alone[5])
+    assert torch.isfinite(two[0]) and not torch.equal(two[0], alone[0])
+    both_bad = [Stub(gain=0.1, bad=[5], jump=1.0), Stub(gain=0.5, bad=[3, 5], jump=1.0)]
+    for quorum in (1, 2):
+        score, _, _ = quorum_planner(both_bad, quorum=quorum)._rollout(obs, actions, quorum=quorum)
+        assert torch.isneginf(score[5]) and torch.isfinite(score[0])
+
+
+def test_quorum_refusals():                                               # spec §5 (iv)
+    three = [Stub(), Stub(), Stub()]
+    for bad in (0, -1, True, 1.5):
+        with pytest.raises(ValueError, match="valid_quorum"):
+            MPCConfig(valid_quorum=bad)
+    with pytest.raises(ValueError, match="valid_quorum"):
+        quorum_planner(three, quorum=4)
+    with pytest.raises(ValueError, match="valid_quorum"):
+        quorum_planner(Stub(), quorum=1)
+    with pytest.raises(ValueError, match="valid_quorum"):
+        quorum_planner(three, quorum=2, disagreement_weight=0.5)
+    assert quorum_planner(three, quorum=3).config.valid_quorum == 3
+    assert MPCConfig().valid_quorum is None
+
+
+def test_quorum_masks_a_non_finite_member_score():                         # spec §5 (vi): known-bad for R1
+    obs, actions = torch.as_tensor(observation(2)), candidates()
+    inf_member = Stub(gain=0.2, bad=[5], inf=True)
+    probe = quorum_planner(inf_member)
+    with torch.inference_mode():
+        raw, valid, _, _ = probe._member_rollout(inf_member, None, 1.0, 0.0, obs, actions, 16, 4)
+    assert not torch.isfinite(raw[5]) and not valid[5] and valid[0]   # fixture: the rejected score is inf/NaN
+    s0, _, _ = quorum_planner(Stub(gain=0.1))._rollout(obs, actions)
+    s1, _, _ = quorum_planner(Stub(gain=0.2))._rollout(obs, actions)
+    s2, _, _ = quorum_planner(Stub(gain=0.5))._rollout(obs, actions)
+    members = [Stub(gain=0.1), Stub(gain=0.2, bad=[5], inf=True), Stub(gain=0.5)]
+    score, _, _ = quorum_planner(members, quorum=2)._rollout(obs, actions, quorum=2)
+    assert torch.isfinite(score[5])
+    assert torch.allclose(score[5], (s0[5] + s2[5]) / 2, rtol=0, atol=1e-6)
+    assert torch.allclose(score[0], (s0[0] + s1[0] + s2[0]) / 3, rtol=0, atol=1e-6)
+
+
+def test_tier_runs_only_where_and_finds_nothing():                         # spec §5 (vii)
+    torch.set_num_threads(1)
+    pair = lambda: [Stub(gain=0.3), Stub(gain=0.1)]
+    no_flag, tier = quorum_planner(pair()), quorum_planner(pair(), quorum=1)
+    assert same_actions(steps(no_flag, 20), steps(tier, 20))
+    assert torch.equal(no_flag.generator.get_state(), tier.generator.get_state())
+    assert tier.fallbacks == 0 and tier.fallback_reasons == ZERO | {"quorum_rescue": 0}
+    rescue = lambda: [Stub(gain=0.3), Stub(gain=0.1, bad="all", jump=1.0)]
+    plain, rescued = quorum_planner(rescue()), quorum_planner(rescue(), quorum=1)
+    assert not plain.act(observation(2)).any()
+    assert plain.fallback_reasons == ZERO | {"no_valid_candidate": 1}
+    action = rescued.act(observation(2))
+    assert action[0] > 0
+    assert rescued.fallbacks == 0 and rescued.fallback_reasons == ZERO | {"quorum_rescue": 1}
+    assert rescued.last_predictions is not None
+    assert not torch.equal(plain.generator.get_state(), rescued.generator.get_state())   # the tier drew a second set
+
+
+def test_tier_rescue_then_risk_hover_counts_both():                        # rev 2 (A3): pins the counter semantics
+    rescue = lambda: [Stub(gain=0.3, logit=5.0), Stub(gain=0.1, bad="all", jump=1.0, logit=5.0)]
+    planner = quorum_planner(rescue(), quorum=1)
+    assert not planner.act(observation(2)).any()
+    assert planner.fallbacks == 1 and planner.last_predictions is None and not planner.mean.any()
+    assert planner.fallback_reasons == ZERO | {"risk_above_threshold": 1, "quorum_rescue": 1}
+
+
+def three(tmp_path):
+    paths = [save(tmp_path / f"m{k}.pt", k, collision_a=1.0, collision_b=0.0, risk_threshold=0.5) for k in (1, 2, 3)]
+    config = tmp_path / "ensemble.json"
+    config.write_text(json.dumps({"members": [str(p) for p in paths], "risk_threshold": 0.5}))
+    return paths, config
+
+
+def fly_three(tmp_path, name, paths, config, controllers=("mpc+subgoal",), **mpc):
+    return evaluate(EnvConfig(scenario="challenge", max_steps=40), tmp_path / name, list(controllers), world=paths,
+                    mpc_config=MPCConfig(horizon=3, candidates=8, elites=2, iterations=1, **mpc), episodes=2,
+                    split="train", layout_offset=900_010, ensemble_config=config)
+
+
+def test_evaluate_reports_the_quorum(tmp_path):
+    paths, config = three(tmp_path)
+    plain = fly_three(tmp_path, "plain", paths, config)
+    tier = fly_three(tmp_path, "tier", paths, config, valid_quorum=2)
+    assert "valid_quorum" not in plain["mpc_planner"] and tier["mpc_planner"]["valid_quorum"] == 2
+    assert plain["mpc_config"]["valid_quorum"] is None and tier["mpc_config"]["valid_quorum"] == 2
+    plain_rows, tier_rows = csv_rows(tmp_path / "plain/episodes.csv"), csv_rows(tmp_path / "tier/episodes.csv")
+    assert "quorum_rescues" not in plain_rows[0]
+    assert list(tier_rows[0])[-1] == "quorum_rescues" and list(tier_rows[0])[:-1] == list(plain_rows[0])
+    assert all(int(row["quorum_rescues"]) >= 0 for row in tier_rows)
+    with pytest.raises(ValueError, match="one controller"):
+        fly_three(tmp_path, "two", paths, config, controllers=("mpc+subgoal", "guided"), valid_quorum=2)
+    with pytest.raises(ValueError, match="valid_quorum"):
+        fly_three(tmp_path, "four", paths, config, valid_quorum=4)
+
+
+def test_cli_quorum_flags(tmp_path):
+    paths, config = three(tmp_path)
+    base = [sys.executable, "-m", "dreamnav", "evaluate", "--controllers", "mpc+subgoal", "--scenario", "challenge", "--max-steps", "20",
+            "--episodes", "1", "--split", "train", "--layout-offset", "900010", "--horizon", "3", "--candidates", "8",
+            "--elites", "2", "--iterations", "1", "--ensemble-config", str(config)]
+    done = subprocess.run(base + ["--world", *map(str, paths), "--valid-quorum", "2", "--output", str(tmp_path / "ok")],
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert json.loads((tmp_path / "ok/summary.json").read_text())["mpc_planner"]["valid_quorum"] == 2
+    for extra in (["--valid-quorum", "4"], ["--valid-quorum", "0"]):
+        done = subprocess.run(base + ["--world", *map(str, paths), *extra, "--output", str(tmp_path / "bad")],
+                              capture_output=True, text=True)
+        assert done.returncode == 2, (extra, done.stderr)
+    one = subprocess.run(base[:-2] + ["--world", str(paths[0]), "--valid-quorum", "1", "--output", str(tmp_path / "one")],
+                         capture_output=True, text=True)
+    assert one.returncode == 2 and "valid_quorum" in one.stderr
