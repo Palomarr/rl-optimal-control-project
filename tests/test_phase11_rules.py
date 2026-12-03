@@ -23,13 +23,44 @@ def row(layout, success="False", collision="False", timeout="False", no_valid="0
             "fallbacks_no_valid": no_valid}
 
 
+def full(rows):
+    """Pad to 150 rows with timeout rows at layouts 1000+."""
+    return rows + [row(1000 + k, timeout="True") for k in range(150 - len(rows))]
+
+
 def test_flight_counts_rows():
-    rows = [row(5, success="True", no_valid="2"), row(6, collision="True"), row(7, timeout="True", no_valid="240")]
-    assert r.flight(rows) == {"S": 1, "C": 1, "T": 1, "no_valid": 242, "map": {5: True, 6: False, 7: False}}
-    with pytest.raises(ValueError):
-        r.flight([row(5, success="true")])
-    with pytest.raises(ValueError):
-        r.flight([row(5), row(5)])
+    rows = full([row(5, success="True", no_valid="2"), row(6, collision="True"), row(7, timeout="True", no_valid="240")])
+    out = r.flight(rows)
+    assert (out["S"], out["C"], out["T"], out["no_valid"]) == (1, 1, 148, 242)
+    assert out["map"][5] is True and out["map"][6] is False and out["map"][7] is False and len(out["map"]) == 150
+    with pytest.raises(ValueError, match="not a bool"):
+        r.flight(full([row(5, success="true")]))
+    with pytest.raises(ValueError, match="duplicate"):
+        r.flight(full([row(5, success="True"), row(5, success="True")]))
+
+
+def test_flight_needs_150_rows_and_one_outcome():   # T4 review fix 5
+    ok = full([row(5, success="True")])
+    assert r.flight(ok)["T"] == 149
+    with pytest.raises(ValueError, match="150 rows"):
+        r.flight(ok[:149])
+    with pytest.raises(ValueError, match="150 rows"):
+        r.flight(ok + [row(2000, timeout="True")])
+    with pytest.raises(ValueError, match="exactly one"):
+        r.flight(full([row(5)]))
+    with pytest.raises(ValueError, match="exactly one"):
+        r.flight(full([row(5, success="True", timeout="True")]))
+
+
+def test_paired_needs_150_layouts():                # T4 review fix 5
+    a = fl(10, 0, 140, smap=smap(range(10)))
+    assert r.paired(a, a)["ksel_only"] == 0 and r.paired(a, a)["and_ahead"] is False
+    for n in (149, 151):
+        bad = fl(10, 0, n - 10, smap=smap(range(10), n=n))
+        with pytest.raises(ValueError, match="150 layouts"):
+            r.paired(bad, bad)
+        with pytest.raises(ValueError, match="150 layouts"):
+            r.paired(a, bad)
 
 
 def test_names_must_match():
@@ -84,6 +115,10 @@ def test_f3_targets_only_the_open_gaps():
     assert r.f3(gru, and_maps, {"E-a": smap(range(10, 121)), "E-c": smap(range(115))})["holds"] is False   # gap 9
     closed = {"E-a": smap(range(118)), "E-c": smap(range(115))}
     assert r.f3(gru, closed, closed)["holds"] is None
+    with pytest.raises(ValueError, match="E-a and E-c"):            # T4 review fix 3
+        r.f3(gru, {"G-E": smap(range(110))}, {"G-E": smap(range(110))})
+    with pytest.raises(ValueError, match="E-a and E-c"):
+        r.f3(gru, and_maps | {"E-b": smap(range(110))}, closed | {"E-b": smap(range(110))})
 
 
 def vrows(nonempty, total):
@@ -93,6 +128,8 @@ def vrows(nonempty, total):
 def test_f4_and_d0b_thresholds():
     assert r.nonempty_fraction(vrows(79, 100)) == Fraction(79, 100)
     assert r.nonempty_fraction([]) is None
+    assert r.nonempty_fraction([{"n_any": "1"}, {"n_any": "0"}]) == Fraction(1, 2)   # T4 review fix 1
+    assert r.d0b([{"n_any": "1"}, {"n_any": "0"}])["passes"] is True
     assert r.f4(vrows(80, 100), vrows(4, 5))["holds"] is True
     assert r.f4(vrows(79, 100), vrows(4, 5))["holds"] is False
     assert r.f4(vrows(80, 100), vrows(3, 5))["holds"] is False
