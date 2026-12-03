@@ -67,7 +67,7 @@ Nothing was rejected.
 |---|---|---|---|
 | T0 | Baselines, p12 script skeleton, qwen_run validation, goldens | Claude | done 2026-12-03: 743 passed; ruff 195 (174 dreamnav+tests; cli 4, evaluate 3, route_subgoals 0, data 1, train 2); SB3 2.9.2 / gymnasium 1.4.0 / torch 2.15.0+cu132; qwen_run no-op 0, parked dir 3, pre-changed probe 3, tamper 5; goldens `~/dreamnav-golden/p12/{gru-B,ppo}`; golden_same good 0, flip 1, move 1 (both goldens); metric means PPO 0.2328 / A 0.4499 (75 each) |
 | T10 | (runs second) predictions.md Part 21 + span 1420000–1420149 registered (planned-ranges.json, seed-ranges.md, test) | Claude | done 2026-12-03: Part 21 appended by `S12/add_part21.py` (CRLF; verbatim pieces asserted vs spec 085cb02 / plan HEAD); span registered by `S12/register_ranges.py` (CRLF kept); `check_ranges.py data --retired data/flights` rc 0; red `KeyError: (1420000, 1420149)` → green; suite 744 (T0 + 1); ruff total 195, new test clean |
-| T1 | Recorded reward fixture + `dream.py` pure functions (reward, plausibility, batched subgoal) | test Claude / code Qwen | todo |
+| T1 | Recorded reward fixture + `dream.py` pure functions (reward, plausibility, batched subgoal) | test Claude / code Qwen | done 2026-12-03: fixture ee3a9e6 by `S12/make_fixture.py` (pilot layout 900501, 150 steps, 1 goal change, no collision; crash layout 900601, 29 steps, collision at the end); fixture rewards reproduced by the formula to 1.3e-9; Qwen attempt 1 wrong (`Tensor.clamp(0, tensor)` TypeError, 8/9 green), re-delegated once with a two-line block, attempt 2 correct; 9/9 green; mutants killed 4/4 (+ variant 2b, cast before `f`, also killed) via `S12/t1_mutants.sh`; suite 753 (744 + 9); ruff total 195, new files clean |
 | T2 | `StartWindows` + `DreamVecEnv` + SB3 contract + `dream_replay` + CLI `dream-replay`; smoke D0 on 200 windows | test Claude / code Qwen | todo |
 | T3 | `goal_progress.py` (gp) + CLI `goal-progress`; port check vs `metric_episodes.csv` | test Claude / code Qwen | todo |
 | T4 | `SubgoalTracker`, `SubgoalObservation`, `SubgoalPolicyController`, `policy.py`, new controllers + CLI; smoke + goldens | test Claude / code Qwen | todo |
@@ -85,7 +85,7 @@ Nothing was rejected.
 | T17 | Fresh flights, offset 420000 (final checkpoint per arm/seed + `mpc` + `mpc+subgoal` GRU seed 0) | Claude | todo |
 | T18 | Score, results.md, P0–P7 verdicts, full gates, merge to local main, handoff | Claude | todo |
 | PRED | Part 21 commit SHA (must be an ancestor of every smoke, S0/D0 and flight run) | — | 358e1d3a41057de93555482f18f175339274e4fe (also `S12/PRED`) |
-| RED | per-task red-run record: `T<n>: <k> failed, <m> passed @ <sha>` | — | T0: 0 failed, 743 passed @ 085cb02; T10: 1 failed, 0 passed (test_phase12_ranges.py only) @ 54d5bf4 |
+| RED | per-task red-run record: `T<n>: <k> failed, <m> passed @ <sha>` | — | T0: 0 failed, 743 passed @ 085cb02; T10: 1 failed, 0 passed (test_phase12_ranges.py only) @ 54d5bf4; T1: 1 error (collection ImportError `dreamnav.dream`, 9 tests red), 0 passed @ ee3a9e6 |
 
 ## Order and drop rule
 
