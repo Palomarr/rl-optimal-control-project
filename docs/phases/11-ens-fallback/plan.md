@@ -1,10 +1,11 @@
-# Phase 11 — ensemble "no valid candidate" locks: task plan (rev 2)
+# Phase 11 — ensemble "no valid candidate" locks: task plan (rev 3)
 
 Spec: `spec.md` rev 2 (`3895c50`) plus its "Decisions 2026-12-02" section (Q4 tiered quorum; Q5 the
-warm-start fallback comparator is always flown; F6 read; 18 flights) and its "Plan-review clarifications"
+fallback comparator is always flown — rev 3: best-by-mean-score; F6 read; 18 flights) and its "Plan-review clarifications"
 (plan rev 2). Branch `yikai-ens-fallback` from local main `26e10d8`. Nothing is pushed; `origin` is never
-touched. **Rev 2 (adversarial review folded, see "Adversarial review (rev 2)" at the end): not yet
-approved.** State lives in the status table; update it in the same commit that closes a task.
+touched. **Rev 2 (adversarial review folded, see "Adversarial review (rev 2)" at the end): user-approved
+2026-12-02. Rev 3 (user decision 2026-12-02): T3's comparator is best-by-mean-score, not the warm-start
+burst (see "Rev 3" at the end).** State lives in the status table; update it in the same commit that closes a task.
 
 ## Status
 
@@ -13,7 +14,7 @@ approved.** State lives in the status table; update it in the same commit that c
 | T0 | Baseline suite count, `_scripts/p11` set-up, `qwen_run.sh` re-validated, goldens + E-a smoke reference at HEAD | Claude | todo |
 | T1 | Tiered validity quorum (`valid_quorum`), `quorum_rescues`; smokes 1–3 + goldens — **riskiest** | tests/smokes Claude, code Qwen | todo |
 | T2 | D0 per-member validity stats (`--validity-stats`, `validity.csv`); smoke 4 | tests/smokes Claude, code Qwen | todo |
-| T3 | Warm-start fallback comparator (`--fallback-action warm-start`); smoke 8 | tests/smokes Claude, code Qwen | todo |
+| T3 | Best-by-mean-score fallback comparator (`--fallback-action best-mean`, rev 3); smoke 8 | tests/smokes Claude, code Qwen | todo |
 | T4 | `scripts/phase11_rules.py` + spec §4 real-data fixtures (`t4_fixtures.py`, before Part 20) | tests Claude, code Qwen | todo |
 | T5 | Flight tooling: `fly.sh`, `check_flight.py`, `d0a_check.py`, `prefix_check.py`, `route_check.sh` (DRY only; its `SMOKE=1` flights run in T7 step 2) | Claude | todo |
 | T6 | Register span 1410000–1410149 (smoke 7) | Claude | todo |
@@ -987,104 +988,225 @@ M7 `newly = ~(finite & plausible)` (counts later steps too); M8 hover index 0; M
 and out (goal .5/.7, speed 3.8/4.2, lidar_low −.15/−.35, lidar_high +.3/+.7); M9i `nonfinite` from the
 prediction only; M13 `step` 1-based; M15 the tier re-run also logs stats (extra rows).
 
-## T3 — warm-start fallback comparator (tests + smoke Claude, code Qwen)
+## T3 — best-by-mean-score fallback comparator (tests + smoke Claude, code Qwen) — rev 3
+
+Rev 3 (user decision 2026-12-02, binding): the comparator changes from the rev 2 warm-start burst to
+**best-by-mean-score** (spec Decisions, "Q5 rev 3"). Flag value `--fallback-action best-mean`.
+
+**Semantics (literal).** At a step where the AND search found no valid candidate in any CEM round (and no
+quorum is set: `best-mean` is refused with `valid_quorum`), the planner — instead of hovering — takes the
+**pick**: the candidate with the highest plain member-mean score `torch.stack(scores).mean(0)`, plausibility
+ignored, among candidates that are (1) finite under every member at every horizon step (the existing
+`finite` term of `_member_rollout`: forecast and risk finite), (2) of finite mean score, and (3) whose first
+action is not all zero. Masking is `torch.where(keep, plain, -inf)` — never a product — so NaN/inf never
+ranks. No candidate kept → the unchanged hover no-valid fallback.
+- **Pool = every CEM round of the AND search itself** (flights: 4 × 128 = 512 candidates; tests: 2 × 16).
+  This matches T1: the tier's pool is also every round of a `_search` (best winner kept across all
+  `iterations`). At a no-valid step the AND search never refits (every round hits `continue`), so its rounds
+  are i.i.d. draws around the same `self.mean`, std 0.6 — the distribution of the tier's round 0. Recorded
+  difference: the tier re-draws (extra generator draws, refits on quorum-valid elites); the comparator
+  re-uses the AND draws and draws **no** extra noise, so a FB flight equals AND up to its first no-valid step.
+- **Risk check = T1's.** The pick replaces `(best_sequence, best_prediction, best_risk)` exactly where a T1
+  rescue does and goes through the same post-search code: member-mean step-0 risk strictly above
+  `risk_threshold` → hover (`fallbacks` + 1, `risk_above_threshold` + 1, `mean` zeroed, `last_predictions`
+  None); else flown like a normal step (`last_predictions` = member-0 forecasts of the top `min(elites, kept)`
+  picks, `mean ← [seq[1:], seq[-1:]]`). A flown pick is **not** a fallback (no `fallbacks`, no
+  `no_valid_candidate`; no validity row) — as a rescue.
+- **Counter** `fallback_reasons["best_mean"]` (episodes.csv last column `best_mean_picks`) = steps that
+  **flew** a pick (incremented after the risk check, so every counted step moved the drone: its first action
+  is non-zero by (3)). This differs from T1's `quorum_rescue`, which counts before the risk check; per
+  episode `best_mean_picks + fallbacks_no_valid + (picks the risk check hovered)` = AND-no-valid steps, the
+  last term bounded by `fallbacks_risk` FB − AND.
+- **Why (3).** The arm's point is "instead of hovering": candidate 1 is always the hover sequence and
+  candidate 0 is all zero whenever the warm start is (cold start, after any hover); without (3) a pick could
+  be the zero action and still count.
+- `best-mean` with `disagreement_weight != 0` is refused (the pick uses the plain mean), as T1 refuses it.
 
 ### Interfaces
 ```text
-dreamnav/config.py  MPCConfig.fallback_action: str = "hover"; __post_init__: not in ("hover","warm-start") -> ValueError;
-                    "warm-start" with valid_quorum not None -> ValueError (both messages contain "fallback_action")
-dreamnav/planner.py reset: fallback_reasons gains "warm_start": 0 only when fallback_action == "warm-start"
-                    _search -> (best_sequence, best_prediction, best_risk, warm_risk); warm_risk = float(risks[0, 0])
-                        of the last iteration (member-mean step-0 risk of candidate 0 = the warm start)
-                    act, no-valid branch, after the validity row: if fallback_action == "warm-start" and
-                        mean[0] is non-zero (rev 2, A1) and
-                        warm_risk <= risk_threshold: fallbacks += 1, no_valid_candidate += 1, warm_start += 1,
-                        last_predictions = None, action = mean[0].clamp(-1, 1), mean = [mean[1:], 0]; return action
-                        else the unchanged hover fallback
-dreamnav/evaluate.py mpc_planner["fallback_action"] only when != "hover"; row["warm_start_fallbacks"] last, only when set;
+dreamnav/config.py  MPCConfig.fallback_action: str = "hover"; __post_init__: not in ("hover","best-mean") -> ValueError;
+                    "best-mean" with valid_quorum not None -> ValueError (both messages contain "fallback_action")
+dreamnav/planner.py __init__: fallback_action "best-mean" and disagreement_weight != 0 -> ValueError("fallback_action ...")
+                    reset: fallback_reasons gains "best_mean": 0 only when fallback_action == "best-mean"
+                    _member_rollout(..., stats=None, finite_out=None): with a list, appends the (n,) bool "finite at
+                        every step" mask (the existing `finite` term AND-ed over k); scores/validity unchanged
+                    _rollout(..., quorum=None, stats=None, pick=None): with a list, appends one (n,) tensor =
+                        torch.where(all-member finite & isfinite(plain mean) & first action non-zero, plain mean, -inf),
+                        computed before `score[~valid] = -inf`; the returned (score, predictions[0], risk) unchanged
+                    _search(obs, quorum=None, stats=None, pick=None): pick = None | dict; per round, the round's best
+                        kept candidate replaces pick["score","sequence","prediction","risk"] when strictly better;
+                        calls self._rollout(obs, actions) with exactly two arguments when quorum, stats, pick are None
+                    act: pick = {} only when fallback_action == "best-mean"; after the tier block:
+                        picked = best_sequence is None and bool(pick) -> best_* = pick's; then the unchanged code;
+                        after `self.mean = ...` of a flown step: picked -> fallback_reasons["best_mean"] += 1
+dreamnav/evaluate.py mpc_planner["fallback_action"] only when != "hover"; row["best_mean_picks"] last, only when set;
                     the one-controller check covers both flags ("valid_quorum and fallback_action need exactly one controller")
 dreamnav/cli.py     planner_args --fallback-action (default "hover"; validated by MPCConfig, so a bad value exits 2)
 ```
 
 ### Tests (literal; appended after T2's; red = `unexpected keyword argument 'fallback_action'`)
+Required properties and the test that pins each: (a) a NaN/inf member forecast can never be chosen —
+`test_best_mean_pool_masks_every_non_finite_forecast` (inf goal → non-finite score; NaN lidar → *finite*
+score, so a score-only mask fails), `test_best_mean_never_picks_a_non_finite_forecast` (a NaN goal forecast
+that nan_to_num turns into a top score), `test_best_mean_pick_is_the_best_over_every_round` (no NaN in the
+pool; pick = argmax over all rounds, with one fixture seed whose best is in round 0 and one in round 1);
+(b) all non-finite → hover, counter 0 — `test_best_mean_hovers_when_no_candidate_is_finite`; (c) default
+byte-identical — `test_default_fallback_is_byte_identical` (flag absent = explicit hover = best-mean on a
+valid-everywhere fixture; absent = hover on a lock; the pick draws no extra noise); (d) red on the rev 2
+warm-start semantics — `test_best_mean_flies_from_a_cold_lock` (warm-start hovered at a zero-mean step and
+counted `no_valid_candidate`).
 ```python
-# ---- phase 11 T3: warm-start fallback comparator (spec Decisions 2026-12-02, Q5) ----
+# ---- phase 11 T3 (rev 3): best-by-mean-score fallback comparator (spec Decisions 2026-12-02, Q5 as changed) ----
 
-def warm_planner(models, **arguments):
-    return CEMPlanner(models, EnvConfig(), MPCConfig(fallback_action="warm-start", **SMALL), seed=0, **arguments)
+class NanAhead(Stub):
+    """Phase 11 T3 fixture: Stub, then goal x = NaN on every row whose action[:, 0] > 0.3. The planner's nan_to_num
+    turns that into goal x = 0, a large *finite* progress score, so only the forecast-finiteness mask excludes it."""
+
+    def step(self, observation, action, hidden=None):
+        prediction, logits, hidden = super().step(observation, action, hidden)
+        prediction[action[:, 0] > 0.3, 41] = float("nan")
+        return prediction, logits, hidden
 
 
-def test_warm_start_fallback_flies_the_rest_of_the_last_plan():
+def best_planner(models, **arguments):
+    return CEMPlanner(models, EnvConfig(), MPCConfig(fallback_action="best-mean", **SMALL), seed=0, **arguments)
+
+
+def lock():
+    return Stub(gain=0.1, bad="all", jump=1.0)          # finite forecasts; rejects every candidate (goal jump)
+
+
+def test_best_mean_flies_from_a_cold_lock():                               # (d): red on the rev 2 warm-start semantics
+    planner = best_planner([Stub(gain=0.3), lock()])
+    action = planner.act(observation(2))                 # mean is all zero here: warm-start hovered at this step
+    assert action[0] > 0
+    assert planner.fallbacks == 0
+    assert planner.fallback_reasons == ZERO | {"best_mean": 1}
+    assert planner.last_predictions is not None and planner.mean.any()
+    for k in range(3, 8):                                # a lock: every step flies a pick, none is a no-valid fallback
+        assert planner.act(observation(k)).any()
+    assert planner.fallbacks == 0 and planner.fallback_reasons == ZERO | {"best_mean": 6}
+
+
+def test_best_mean_pool_masks_every_non_finite_forecast():                  # (a), pool level
+    obs, actions = torch.as_tensor(observation(2)), candidates()
+    members = [Stub(gain=0.1), Stub(gain=0.2, bad=[5], inf=True), Stub(gain=0.5, bad=[3], fill={0: float("nan")})]
+    planner = best_planner(members)
+    with torch.inference_mode():
+        raw = [planner._member_rollout(m, None, 1.0, 0.0, obs, actions, 16, 4)[0] for m in members]
+    assert not torch.isfinite(raw[1][5]) and torch.isfinite(raw[2][3])  # fixture: row 3's NaN forecast scores finite
+    pool = []
+    score, _, _ = planner._rollout(obs, actions, pick=pool)
+    reference, _, _ = best_planner(members)._rollout(obs, actions)
+    assert torch.equal(score, reference)                 # the pool changes nothing about the AND score
+    assert len(pool) == 1 and pool[0].shape == (16,)
+    assert torch.isneginf(pool[0][3]) and torch.isneginf(pool[0][5])
+    assert not torch.isnan(pool[0]).any()
+    rest = [k for k in range(16) if k not in (3, 5)]
+    assert torch.allclose(pool[0][rest], torch.stack(raw).mean(0)[rest], rtol=0, atol=1e-6)
+
+
+def test_best_mean_never_picks_a_non_finite_forecast():                     # (a), act level
+    control = best_planner([Stub(gain=0.3), Stub(gain=0.3), lock()])
+    assert control.act(observation(2))[0] > 0.3          # fixture: unmasked, the top candidate is strongly forward
+    planner = best_planner([Stub(gain=0.3), NanAhead(gain=0.3), lock()])
+    action = planner.act(observation(2))
+    assert action.any() and action[0] <= 0.3
+    assert (planner.mean[:, 0] <= 0.3).all()             # mean = the pick's steps 1.. : the whole pick is finite
+    assert planner.fallbacks == 0 and planner.fallback_reasons == ZERO | {"best_mean": 1}
+
+
+def test_best_mean_pick_is_the_best_over_every_round(monkeypatch):
+    seen = []
+    original = CEMPlanner._rollout
+
+    def spy(self, observation, actions, **kwargs):
+        result = original(self, observation, actions, **kwargs)
+        seen.append((actions.clone(), kwargs["pick"][-1].clone()))
+        return result
+    monkeypatch.setattr(CEMPlanner, "_rollout", spy)
+    rounds = set()
+    for seed in (0, 1):
+        seen.clear()
+        planner = best_planner([Stub(gain=0.3), NanAhead(gain=0.3), lock()])
+        planner.generator.manual_seed(seed)
+        action = planner.act(observation(2))
+        assert len(seen) == SMALL["iterations"]
+        flat_actions = torch.cat([a for a, _ in seen])
+        flat_scores = torch.cat([s for _, s in seen])
+        assert not torch.isnan(flat_scores).any()
+        best = int(flat_scores.argmax())
+        rounds.add(best // SMALL["candidates"])
+        assert np.array_equal(action, flat_actions[best, 0].numpy())
+        assert torch.isneginf(flat_scores[1]) and torch.isneginf(flat_scores[0])   # hover and the zero warm start
+    assert rounds == {0, 1}                              # fixture: seed 1's best is in round 0, seed 0's in round 1
+
+
+def test_best_mean_hovers_when_no_candidate_is_finite():                    # (b)
+    for broken in (Stub(gain=0.3, bad="all", inf=True), Stub(gain=0.3, bad="all", fill={0: float("nan")})):
+        planner = best_planner([Stub(gain=0.3), broken])
+        assert not planner.act(observation(2)).any()
+        assert planner.fallbacks == 1 and planner.last_predictions is None and not planner.mean.any()
+        assert planner.fallback_reasons == ZERO | {"no_valid_candidate": 1, "best_mean": 0}
+
+
+def test_best_mean_keeps_the_risk_check():                                 # as the T1 rescue: risk hover, no count
+    planner = best_planner([Stub(gain=0.3, logit=5.0), Stub(gain=0.1, bad="all", jump=1.0, logit=5.0)])
+    assert not planner.act(observation(2)).any()
+    assert planner.fallbacks == 1 and planner.last_predictions is None and not planner.mean.any()
+    assert planner.fallback_reasons == ZERO | {"risk_above_threshold": 1, "best_mean": 0}
+
+
+def test_default_fallback_is_byte_identical():                             # (c)
     torch.set_num_threads(1)
-    planner = warm_planner([Stub(gain=0.3), Stub(gain=0.1)])
-    first = planner.act(observation(2))                                  # both accept: a normal step
-    assert planner.fallbacks == 0 and first[0] > 0
-    plan = planner.mean.clone()
-    assert plan.abs().sum() > 0
-    planner.observe_transition(observation(2), first)
-    planner.models[1].bad, planner.models[1].jump = "all", 1.0           # member 1 now rejects everything
-    for k in range(SMALL["horizon"]):
-        assert np.array_equal(planner.act(observation(3)), plan[k].clamp(-1, 1).numpy())
-    assert not planner.act(observation(3)).any()                         # plan used up: plain hover
-    assert planner.fallbacks == 5
-    assert planner.fallback_reasons == ZERO | {"no_valid_candidate": 5, "warm_start": 4}   # rev 2: zero step not counted
-    assert planner.last_predictions is None
-
-
-def test_warm_start_fallback_needs_a_nonzero_plan():                       # rev 2 (A1): inert steps are not "warm_start"
-    planner = warm_planner([Stub(gain=0.3), Stub(gain=0.1, bad="all", jump=1.0)])
-    assert not planner.act(observation(2)).any()                          # first step: mean is zero -> plain hover
-    assert planner.fallback_reasons == ZERO | {"no_valid_candidate": 1, "warm_start": 0}
-
-
-def test_warm_start_fallback_keeps_the_risk_check():
-    planner = warm_planner([Stub(gain=0.3), Stub(gain=0.1)])
-    assert planner.act(observation(2))[0] > 0
-    for member in planner.models:
-        member.logit = 5.0                                               # risk 0.993 > 0.85
-    planner.models[1].bad, planner.models[1].jump = "all", 1.0
-    assert not planner.act(observation(3)).any()
-    assert planner.fallback_reasons == ZERO | {"no_valid_candidate": 1, "warm_start": 0}
-    assert not planner.mean.any()
-
-
-def test_warm_start_mode_is_the_hover_mode_until_a_no_valid_step():
-    torch.set_num_threads(1)
+    hover_planner = lambda models: CEMPlanner(models, EnvConfig(), MPCConfig(fallback_action="hover", **SMALL), seed=0)
     pair = lambda: [Stub(gain=0.3), Stub(gain=0.1)]
-    hover, warm = quorum_planner(pair()), warm_planner(pair())
-    assert same_actions(steps(hover, 20), steps(warm, 20))
-    assert torch.equal(hover.generator.get_state(), warm.generator.get_state())
-    assert "warm_start" not in hover.fallback_reasons and warm.fallback_reasons["warm_start"] == 0
+    absent, explicit, best = quorum_planner(pair()), hover_planner(pair()), best_planner(pair())
+    first = steps(absent, 20)
+    assert same_actions(first, steps(explicit, 20)) and same_actions(first, steps(best, 20))
+    assert torch.equal(absent.generator.get_state(), best.generator.get_state())
+    assert absent.fallback_reasons == explicit.fallback_reasons == ZERO and best.fallback_reasons == ZERO | {"best_mean": 0}
+    locked = lambda: [Stub(gain=0.3), lock()]
+    absent, explicit, best = quorum_planner(locked()), hover_planner(locked()), best_planner(locked())
+    assert same_actions(steps(absent, 10), steps(explicit, 10))
+    assert absent.fallback_reasons == explicit.fallback_reasons == ZERO | {"no_valid_candidate": 10}
+    best.act(observation(0))
+    fresh = quorum_planner(locked())
+    fresh.act(observation(0))
+    assert torch.equal(fresh.generator.get_state(), best.generator.get_state())   # the pick draws no extra noise
 
 
 def test_fallback_action_refusals():
-    for bad in ("best", "Hover", ""):
+    for bad in ("best", "Hover", "", "warm-start"):
         with pytest.raises(ValueError, match="fallback_action"):
             MPCConfig(fallback_action=bad)
     with pytest.raises(ValueError, match="fallback_action"):
-        MPCConfig(fallback_action="warm-start", valid_quorum=1)
+        MPCConfig(fallback_action="best-mean", valid_quorum=1)
+    with pytest.raises(ValueError, match="fallback_action"):
+        best_planner([Stub(), Stub()], disagreement_weight=0.5)
     assert MPCConfig().fallback_action == "hover"
+    assert best_planner([Stub()]).config.fallback_action == "best-mean"
 
 
-def test_evaluate_reports_warm_start_fallbacks(tmp_path):
+def test_evaluate_reports_best_mean_picks(tmp_path):
     paths, config = three(tmp_path)
     plain = fly_three(tmp_path, "plain", paths, config)
-    warm = fly_three(tmp_path, "warm", paths, config, fallback_action="warm-start")
-    assert warm["mpc_planner"]["fallback_action"] == "warm-start" and "fallback_action" not in plain["mpc_planner"]
-    assert warm["mpc_config"]["fallback_action"] == "warm-start" and plain["mpc_config"]["fallback_action"] == "hover"
-    rows, plain_rows = csv_rows(tmp_path / "warm/episodes.csv"), csv_rows(tmp_path / "plain/episodes.csv")
-    assert list(rows[0])[-1] == "warm_start_fallbacks" and list(rows[0])[:-1] == list(plain_rows[0])
-    assert all(int(row["warm_start_fallbacks"]) <= int(row["fallbacks_no_valid"]) for row in rows)
+    best = fly_three(tmp_path, "best", paths, config, fallback_action="best-mean")
+    assert best["mpc_planner"]["fallback_action"] == "best-mean" and "fallback_action" not in plain["mpc_planner"]
+    assert best["mpc_config"]["fallback_action"] == "best-mean" and plain["mpc_config"]["fallback_action"] == "hover"
+    rows, plain_rows = csv_rows(tmp_path / "best/episodes.csv"), csv_rows(tmp_path / "plain/episodes.csv")
+    assert list(rows[0])[-1] == "best_mean_picks" and list(rows[0])[:-1] == list(plain_rows[0])
+    assert all(int(row["best_mean_picks"]) >= 0 for row in rows)
     with pytest.raises(ValueError, match="one controller"):
-        fly_three(tmp_path, "two", paths, config, controllers=("mpc+subgoal", "guided"), fallback_action="warm-start")
+        fly_three(tmp_path, "two", paths, config, controllers=("mpc+subgoal", "guided"), fallback_action="best-mean")
     done = subprocess.run([sys.executable, "-m", "dreamnav", "evaluate", "--controllers", "mpc+subgoal", "--scenario", "challenge", "--max-steps",
                            "20", "--episodes", "1", "--split", "train", "--layout-offset", "900010", "--horizon", "3",
                            "--candidates", "8", "--elites", "2", "--iterations", "1", "--ensemble-config", str(config),
-                           "--world", *map(str, paths), "--fallback-action", "warm-start", "--output", str(tmp_path / "cli")],
+                           "--world", *map(str, paths), "--fallback-action", "best-mean", "--output", str(tmp_path / "cli")],
                           capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
-    assert json.loads((tmp_path / "cli/summary.json").read_text())["mpc_planner"]["fallback_action"] == "warm-start"
-    for extra in (["--fallback-action", "best"], ["--valid-quorum", "2", "--fallback-action", "warm-start"]):
+    assert json.loads((tmp_path / "cli/summary.json").read_text())["mpc_planner"]["fallback_action"] == "best-mean"
+    for extra in (["--fallback-action", "warm-start"], ["--valid-quorum", "2", "--fallback-action", "best-mean"]):
         done = subprocess.run([sys.executable, "-m", "dreamnav", "evaluate", "--controllers", "mpc+subgoal",
                                "--scenario", "challenge", "--max-steps", "20", "--episodes", "1", "--split", "train",
                                "--layout-offset", "900010", "--ensemble-config", str(config), "--world",
@@ -1097,7 +1219,7 @@ Same four files, same rules; `a/` = HEAD after T3's red commit.
 ```diff
 --- a/dreamnav/cli.py
 +++ b/dreamnav/cli.py
-@@ -24,6 +24,7 @@
+@@ -24,6 +24,7 @@ def planner_args(parser):
      parser.add_argument("--disagreement-weight", type=float, default=0.0)
      parser.add_argument("--collision-weight", type=float, default=None)
      parser.add_argument("--valid-quorum", type=int, default=None)
@@ -1105,7 +1227,7 @@ Same four files, same rules; `a/` = HEAD after T3's red commit.
  
  
  def main():
-@@ -138,7 +139,8 @@
+@@ -138,7 +139,8 @@ def _main():
              config = EnvConfig(scenario=args.scenario, waypoints=args.waypoints, max_steps=args.max_steps)
          if hasattr(args, "horizon"):
              mpc = MPCConfig(horizon=args.horizon, candidates=args.candidates, elites=args.elites, iterations=args.iterations,
@@ -1117,28 +1239,28 @@ Same four files, same rules; `a/` = HEAD after T3's red commit.
              result = collect(args.data, config, args.split, args.transitions, args.seed, pilots=args.pilots, eval_only=args.eval_only)
 --- a/dreamnav/config.py
 +++ b/dreamnav/config.py
-@@ -65,6 +65,7 @@
+@@ -65,6 +65,7 @@ class MPCConfig:
      risk_threshold: float = 0.85
      collision_weight: float | None = None  # None -> the EnvConfig's collision_weight
      valid_quorum: int | None = None  # phase 11: None -> AND only; K -> AND, then K-of-members where AND finds nothing
-+    fallback_action: str = "hover"  # phase 11 comparator: "warm-start" flies the rest of the last accepted plan
++    fallback_action: str = "hover"  # phase 11 comparator: "best-mean" flies the best finite mean-score candidate
  
      def __post_init__(self):
          if self.horizon < 1 or self.iterations < 1 or not 2 <= self.elites <= self.candidates:
-@@ -74,6 +75,10 @@
+@@ -74,6 +75,10 @@ class MPCConfig:
          if self.valid_quorum is not None and (isinstance(self.valid_quorum, bool) or not isinstance(self.valid_quorum, int)
                                                or self.valid_quorum < 1):
              raise ValueError("valid_quorum must be None or an integer >= 1.")
-+        if self.fallback_action not in ("hover", "warm-start"):
-+            raise ValueError("fallback_action must be 'hover' or 'warm-start'.")
++        if self.fallback_action not in ("hover", "best-mean"):
++            raise ValueError("fallback_action must be 'hover' or 'best-mean'.")
 +        if self.fallback_action != "hover" and self.valid_quorum is not None:
-+            raise ValueError("fallback_action 'warm-start' cannot be combined with valid_quorum.")
++            raise ValueError("fallback_action 'best-mean' cannot be combined with valid_quorum.")
  
  
  def save_json(path, value):
 --- a/dreamnav/evaluate.py
 +++ b/dreamnav/evaluate.py
-@@ -107,6 +107,8 @@
+@@ -107,6 +107,8 @@ class Controller:
                                  "disagreement_weight": float(disagreement_weight)}
              if self.planner.config.valid_quorum is not None:
                  self.mpc_planner["valid_quorum"] = self.planner.config.valid_quorum
@@ -1147,16 +1269,16 @@ Same four files, same rules; `a/` = HEAD after T3's red commit.
              self.training_transitions = metadata[0]["train_transitions"]
              if name == "mpc+rule":
                  if rule_lead is None or rule_clearance is None:
-@@ -266,6 +268,8 @@
+@@ -266,6 +268,8 @@ def run_episode(env, controller, seed, video=None, realtime=False, steps=None, s
             "rule_hovers": getattr(controller, "rule_hovers", 0), "vetoed_steps": getattr(controller, "vetoed_steps", 0)}
      if controller.planner is not None and "quorum_rescue" in controller.planner.fallback_reasons:
          row["quorum_rescues"] = controller.planner.fallback_reasons["quorum_rescue"]
-+    if controller.planner is not None and "warm_start" in controller.planner.fallback_reasons:
-+        row["warm_start_fallbacks"] = controller.planner.fallback_reasons["warm_start"]
++    if controller.planner is not None and "best_mean" in controller.planner.fallback_reasons:
++        row["best_mean_picks"] = controller.planner.fallback_reasons["best_mean"]
      return row, np.asarray(env.trajectory)
  
  
-@@ -326,8 +330,9 @@
+@@ -326,8 +330,9 @@ def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None,
          raise ValueError("step_log needs stop_table")
      if validity_stats and (len(controllers) != 1 or controllers[0] not in MPC_CONTROLLERS):
          raise ValueError("validity_stats needs exactly one MPC controller")
@@ -1170,96 +1292,170 @@ Same four files, same rules; `a/` = HEAD after T3's red commit.
      output.mkdir(parents=True, exist_ok=True)
 --- a/dreamnav/planner.py
 +++ b/dreamnav/planner.py
-@@ -73,6 +73,8 @@
+@@ -55,6 +55,8 @@ class CEMPlanner:
+                 raise ValueError(f"valid_quorum {quorum} exceeds the {members} members.")
+             if disagreement_weight != 0:
+                 raise ValueError("valid_quorum cannot be combined with a nonzero disagreement_weight.")
++        if self.config.fallback_action == "best-mean" and disagreement_weight != 0:
++            raise ValueError("fallback_action 'best-mean' cannot be combined with a nonzero disagreement_weight.")
+         self.validity_rows = None
+         self.device = next(self.model.parameters()).device
+         self.generator = torch.Generator(device=self.device).manual_seed(seed)
+@@ -73,6 +75,8 @@ class CEMPlanner:
          self.fallback_reasons = {"non_finite_observation": 0, "no_valid_candidate": 0, "risk_above_threshold": 0}
          if self.config.valid_quorum is not None:
              self.fallback_reasons["quorum_rescue"] = 0
-+        if self.config.fallback_action == "warm-start":
-+            self.fallback_reasons["warm_start"] = 0
++        if self.config.fallback_action == "best-mean":
++            self.fallback_reasons["best_mean"] = 0
          self.act_calls = 0
  
      @torch.inference_mode()
-@@ -182,7 +184,7 @@
+@@ -87,11 +91,12 @@ class CEMPlanner:
+                 _, _, self.hiddens[i] = member.step(obs, act, self.hiddens[i])
+         self.previous_action = torch.as_tensor(action, dtype=torch.float32, device=self.device)
+ 
+-    def _member_rollout(self, model, hidden, a, b, observation, actions, n, horizon, stats=None):
++    def _member_rollout(self, model, hidden, a, b, observation, actions, n, horizon, stats=None, finite_out=None):
+         obs = observation[None].expand(n, -1)
+         hidden = model.expand_hidden(hidden, n, horizon)
+         score = torch.zeros(n, device=self.device)
+         valid = torch.ones(n, dtype=torch.bool, device=self.device)
++        all_finite = torch.ones(n, dtype=torch.bool, device=self.device)
+         survival = torch.ones(n, device=self.device)
+         previous = self.previous_action[None].expand(n, -1)
+         predictions, risks = [], []
+@@ -122,6 +127,7 @@ class CEMPlanner:
+                 if stats["hover_fail_k"] < 0 and bool(newly[1]):
+                     stats["hover_fail_k"] = k
+             valid &= finite & plausible
++            all_finite &= finite
+             prediction = torch.nan_to_num(prediction)
+             risk = torch.nan_to_num(risk, nan=1.)
+             progress = obs[:, 41:44].norm(dim=-1) - prediction[:, 41:44].norm(dim=-1)
+@@ -137,17 +143,20 @@ class CEMPlanner:
+             predictions.append(prediction)
+             risks.append(risk)
+             obs, previous = prediction, actions[:, k]
++        if finite_out is not None:
++            finite_out.append(all_finite)
+         return score, valid, predictions, risks
+ 
+     @torch.inference_mode()
+-    def _rollout(self, observation, actions, quorum=None, stats=None):
++    def _rollout(self, observation, actions, quorum=None, stats=None, pick=None):
+         n, horizon, _ = actions.shape
+         scores, valids, predictions, risks = [], [], [], []
+-        member_stats = []
++        member_stats, finites = [], []
+         for model, hidden, (a, b) in zip(self.models, self.hiddens, self.calibration):
+             one = None if stats is None else {}
+             score, valid, member_predictions, member_risks = self._member_rollout(
+-                model, hidden, a, b, observation, actions, n, horizon, stats=one)
++                model, hidden, a, b, observation, actions, n, horizon, stats=one,
++                finite_out=None if pick is None else finites)
+             scores.append(score)
+             valids.append(valid)
+             predictions.append(torch.stack(member_predictions, 1))
+@@ -169,6 +178,13 @@ class CEMPlanner:
+             valid = count >= quorum
+             masked = torch.where(stacked, torch.stack(scores), torch.zeros((), device=self.device))
+             score = masked.sum(0) / count.clamp_min(1)
++        if pick is not None:
++            # Phase 11 comparator pool: plain member-mean score, plausibility ignored, but only candidates whose
++            # forecasts and risks are finite under every member and whose first action is not all zero.
++            # torch.where, never a product: a masked score can be +-inf or NaN.
++            plain = torch.stack(scores).mean(0)
++            keep = torch.stack(finites).all(0) & torch.isfinite(plain) & (actions[:, 0] != 0).any(-1)
++            pick.append(torch.where(keep, plain, torch.full_like(plain, -torch.inf)))
+         score[~valid] = -torch.inf
+         if stats is not None:
+             counts = torch.stack(valids).sum(0)
+@@ -177,7 +193,7 @@ class CEMPlanner:
+                           "member_valid": [int(v.sum()) for v in valids], "members": member_stats})
+         return score, predictions[0], torch.stack(risks).mean(0)
+ 
+-    def _search(self, obs, quorum=None, stats=None):
++    def _search(self, obs, quorum=None, stats=None, pick=None):
+         cfg = self.config
          mean = self.mean.clone()
          std = torch.full_like(mean, .6)
-         best_score = -float("inf")
--        best_sequence = best_prediction = best_risk = None
-+        best_sequence = best_prediction = best_risk = warm_risk = None
-         for _ in range(cfg.iterations):
-             noise = torch.randn((cfg.candidates, cfg.horizon, 4), generator=self.generator, device=self.device)
+@@ -188,10 +204,19 @@ class CEMPlanner:
              actions = (mean + std * noise).clamp(-1, 1)
-@@ -192,6 +194,7 @@
+             actions[0] = mean.clamp(-1, 1)
+             actions[1].zero_()  # Include a hover candidate.
+-            if quorum is None and stats is None:
++            pool = None if pick is None else []
++            if quorum is None and stats is None and pool is None:
                  scores, predictions, risks = self._rollout(obs, actions)
              else:
-                 scores, predictions, risks = self._rollout(obs, actions, quorum=quorum, stats=stats)
-+            warm_risk = float(risks[0, 0])
+-                scores, predictions, risks = self._rollout(obs, actions, quorum=quorum, stats=stats)
++                scores, predictions, risks = self._rollout(obs, actions, quorum=quorum, stats=stats, pick=pool)
++            if pool is not None:
++                finite_count = int(torch.isfinite(pool[0]).sum())
++                if finite_count > 0:
++                    pick_ids = pool[0].topk(min(cfg.elites, finite_count)).indices
++                    top = int(pick_ids[0])
++                    if float(pool[0][top]) > pick.get("score", -float("inf")):
++                        pick.update(score=float(pool[0][top]), sequence=actions[top].clone(),
++                                    prediction=predictions[pick_ids[:8]].clone(), risk=float(risks[top, 0]))
              valid_count = int(torch.isfinite(scores).sum())
              if valid_count == 0:
                  continue
-@@ -205,7 +208,7 @@
-                 best_sequence = actions[winner].clone()
-                 best_prediction = predictions[elite_ids[:8]].clone()
-                 best_risk = float(risks[winner, 0])
--        return best_sequence, best_prediction, best_risk
-+        return best_sequence, best_prediction, best_risk, warm_risk
- 
-     @torch.inference_mode()
-     def act(self, observation):
-@@ -217,15 +220,23 @@
+@@ -217,12 +242,16 @@ class CEMPlanner:
              return np.zeros(4, dtype=np.float32)
          obs = torch.as_tensor(observation, dtype=torch.float32, device=self.device)
          stats = None if self.validity_rows is None else []
 -        best_sequence, best_prediction, best_risk = self._search(obs, stats=stats)
-+        best_sequence, best_prediction, best_risk, warm_risk = self._search(obs, stats=stats)
++        pick = {} if self.config.fallback_action == "best-mean" else None
++        best_sequence, best_prediction, best_risk = self._search(obs, stats=stats, pick=pick)
          quorum = self.config.valid_quorum
          if best_sequence is None and quorum is not None and quorum < len(self.models):
--            best_sequence, best_prediction, best_risk = self._search(obs, quorum=quorum)
-+            best_sequence, best_prediction, best_risk, _ = self._search(obs, quorum=quorum)
+             best_sequence, best_prediction, best_risk = self._search(obs, quorum=quorum)
              if best_sequence is not None:
                  self.fallback_reasons["quorum_rescue"] += 1
++        picked = best_sequence is None and bool(pick)
++        if picked:
++            best_sequence, best_prediction, best_risk = pick["sequence"], pick["prediction"], pick["risk"]
          if best_sequence is None:
              if stats is not None:
                  self.validity_rows.append(validity_row(self.act_calls - 1, stats))
-+            if self.config.fallback_action == "warm-start" and bool(self.mean[0].any()) and warm_risk <= self.risk_threshold:
-+                self.fallbacks += 1
-+                self.fallback_reasons["no_valid_candidate"] += 1
-+                self.fallback_reasons["warm_start"] += 1
-+                self.last_predictions = None
-+                action = self.mean[0].clamp(-1, 1).clone()
-+                self.mean = torch.cat([self.mean[1:], torch.zeros_like(self.mean[:1])], 0)
-+                return action.cpu().numpy()
-             self.fallbacks += 1
-             self.fallback_reasons["no_valid_candidate"] += 1
-             self.last_predictions = None
+@@ -239,4 +268,6 @@ class CEMPlanner:
+             return np.zeros(4, dtype=np.float32)
+         self.last_predictions = best_prediction.cpu().numpy()
+         self.mean = torch.cat([best_sequence[1:], best_sequence[-1:]], 0)
++        if picked:
++            self.fallback_reasons["best_mean"] += 1
+         return best_sequence[0].cpu().numpy()
 ```
 
 ### Acceptance
-- 6 new tests pass; suite = T2 + 6. Diff equals the block's patch (rev 2 patch; verified in scratch: the
-  rev 1 patch fails `test_warm_start_fallback_flies_the_rest_of_the_last_plan` and
-  `test_warm_start_fallback_needs_a_nonzero_plan`, the rev 2 patch passes all 45 + `test_planner_regime`,
-  `test_no_privileged_access`).
+- 9 new tests pass; suite = T2 + 9. Diff equals the block's patch. Verified in scratch (rev 3, on top of the
+  T1 + T2 patches): red at the T2 code = 9 × `TypeError: MPCConfig.__init__() got an unexpected keyword
+  argument 'fallback_action'`; the rev 2 warm-start patch renamed to `best-mean` / `best_mean` /
+  `best_mean_picks` fails 6 (incl. `test_best_mean_flies_from_a_cold_lock`); the rev 3 patch passes all 48 in
+  `tests/test_ensemble.py` and the full suite (731 = 707 + 8 + 7 + 9).
 - **No-flag ensemble identity at final code (rev 2, A4):** `_scripts/p11/t3_noflag.sh` flies the T0 reference
   command line with no new flag to `~/p11-smoke/t3/noflag`; `compare_golden.py ~/p11-smoke/ref/ens-a
-  ~/p11-smoke/t3/noflag` passes (episodes.csv has no `quorum_rescues` / `warm_start_fallbacks` column). This
+  ~/p11-smoke/t3/noflag` passes (episodes.csv has no `quorum_rescues` / `best_mean_picks` column). This
   is the code path of every AND flight; the goldens cover singles only.
 - After T3, `git diff 26e10d8 --stat -- dreamnav/` lists exactly `cli.py`, `config.py`, `evaluate.py`,
   `planner.py`.
-- **Smoke 8** (`_scripts/p11/t3_smoke.sh`: T0 reference command + `--fallback-action warm-start` to
+- **Smoke 8** (`_scripts/p11/t3_smoke.sh`: T0 reference command + `--fallback-action best-mean` to
   `~/p11-smoke/t3/fb`): rc 0; `prefix_check.py ~/p11-smoke/ref/ens-a ~/p11-smoke/t3/fb` exit 0;
-  `warm_start_fallbacks` ≤ `fallbacks_no_valid` per row and > 0 on at least one episode (episode 3 has 243
-  reference no-valid steps; if 0 everywhere → stop: the comparator would be inert, record and ask — since
-  rev 2 a `warm_start` step always flies a non-zero action, so this check can fail); per episode the
-  steps.csv count of non-zero `raw_a` rows after the first all-zero row is recorded (movement the
-  comparator bought);
-  `summary.json` `mpc_planner.fallback_action` = `"warm-start"`. Episode-3 S/C/T vs the reference recorded.
+  `best_mean_picks` ≥ 0 per row and > 0 on at least one episode (episode 3 has 243 reference no-valid steps;
+  if 0 everywhere → stop: the comparator would be inert, record and ask); per episode recorded:
+  `best_mean_picks`, `fallbacks_no_valid`, `fallbacks_risk`, and the steps.csv count of non-zero `raw_a` rows
+  after the first all-zero row (movement the comparator bought); `summary.json` `mpc_planner.fallback_action`
+  = `"best-mean"`. Episode-3 S/C/T vs the reference recorded.
 - Goldens again (`$G11/gru-B-t3`, `$G11/tfs-t3`) equal T0's; smoke 1 re-run at T3 HEAD still passes.
 
-### Mutants (Claude, `/tmp/p11-t3`; all killed in the scratch run)
-M10 shift repeats the last action instead of zero; M11 warm start ignores the risk check; M12 warm-start
-step not counted as `no_valid_candidate`; M16 (rev 2) the non-zero condition dropped (rev 1 behaviour:
-killed by both warm-start count asserts); M17 `self.mean.any()` instead of `self.mean[0].any()` — differs
-only when a plan has an exact all-zero 4-vector before a non-zero one (zeros arise as trailing entries
-after a warm-start shift or as the all-zero hover plan), recorded as practically equivalent, not a gap.
+### Mutants (Claude, `/tmp/p11-t3`; verified in the scratch run while writing rev 3)
+Killed: B1 forecast mask dropped (`keep = isfinite(plain)`); B2 zero-first-action exclusion dropped; B3
+`plain * keep` product instead of `torch.where`; B4 last round only; B5 first round only; B6 counter
+incremented before the risk check; B7 pick skips the risk check; B8 a flown pick also counts
+`no_valid_candidate`; B9 pool restricted to AND-valid candidates. Equivalent (recorded, not a gap): B10 pool
+from the AND-branch score before masking (`score.clone()`): identical while `disagreement_weight` = 0 and
+no quorum, both enforced by refusals.
 
 ## T4 — `scripts/phase11_rules.py` (tests Claude, code Qwen)
 
@@ -1587,7 +1783,7 @@ Routing table (anything else → exit 8); `CKPT` / `EXTRA`:
 | Name | CKPT | OFFSET | EXTRA (after `--ensemble-config $R10/ens/<E>/ensemble.json` for ensembles) | OUT |
 |---|---|---|---|---|
 | `ens-a-D0`, `ens-c-D0`, `gru-ens-D0` | `$EA` / `$EC` / `$GE` | 400000 | `--validity-stats` | `$R11/d0/` |
-| `ens-a-FB`, `ens-c-FB` | `$EA` / `$EC` | 400000 | `--fallback-action warm-start` | `$R11/k0/` |
+| `ens-a-FB`, `ens-c-FB` | `$EA` / `$EC` | 400000 | `--fallback-action best-mean` | `$R11/k0/` |
 | `ens-{a,c}-K2`, `ens-{a,c}-K1` | `$EA` / `$EC` | 400000 | `--valid-quorum 2` / `--valid-quorum 1` | `$R11/k0/` |
 | `gru-B-seed[012]` | `$L5/seed$s/world-cal.pt` | 410000 | — | `$R11/` |
 | `ens-a-AND`, `ens-c-AND`, `gru-ens-AND` | `$EA` / `$EC` / `$GE` | 410000 | — | `$R11/` |
@@ -1610,7 +1806,7 @@ only; the `SMOKE=1` flights below run as T7 step 2, after the `PRED` commit.
 [--valid-quorum K] [--validity-stats] [--fallback-action A]` = p10's plus: `mpc_config.valid_quorum` == K
 (None if absent) and `mpc_planner.valid_quorum` present iff K; `mpc_config.fallback_action` == A (default
 `hover`) and `mpc_planner.fallback_action` present iff not hover; `episodes.csv` last column
-`quorum_rescues` iff K, `warm_start_fallbacks` iff warm-start; `validity.csv` exists iff `--validity-stats`
+`quorum_rescues` iff K, `best_mean_picks` iff best-mean; `validity.csv` exists iff `--validity-stats`
 and its per-episode row counts equal `fallbacks_no_valid`. Known-good: the T1/T2/T3 smoke dirs with their
 flags; known-bads: q2 smoke checked with `--valid-quorum 1`; stats smoke with one `validity.csv` row
 deleted (copy); fb smoke checked without `--fallback-action`.
@@ -1654,8 +1850,8 @@ Asserts the last `## Part` is 19 and "Part 20" absent; keeps CRLF. Commit `Regis
 11`; SHA → `PRED` row, `pred.inc`, `score11.py`, `d0_read.py`. Acceptance: `git diff PRED~1 PRED --stat`
 lists only `predictions.md`; `P11_KGB=1 P11_FAKE_PRED=<parentless sha>` → exit 6. Part 20's set-up
 paragraph also states (rev 2): the G-E pair drop semantics of drop rule 2; `quorum_rescue` = tier-found
-steps (A3); `warm_start` = steps that flew a non-zero remaining-plan action (A1); F6's bounded-movement
-caveat (A1).
+steps (A3); `best_mean` = steps that flew a pick (after the risk check; rev 3); F6's rev 3 caveats (spec
+Decisions, Q5 rev 3).
 Step 2 (rev 2, A5): T5's `SMOKE=1` flights and refusal known-bads, as listed in T5; results in T5's row
 (T5's status flips to done here). No T8 launch until step 2 passes.
 
@@ -1671,10 +1867,10 @@ Step 2 (rev 2, A5): T5's `SMOKE=1` flights and refusal known-bads, as listed in 
    per-term / per-member shares, `n_two` fraction (K2 proxy), hover `fail_k` distribution, lock start
    steps; writes `$R11/d0/d0.json` + artifact copy. Known-good: the real files; known-bad: E-a's file
    replaced by a copy with every `n_any` set to 0 → `d0b.passes` false.
-5. FB: S/C/T, `fallbacks_no_valid`, `warm_start_fallbacks` recorded; FB never gates anything. Rev 2 (A7):
+5. FB: S/C/T, `fallbacks_no_valid`, `fallbacks_risk`, `best_mean_picks` recorded; FB never gates anything. Rev 2 (A7):
    `prefix_runs.sh` with (`$R10/ens-a-B`, `$R11/k0/ens-a-FB`), (`$R10/ens-c-B`, `$R11/k0/ens-c-FB`) must
    exit 0 (stop and ask otherwise); recorded per flight: number of AND-lock courses (phase 10 timeout
-   episodes with ≥ 100 no-valid steps) on which FB flew ≥ 1 `warm_start` step (`warm_start_fallbacks` > 0)
+   episodes with ≥ 100 no-valid steps) on which FB flew ≥ 1 pick (`best_mean_picks` > 0)
    — if 0 for both flights, F6 is reported as "comparator inert on the lock courses", not as a label.
 6. **D0b fails** → drop T9 and T10 (rule 1), go to T11. Commit `Phase 11 D0 and comparator flights` (d0.json
    artifact + row).
@@ -1792,3 +1988,17 @@ off-by-one inside a lock run, but `row["step"] == 0`/`== 3` unit asserts kill M1
 F1 ∧ F2 and F1 then fails; deadlines (T10 ≈ 95–100 min on the stated order, inside 2 h 45 min).
 Question for the user: none required. (Optional, default no: lengthen the comparator's movement beyond one
 `horizon` burst per accepted plan — it would no longer be the Decision's definition.)
+
+## Rev 3 (user decision 2026-12-02)
+
+The user changed Q5's comparator from the warm-start burst to **best-by-mean-score** (spec Decisions, "Q5
+rev 3"; supersedes the warm-start definition, spec clarification C2 and review finding A1's warm-start
+fixes). Changed here: T3 (semantics, Interfaces, 9 literal tests, patch, acceptance, mutants), status row
+T3, the FB routing flag (`--fallback-action best-mean`), `check_flight.py`'s column (`best_mean_picks`),
+Part 20's set-up sentence, T8 step 5. Choices made for a literal executor and recorded in T3: pool = every
+round of the AND search (consistent with the tier's every-round `_search`; no extra draws); risk check as
+the T1 rescue (applied to the pick; a hovered pick counts `risk_above_threshold` only); counter = flown picks
+(after the risk check, unlike `quorum_rescue`); candidates with an all-zero first action excluded;
+`disagreement_weight` ≠ 0 refused. Scratch evidence (T1 + T2 patches applied first): red 9 × `TypeError`;
+the rev 2 warm-start code renamed to the new names fails 6 of the 9; the rev 3 patch passes all 48
+`tests/test_ensemble.py` tests and the full suite; mutants B1–B9 killed, B10 equivalent.

@@ -347,8 +347,8 @@ legitimate; the shared-baseline rule holds (gru-B + every fresh arm on 1410000�
 - **Q4 — tiered quorum.** The arm is §3.2's tier: AND first; the K-of-M re-run happens only at a step where
   AND finds no valid candidate. Rev 1's plain quorum stays in the ledger.
 - **Q5 — the fallback-action comparator arm is always flown** (+2 flights, E-a and E-c, spent span
-  1400000–1400149, regardless of D0's outcome; total 16 → **18** flights). Definition (from R3):
-  **warm-start continuation.** At a step where AND finds no valid candidate and the step-0 member-mean risk
+  1400000–1400149, regardless of D0's outcome; total 16 → **18** flights). Definition (from R3;
+  **superseded by "Q5 rev 3" below**): **warm-start continuation.** At a step where AND finds no valid candidate and the step-0 member-mean risk
   of the warm-start candidate (candidate 0 of the last CEM iteration) is ≤ the risk threshold, fly
   `mean[0]` — the next action of the last plan every member accepted — and shift the plan
   (`mean ← [mean[1:], 0]`), so movement lasts at most `horizon` (10) consecutive fallback steps before the
@@ -373,7 +373,7 @@ legitimate; the shared-baseline rule holds (gru-B + every fresh arm on 1410000�
   removed_k = Σ AND T − Σ K0-selected T; removed_fb = Σ AND T − Σ FB T (AND = phase 10 `ens-a-B`,
   `ens-c-B`; K0-selected = the K0 flight with K = Ksel). Label: removed_k ≤ 0 → "inconclusive";
   removed_fb ≥ removed_k → "movement suffices"; 2·removed_fb ≤ removed_k → "favours aggregation"; else
-  "inconclusive". Also reported: FB S/C/T, `fallbacks_no_valid`, `warm_start_fallbacks`, and the paired
+  "inconclusive". Also reported: FB S/C/T, `fallbacks_no_valid`, `fallbacks_risk`, `best_mean_picks` (Q5 rev 3), and the paired
   McNemar FB vs AND per ensemble. If D0b drops K0, F6 reports FB vs AND only (label "fb only"). F6 never
   enters a compound verdict; a "movement suffices" read is stated next to F1/F2 as the competing explanation.
 - **Scope widening.** §3.2's "only planner change" and §5's diff scope additionally allow
@@ -381,6 +381,30 @@ legitimate; the shared-baseline rule holds (gru-B + every fresh arm on 1410000�
   `warm_start_fallbacks` column. §7 gains smoke 8 (`SMOKE=1` E-a with `--fallback-action warm-start`:
   `steps.csv` equals the no-flag run up to each episode's first all-zero `raw_a` step;
   `warm_start_fallbacks` ≤ `fallbacks_no_valid` per row and > 0 on at least one course).
+- **Q5 rev 3 (user, 2026-12-02; plan rev 3).** Q5 form changed by user to best-by-mean-score; supersedes the
+  warm-start definition. At a step where AND finds no valid candidate in any CEM round (no quorum set), fly
+  the first action of the candidate with the best plain member-mean score, plausibility ignored, among the
+  candidates of every round of that AND search whose forecasts and risks are finite under every member at
+  every step, whose mean score is finite and whose first action is not all zero (NaN/inf masked with
+  `torch.where`; never ranked). None → the unchanged hover fallback. The pick takes the place a T1 rescue
+  takes: same risk check (strictly above the threshold → hover, counted `risk_above_threshold`), otherwise
+  flown like a normal step and not counted as a fallback. Counter `fallback_reasons["best_mean"]` =
+  steps that flew a pick (column `best_mean_picks`). Config `MPCConfig.fallback_action ∈ {"hover",
+  "best-mean"}`, default `"hover"` (byte-identical); CLI `--fallback-action best-mean`; refused with
+  `valid_quorum` and with a nonzero `disagreement_weight`. No RNG is drawn by the fallback, so a flight is
+  identical to AND up to its first no-valid step. Scope widening and smoke 8 read `best-mean` /
+  `best_mean_picks` for `warm-start` / `warm_start_fallbacks` (smoke 8: `best_mean_picks` > 0 on at least one
+  course).
+  - *F6 under rev 3 (rule unchanged).* The comparator now flies candidates outside the AND-valid set, so it
+    no longer "moves without enlarging the valid set": it ignores plausibility entirely, and the rev 2
+    objection stands as a caveat — it may fly the most hallucinated finite candidate. Its movement is
+    unbounded (every lock step with a kept pick), so C2's one-`horizon`-burst caveat no longer applies.
+    "Movement suffices" therefore means "flying the best finite candidate regardless of plausibility removes
+    at least as many timeouts as the quorum", not that any movement would; "favours aggregation" means the
+    quorum's member-validity aggregation beats ignoring validity altogether. FB's pool shares candidates
+    with K1's (both include candidates some member rejects) but ranks them by all members' mean, not the
+    accepting members'; F6 is read beside F1/F2 with that overlap stated. `best_mean_picks` counts flown
+    picks, `quorum_rescues` found ones (C3): the two rates are not compared directly.
 - **Q1–Q3:** not answered explicitly; the defaults stand (keep D0; K0 selection; no E-b).
 
 ## Plan-review clarifications (plan rev 2, 2026-12-02; do not change any decision above)
@@ -388,7 +412,7 @@ legitimate; the shared-baseline rule holds (gru-B + every fresh arm on 1410000�
 - **C1 (erratum, §4 F2 fixture).** The s1→E-c McNemar counts are stand-in-only 21 / AND-only 12 (p = 0.16,
   stand-in ahead), not "12/21"; recomputed from `runs/phase10/{gru-B-seed1,ens-c-B}/episodes.csv`. The other
   pairs (17/18, 15/5) and every sum stand. The fixture's purpose (G-E exercises the direction check) is unchanged.
-- **C2 (Q5 comparator counting).** The warm-start action is flown only when the remaining plan's next action
+- **C2 (Q5 comparator counting; superseded by Q5 rev 3).** The warm-start action is flown only when the remaining plan's next action
   `mean[0]` is non-zero; a no-valid step whose remaining plan is zero is the unchanged hover fallback and does
   not count `warm_start`. Behaviour is the Decision's (the zero action is flown either way); only the counter
   changes, so `warm_start_fallbacks` counts steps that actually moved the drone. F6 is read with the caveat
