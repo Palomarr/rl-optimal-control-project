@@ -23,6 +23,8 @@ def planner_args(parser):
     parser.add_argument("--ensemble-config")
     parser.add_argument("--disagreement-weight", type=float, default=0.0)
     parser.add_argument("--collision-weight", type=float, default=None)
+    parser.add_argument("--valid-quorum", type=int, default=None)
+    parser.add_argument("--fallback-action", default="hover")
 
 
 def main():
@@ -96,6 +98,7 @@ def _main():
     evaluation.add_argument("--stop-table", type=Path)
     evaluation.add_argument("--lead-threshold", type=float)
     evaluation.add_argument("--step-log", action="store_true")
+    evaluation.add_argument("--validity-stats", action="store_true")
     demo = sub.add_parser("demo", help="Run a visible flight or export an annotated video")
     environment_args(demo)
     planner_args(demo)
@@ -136,7 +139,8 @@ def _main():
             config = EnvConfig(scenario=args.scenario, waypoints=args.waypoints, max_steps=args.max_steps)
         if hasattr(args, "horizon"):
             mpc = MPCConfig(horizon=args.horizon, candidates=args.candidates, elites=args.elites, iterations=args.iterations,
-                            collision_weight=args.collision_weight)
+                            collision_weight=args.collision_weight, valid_quorum=args.valid_quorum,
+                            fallback_action=args.fallback_action)
         if args.command == "collect":
             from .data import collect
             result = collect(args.data, config, args.split, args.transitions, args.seed, pilots=args.pilots, eval_only=args.eval_only)
@@ -164,7 +168,8 @@ def _main():
                               uncalibrated=args.uncalibrated, ensemble_config=args.ensemble_config,
                               disagreement_weight=args.disagreement_weight,
                               rule_lead=args.rule_lead, rule_clearance=args.rule_clearance,
-                              stop_table=args.stop_table, lead_threshold=args.lead_threshold, step_log=args.step_log)
+                              stop_table=args.stop_table, lead_threshold=args.lead_threshold, step_log=args.step_log,
+                              validity_stats=args.validity_stats)
         elif args.command == "demo":
             import pybullet as p
             from .env import DreamNavEnv

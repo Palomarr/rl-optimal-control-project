@@ -105,6 +105,10 @@ class Controller:
             self.mpc_planner = {"members": paths, "calibration": [list(pair) for pair in calibrations],
                                 "risk_threshold": self.planner.risk_threshold, "uncalibrated": bool(uncalibrated),
                                 "disagreement_weight": float(disagreement_weight)}
+            if self.planner.config.valid_quorum is not None:
+                self.mpc_planner["valid_quorum"] = self.planner.config.valid_quorum
+            if self.planner.config.fallback_action != "hover":
+                self.mpc_planner["fallback_action"] = self.planner.config.fallback_action
             self.training_transitions = metadata[0]["train_transitions"]
             if name == "mpc+rule":
                 if rule_lead is None or rule_clearance is None:
@@ -262,6 +266,10 @@ def run_episode(env, controller, seed, video=None, realtime=False, steps=None, s
            "fallbacks_non_finite": controller.planner.fallback_reasons["non_finite_observation"] if controller.planner else 0,
            "training_transitions": controller.training_transitions,
            "rule_hovers": getattr(controller, "rule_hovers", 0), "vetoed_steps": getattr(controller, "vetoed_steps", 0)}
+    if controller.planner is not None and "quorum_rescue" in controller.planner.fallback_reasons:
+        row["quorum_rescues"] = controller.planner.fallback_reasons["quorum_rescue"]
+    if controller.planner is not None and "best_mean" in controller.planner.fallback_reasons:
+        row["best_mean_picks"] = controller.planner.fallback_reasons["best_mean"]
     return row, np.asarray(env.trajectory)
 
 
@@ -309,7 +317,7 @@ class EpisodeLog:
 def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None, episodes=30, seed=0,
              split="test", layout_offset=0, log_episodes=None, log_transitions=None, allow_reserved=False,
              uncalibrated=False, ensemble_config=None, disagreement_weight=0.0, rule_lead=None, rule_clearance=None,
-             stop_table=None, lead_threshold=None, step_log=False):
+             stop_table=None, lead_threshold=None, step_log=False, validity_stats=False):
     if episodes < 1:
         raise ValueError("episodes must be positive")
     if log_episodes is not None and len(controllers) != 1:
@@ -320,6 +328,11 @@ def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None,
         raise ValueError("log_transitions must be positive")
     if step_log and stop_table is None:
         raise ValueError("step_log needs stop_table")
+    if validity_stats and (len(controllers) != 1 or controllers[0] not in MPC_CONTROLLERS):
+        raise ValueError("validity_stats needs exactly one MPC controller")
+    if mpc_config is not None and len(controllers) != 1 and (
+            mpc_config.valid_quorum is not None or mpc_config.fallback_action != "hover"):
+        raise ValueError("valid_quorum and fallback_action need exactly one controller")
     torch.set_num_threads(1)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -328,6 +341,7 @@ def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None,
         log = EpisodeLog(log_episodes, split, config, controllers[0], seed, layout_offset, log_transitions)
     rows, paths, scene, mpc_planner, privileged, lead = [], {}, None, None, None, None
     step_rows = [] if step_log else None
+    validity, validity_members = ([] if validity_stats else None), 0
     complete = False
     try:
         env = DreamNavEnv(config)
@@ -344,6 +358,9 @@ def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None,
                         controller = Controller(name, config, world, mpc_config, seed, **options)
                     mpc_planner = controller.mpc_planner
                     privileged = list(controller.privileged)
+                    if validity is not None:
+                        controller.planner.validity_rows = []
+                        validity_members = len(controller.planner.models)
                     if name == "mpc+lead-veto":
                         lead = {"threshold": float(lead_threshold), "lead_a": controller.lead_a, "lead_b": controller.lead_b}
                 else:
@@ -358,6 +375,10 @@ def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None,
                                 raise ValueError(f"{error} Pass --allow-reserved (allow_reserved=True) to fly it on purpose.") from None
                         steps = {} if log is not None else None
                         row, path = run_episode(env, controller, layout_id, steps=steps, step_rows=step_rows, episode=episode)
+                        if validity is not None:
+                            validity += [{"episode": episode, "layout_id": layout_id} | item
+                                         for item in controller.planner.validity_rows]
+                            controller.planner.validity_rows.clear()
                         if log is not None:
                             log.add(env, steps, row)
                         rows.append(row)
@@ -386,6 +407,12 @@ def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None,
             writer = csv.DictWriter(stream, fieldnames=STEP_COLUMNS)
             writer.writeheader()
             writer.writerows(step_rows)
+    if validity is not None:
+        from .planner import validity_columns
+        with (output / "validity.csv").open("w", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=["episode", "layout_id"] + validity_columns(validity_members))
+            writer.writeheader()
+            writer.writerows(validity)
     np.savez_compressed(output / "trajectories.npz", **paths)
     save_json(output / "first_course.json", scene)
     summaries = {}

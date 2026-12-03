@@ -64,12 +64,21 @@ class MPCConfig:
     min_std: float = 0.08
     risk_threshold: float = 0.85
     collision_weight: float | None = None  # None -> the EnvConfig's collision_weight
+    valid_quorum: int | None = None  # phase 11: None -> AND only; K -> AND, then K-of-members where AND finds nothing
+    fallback_action: str = "hover"  # phase 11 comparator: "best-mean" flies the best finite mean-score candidate
 
     def __post_init__(self):
         if self.horizon < 1 or self.iterations < 1 or not 2 <= self.elites <= self.candidates:
             raise ValueError("MPC needs positive horizon/iterations and 2 <= elites <= candidates.")
         if self.collision_weight is not None and not self.collision_weight >= 0:
             raise ValueError("collision_weight must be None or >= 0.")
+        if self.valid_quorum is not None and (isinstance(self.valid_quorum, bool) or not isinstance(self.valid_quorum, int)
+                                              or self.valid_quorum < 1):
+            raise ValueError("valid_quorum must be None or an integer >= 1.")
+        if self.fallback_action not in ("hover", "best-mean"):
+            raise ValueError("fallback_action must be 'hover' or 'best-mean'.")
+        if self.fallback_action != "hover" and self.valid_quorum is not None:
+            raise ValueError("fallback_action 'best-mean' cannot be combined with valid_quorum.")
 
 
 def save_json(path, value):

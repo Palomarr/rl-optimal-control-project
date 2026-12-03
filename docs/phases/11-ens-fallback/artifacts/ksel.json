@@ -1,0 +1,78 @@
+{
+ "ksel": 1,
+ "pred": "3cc2a0c7d49d945257b7ee94fc9282a354dd631d",
+ "root": "runs/phase11/k0",
+ "rule": "higher summed E-a+E-c successes; tie -> fewer summed collisions; tie -> 2",
+ "k2": {
+  "E-a": {
+   "dir": "runs/phase11/k0/ens-a-K2",
+   "S": 132,
+   "C": 18,
+   "T": 0,
+   "no_valid": 71
+  },
+  "E-c": {
+   "dir": "runs/phase11/k0/ens-c-K2",
+   "S": 126,
+   "C": 24,
+   "T": 0,
+   "no_valid": 90
+  },
+  "sum": {
+   "S": 258,
+   "C": 42,
+   "T": 0,
+   "no_valid": 161
+  }
+ },
+ "k1": {
+  "E-a": {
+   "dir": "runs/phase11/k0/ens-a-K1",
+   "S": 129,
+   "C": 21,
+   "T": 0,
+   "no_valid": 5
+  },
+  "E-c": {
+   "dir": "runs/phase11/k0/ens-c-K1",
+   "S": 130,
+   "C": 20,
+   "T": 0,
+   "no_valid": 11
+  },
+  "sum": {
+   "S": 259,
+   "C": 41,
+   "T": 0,
+   "no_valid": 16
+  }
+ },
+ "and": {
+  "E-a": {
+   "dir": "runs/phase10/ens-a-B",
+   "S": 125,
+   "C": 17,
+   "T": 8,
+   "no_valid": 4109
+  },
+  "E-c": {
+   "dir": "runs/phase10/ens-c-B",
+   "S": 123,
+   "C": 20,
+   "T": 7,
+   "no_valid": 3497
+  },
+  "sum": {
+   "S": 248,
+   "C": 37,
+   "T": 15,
+   "no_valid": 7606
+  }
+ },
+ "early_read": {
+  "note": "recorded early read, not a gate: summed Ksel timeouts <= 3",
+  "ksel_timeouts": 0,
+  "and_timeouts": 15,
+  "ksel_timeouts_le_3": true
+ }
+}
