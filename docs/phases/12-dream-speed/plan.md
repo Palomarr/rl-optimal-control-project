@@ -12,11 +12,59 @@ Workflow per CLAUDE.md:
   outside the mount.
 - Non-code tasks (registration, runs, flights, scoring) are Claude-only.
 
+## Rev 2 changes (2026-12-03, two adversarial plan reviews folded in)
+
+Review A (post-clear), findings #1–#17. Each blocker was re-verified against code first.
+- **#1 (blocker, verified cli.py:11–14, 43/71/83/103, 138):** no global `--scenario`. Every new subparser
+  calls `environment_args`; every command puts flags after the subcommand (T2/T5/T6/T8 smokes, T9 scripts);
+  `DreamVecEnv`, `train_speed` and `train_bptt` raise on subgoal without `scenario="challenge"` (tests in
+  T2/T5/T8; known-bad smokes in T2/T5).
+- **#2 (blocker, verified env.py:199 norms a float32 obs):** T1 test computes `after` with the same 1-D
+  float32 `np.linalg.norm` per row, then widens. atol stays 1e-6.
+- **#3 (blocker, verified: cli.py 4, evaluate.py 3, 195 total):** ruff gate = new files clean + per-file
+  counts ≤ T0 baseline. All literal tests rewritten clean (C408, RUF059, I001, F401 fixed; checked with ruff).
+- **#4:** DreamVecEnv spaces copied from `DreamNavEnv` (its obs Box is bounded, not ±inf); test asserts
+  equality. **#5:** `ReplayModel.step` clamps `t`. **#6:** sha256 tamper guard in `qwen_run.sh` (exit 3/5),
+  fixture committed before delegation, validated in T0. **#7:** step-by-step test also drives
+  `SubgoalPolicyController` and asserts the policy's recorded input. **#8:** `TimedCheckpoints` unit test
+  with a fake clock; seconds-budget smokes for P-wm and B-wm; unit budget test for `train_bptt`. **#9:** new
+  test: `bptt_rollout` rewards and weights equal `DreamVecEnv` step for step. **#10:** mutant killers added
+  (T3 dyadic radius, T5 std 1e-3/atol 1e-6 and `checkpoint_seconds > 0`, T6 fake clock, T7 budget-15 case,
+  T8 critic grads + weighted TD-λ). **#11:** `fly.sh` reads the checkpoint's own `training.json`.
+  **#12:** "last 3 checkpoints" = last 3 of {`ckpt-t*`, `ckpt-final`} by `wall_seconds` (Part 21 + score12).
+  **#13:** one owner of `pop_counts()`; test `dream_counts["steps"] == imagined_transitions`. **#14:**
+  `t0_goldens.sh OUT` (refuses existing OUT). **#15:** next fed built with `torch.cat`. **#16:**
+  `windows_seconds` recorded by `dream-replay`; >120 s is stated next to P2. **#17:** SB3 2.9.2 /
+  gymnasium 1.4.0 / torch 2.15.0+cu132 recorded in T0, re-checked at T18.
+
+Review B (pre-clear), R2-#1–#15 (duplicates of A noted).
+- **R2-#1 (blocker, verified):** `data/flights-challenge/train` and `data/flights-local/train` npz have no
+  `scenario` key; their `manifest.json` has it. StartWindows falls back to the manifest; test added.
+- **R2-#2:** per-env state attributes named; auto-reset state checked field by field against a fresh
+  `reset_to`; truncation test extended to a second episode. **R2-#3:** Bernoulli collision-draw test
+  (4096 envs, risk 0.5). **R2-#4** = A#7. **R2-#5:** non-trivial mean/std in T4 and T8 tests; policy act and
+  `states[0]` checked against `normalize`. **R2-#6:** smoothness-0 test (gradient must flow through the GRU).
+- **R2-#7 (spec §3.2):** critic tail no longer detached; critic parameters frozen during the policy loss;
+  test that policy grads change when the critic is scaled. Declared as Deviation 9 (a rev 1 deviation removed).
+- **R2-#8:** T10 (Part 21 + span) moved to run right after T0, before any smoke.
+- **R2-#9:** refusal-9 pattern `-m dreamnav .*(train-speed|train-bptt|evaluate)`, validated good/bad.
+- **R2-#10** = A#12, plus: `ckpt-final` minute = `wall_seconds/60`, it can only be the second point of a
+  crossing; a P-sim seed that never crosses uses its `ckpt-final` minute (`p2` refuses None in P-sim).
+- **R2-#11:** T3 two-goals-in-one-point test (`while` mutant); T8 second weighted TD-λ case.
+- **R2-#12:** sparse-fallback throughput rerun (`tput.sh sparse`, `--no-subgoal`).
+- **R2-#13:** the sparse amendment updates `test_phase12_ranges.py` in the same commit.
+- **R2-#14:** Deviations 7–8 declared (T2 replay tolerance 1e-4; survival × (1 − soft arrival)); truncation
+  test parametrised on CUDA (skipped without it); goldens rerun at T18.
+- **R2-#15:** crossings reported with and without `setup_seconds`.
+
+Nothing was rejected.
+
 ## Status (update this table first after every step; it is the resume point)
 
 | Task | What | Owner | Status |
 |---|---|---|---|
 | T0 | Baselines, p12 script skeleton, qwen_run validation, goldens | Claude | todo |
+| T10 | (runs second) predictions.md Part 21 + span 1420000–1420149 registered (planned-ranges.json, seed-ranges.md, test) | Claude | todo |
 | T1 | Recorded reward fixture + `dream.py` pure functions (reward, plausibility, batched subgoal) | test Claude / code Qwen | todo |
 | T2 | `StartWindows` + `DreamVecEnv` + SB3 contract + `dream_replay` + CLI `dream-replay`; smoke D0 on 200 windows | test Claude / code Qwen | todo |
 | T3 | `goal_progress.py` (gp) + CLI `goal-progress`; port check vs `metric_episodes.csv` | test Claude / code Qwen | todo |
@@ -26,7 +74,6 @@ Workflow per CLAUDE.md:
 | T7 | `scripts/phase12_rules.py` (target, crossing, verdicts) | test Claude / code Qwen | todo |
 | T8 | B-wm code: `train_bptt` + CLI `train-bptt`; smoke 50 iterations on CUDA → 5-episode flight | test Claude / code Qwen | todo |
 | T9 | Run tooling under `../_scripts/p12/` (train/fly/score/status) | Claude | todo |
-| T10 | predictions.md Part 21 + span 1420000–1420149 registered (planned-ranges.json, seed-ranges.md, test) | Claude | todo |
 | T11 | D0 replay (2,000 windows) + P1 throughput | Claude | todo |
 | T12 | S0 gate (P-sim challenge+subgoal 400k seed 0, flown on C) → task.json | Claude | todo |
 | T13 | P-sim × 3 (seeds 0,1,2, sequential, 2M) → budget_seconds | Claude | todo |
@@ -35,13 +82,16 @@ Workflow per CLAUDE.md:
 | T16 | Checkpoint flights on C (every grid + final checkpoint, every run) | Claude | todo |
 | T17 | Fresh flights, offset 420000 (final checkpoint per arm/seed + `mpc` + `mpc+subgoal` GRU seed 0) | Claude | todo |
 | T18 | Score, results.md, P0–P7 verdicts, full gates, merge to local main, handoff | Claude | todo |
-| PRED | Part 21 commit SHA (must be an ancestor of every S0/D0/flight run) | — | — |
+| PRED | Part 21 commit SHA (must be an ancestor of every smoke, S0/D0 and flight run) | — | — |
 | RED | per-task red-run record: `T<n>: <k> failed, <m> passed @ <sha>` | — | — |
 
 ## Order and drop rule
 
-- **Order is fixed:** T0 → T8 (all delegation finishes before any long run, because `qwen_run.sh` parks
-  `runs/` and refuses while a dreamnav process is alive) → T9 → T10 → T11 → … → T18.
+- **Order is fixed:** T0 → **T10** → T1 → … → T8 (all delegation finishes before any long run, because
+  `qwen_run.sh` parks `runs/` and refuses while a dreamnav process is alive) → T9 → T11 → … → T18.
+  - T10 (Part 21 + span registration; docs, `data/planned-ranges.json` and one test only) runs right after
+    T0, so the PRED commit precedes every smoke that prints a prediction-relevant number (the T2 D0-200
+    replay, the T5 split and the T6 throughput smokes). T10 keeps its number; only its position moves.
 - **Riskiest first:** T1/T2 (dream state and subgoal bookkeeping plus reward equivalence) come before
   everything else that is not setup.
 - **No concurrency:**
@@ -71,18 +121,34 @@ Workflow per CLAUDE.md:
   - `pytest`: `bash S12/pytest.sh` (WSL, `$PY -m pytest -q | tail -15`). Green = 0 failed, and the passed
     count equals the T0 baseline plus the tests added so far (recorded in RED).
   - `ruff`: there is none in the venv. Use the Windows binary `C:\Users\Palomar\.local\bin\ruff` (0.17.2).
-    - Clean = `ruff check <every file the task touched or created>` prints "All checks passed!".
+    - **New files:** `ruff check <every file the task created>` prints "All checks passed!".
+    - **Pre-existing files:** `ruff check <file> --output-format concise | grep -c ": "` must not exceed the
+      T0 per-file baseline: `dreamnav/cli.py` 4 (C408, 3× I001), `dreamnav/evaluate.py` 3 (I001, SIM102,
+      C408), `dreamnav/route_subgoals.py` 0, `dreamnav/data.py` 1, `dreamnav/train.py` 2. Old debt is not
+      fixed, and a touched file may not gain a violation.
     - `ruff check dreamnav tests scripts --statistics` must total ≤ 195, the T0 baseline (pre-existing debt
       is not fixed in this phase).
+    - "Ruff is clean" in a task's acceptance means both bullets above for that task's files.
+    - Every literal test file in this plan was checked at rev 2 with
+      `ruff check --config "lint.isort.known-first-party=['dreamnav']" --stdin-filename tests/<name>.py`
+      (the override is needed only while the new `dreamnav.*` modules do not exist yet, since ruff then
+      sorts them as third-party). The final gate runs plain `ruff check`.
 - **Delegation.**
   - Claude writes `S12/t<n>_block.md`. It contains:
     - this task's Goal, Interfaces, implementation notes and acceptance, verbatim;
     - the red test file path;
     - "Touch only: <files>";
     - "Do not edit tests/, docs/, data/, runs/".
-  - Claude runs `bash S12/qwen_run.sh S12/t<n>_block.md` via the Bash tool with `run_in_background`.
-  - The red test is committed to the working tree **before** delegation, so the delegate sees it. It is not
+  - Claude runs `bash S12/qwen_run.sh S12/t<n>_block.md S12/t<n>.sha` via the Bash tool with
+    `run_in_background`.
+  - The red test is written to the working tree **before** delegation, so the delegate sees it. It is not
     committed to git until the task's single commit.
+  - **Tamper guard (structural).** Before delegation Claude writes `S12/t<n>.sha` with
+    `sha256sum tests/test_<task files>.py tests/fixtures/dream/challenge/train/*.npz > S12/t<n>.sha`
+    (every red test file of the task plus every fixture npz). `qwen_run.sh` checks it with
+    `sha256sum -c --quiet` before parking (mismatch → exit 3) and again in `restore()` (mismatch → `bad=1`
+    → exit 5). The fixture itself is committed before the first delegation (T1), so it is also protected by
+    `git diff --quiet HEAD -- tests/fixtures` in the same two places.
 - **Review.**
   - Claude reads `git diff` in full. The delegate's self-report is not evidence.
   - Claude reruns the task's tests, then the mutants (below).
@@ -111,6 +177,12 @@ Workflow per CLAUDE.md:
 **Goal.** Fix the reference numbers and tools before any code changes.
 
 1. **Suite baseline.** Run `bash S12/pytest.sh` and record "N passed" in RED as `T0: 0 failed, N passed @ 32322e0`.
+   - **Versions.** Record `$PY -c "import stable_baselines3, gymnasium, torch; print(...)"`. Checked at plan rev 2:
+     stable-baselines3 2.9.2, gymnasium 1.4.0, torch 2.15.0+cu132. The T2 SB3-contract tests and the T5
+     callback test are written against SB3 2.9.2 (`VecEnv.__init__(num_envs, observation_space,
+     action_space)` sets `reset_infos`; `BaseCallback.on_step` copies `model.num_timesteps`;
+     `VecNormalize.normalize_obs` returns float32). The venv is not upgraded during the phase; T18 re-checks
+     the three versions and stops if any changed.
 2. **Ruff baseline.**
    - Windows: `ruff check dreamnav tests scripts --statistics`. Expect 195 (174 in dreamnav+tests). Record it.
 3. **Create `S12/`** (copy and adapt from `../_scripts/p11/`):
@@ -124,6 +196,12 @@ Workflow per CLAUDE.md:
        `torch.set_num_threads(8)` itself (T5).
    - `qwen_run.sh`: a copy of p11's, with `PARK="C:/Users/Palomar/p12-parked"`,
      `SENT="runs/world-v2-matrix/mixed+mpc-lead5/seed0/world-cal.pt"` and every `p11` string changed to `p12`.
+     It also takes a required second argument `SHAS` (a `sha256sum` output file; usage
+     `qwen_run.sh <block.md> <shas>`):
+     - pre-checks: `sha256sum -c --quiet "$SHAS"` and `git diff --quiet HEAD -- tests/fixtures`, else
+       `REFUSED` and exit 3;
+     - in `restore()`, after the sentinel check: the same two checks, each failure prints `FAILED: ...` and
+       sets `bad=1` (→ exit 5).
    - `unpark.sh` and `pytest.sh`: copies with the paths changed.
    - `ast_same.py`: a copy.
 4. **Validate `qwen_run.sh`** with a no-op block (`S12/t0_noop.md`: "Make no changes. Reply DONE.").
@@ -131,11 +209,17 @@ Workflow per CLAUDE.md:
      empty.
    - **Known-bad:** create `C:/Users/Palomar/p12-parked/data` as an empty dir and rerun. It must refuse with
      exit 3. Remove the dir afterwards.
-5. **Goldens** (`S12/t0_goldens.sh`, WSL, SMOKE courses, val offset 950000, 5 episodes, seed 0):
+   - **Known-bad (tamper):** create an untracked `tests/zz_probe.py` (`X = 1`), write its sha to
+     `S12/t0_probe.sha`, and run the block `S12/t0_tamper.md` ("Append the line `Y = 2` to tests/zz_probe.py.
+     Reply DONE."). It must exit 5 with `FAILED` naming the sha check. A pre-changed probe (edit it before the
+     run) must refuse with exit 3. Delete the probe and both files afterwards.
+   - The no-op known-good run uses `S12/t0_noop.sha` = the sha of `tests/test_route_subgoals.py`.
+5. **Goldens** (`S12/t0_goldens.sh OUT`, WSL, SMOKE courses, val offset 950000, 5 episodes, seed 0). `OUT`
+   is required; the script refuses with exit 3 if `OUT` exists. T0 runs it with `OUT=~/dreamnav-golden/p12`:
    - **gru-B golden:**
-     `$PY -m dreamnav evaluate --scenario challenge --controllers mpc+subgoal --world $GRU --stop-table $ST --split val --layout-offset 950000 --episodes 5 --seed 0 --output ~/dreamnav-golden/p12/gru-B`.
+     `$PY -m dreamnav evaluate --scenario challenge --controllers mpc+subgoal --world $GRU --stop-table $ST --split val --layout-offset 950000 --episodes 5 --seed 0 --output $OUT/gru-B`.
    - **ppo golden:**
-     `$PY -m dreamnav evaluate --scenario challenge --controllers ppo --ppo runs/ppo-challenge/ppo.zip --split val --layout-offset 950000 --episodes 5 --seed 0 --output ~/dreamnav-golden/p12/ppo`.
+     `$PY -m dreamnav evaluate --scenario challenge --controllers ppo --ppo runs/ppo-challenge/ppo.zip --split val --layout-offset 950000 --episodes 5 --seed 0 --output $OUT/ppo`.
    - `S12/golden_same.py A B`: compares `episodes.csv` (every column except `latency_mean_ms`,
      `latency_p95_ms` and `deadline_miss_fraction`) and `trajectories.npz` (exact array equality). It exits 0
      or 1.
@@ -190,6 +274,8 @@ challenge transitions, and provide the plausibility predicate and a torch subgoa
   - Files: `episode-000000.npz` (pilot) and `episode-000001.npz` (crash).
 - **Print** both layout ids and step counts, and record them in Status. The pilot layout id becomes
   `LAYOUT` in T4.
+- **Commit the fixture before delegation** (its own commit, `Phase 12 T1 fixture: recorded challenge reward
+  episodes`), so `qwen_run.sh`'s `git diff --quiet HEAD -- tests/fixtures` check protects it.
 
 **Interfaces** (new file `dreamnav/dream.py`; T1 adds only these):
 ```python
@@ -246,7 +332,8 @@ def test_reward_equals_env_reward_on_logged_transitions(name):
     ep = load(name)
     steps = len(ep["actions"])
     before = torch.as_tensor(ep["distance_before"], dtype=torch.float64)
-    after = torch.as_tensor(np.linalg.norm(ep["next_observations"][:, 41:44].astype(np.float64), axis=1))
+    # per-row float32 norm, then widened: the exact call DreamNavEnv.step makes (env.py:199, a 1-D float32 vector)
+    after = torch.as_tensor(np.array([np.linalg.norm(row) for row in ep["next_observations"][:, 41:44]], dtype=np.float64))
     min_range = torch.as_tensor(ep["next_observations"][:, :32].astype(np.float64).min(axis=1))
     actions = torch.as_tensor(ep["actions"], dtype=torch.float64)
     previous = torch.cat([torch.zeros(1, 4, dtype=torch.float64), actions[:-1]])
@@ -428,6 +515,15 @@ class StartWindows:
 class DreamVecEnv(VecEnv):
     def __init__(self, model, windows, config, n_envs=1024, calibration=(1.0, 0.0), subgoal=True,
                  max_steps=100, seed=0, device="cpu", burn_in=5): ...
+    # spaces: built once from a throw-away DreamNavEnv(config) (constructed, spaces copied, closed), so
+    #   observation_space / action_space equal DreamNavEnv's exactly (obs Box with lidar [0, lidar_range] and
+    #   rpy [-pi, pi] bounds, float32; action Box(-1, 1, (4,), float32)); passed to
+    #   VecEnv.__init__(self, n_envs, observation_space, action_space).
+    # raises ValueError("subgoal dreams need scenario challenge") as its first statement when
+    #   subgoal and config.scenario != "challenge".
+    # per-env state, torch tensors on device, public attributes (tests read them):
+    #   fed [N,44] float32, p [N,3] float64, w [N,3] float64, arc [N] float64, path_id [N] int64,
+    #   prev [N,4] float32, steps [N] int64, hidden [layers,N,H] float32, start [N] int64 (flat start index)
     def reset_to(self, env_ids, starts):  # -> np.ndarray [n_envs, 44] float32 (all envs' current obs)
     def reset(self):                       # random starts for all envs
     def step_async(self, actions): ...
@@ -444,17 +540,22 @@ def dream_replay(model, windows, config, n_windows=2000, seed=0, calibration=(1.
              "dream_crash_per_step", "logged_crash_per_step", "implausible", "arrivals"}."""
 ```
 CLI (`dreamnav/cli.py`): subcommand `dream-replay` with:
+- `environment_args(dream_replay)` (there is **no** global `--scenario`: cli.py:11–14 attaches it per
+  subparser, and cli.py:138 builds `config` only when the parsed args have it; flags go **after** the
+  subcommand);
 - `--world PATH` (required);
 - `--data DIR [DIR ...]` (required);
 - `--windows 2000`, `--seed 0`, `--device cuda`, `--no-subgoal`, `--output FILE.json` (required).
 
 It loads with `load_world_model(world, device)`, then `checkpoint_calibration(checkpoint)[:2]`, then
-`StartWindows(data, subgoal=not args.no_subgoal)`. It writes the dict (plus `world`, `world_sha256` and
-`seconds`) with `save_json` and prints it. `--scenario` from the global parser builds the `EnvConfig`.
+`StartWindows(data, subgoal=not args.no_subgoal)`. It writes the dict (plus `world`, `world_sha256`,
+`windows_seconds` = the StartWindows build time, and `seconds`) with `save_json` and prints it. The
+`EnvConfig` is the `config` that `_main` builds from the subparser's `--scenario`.
 
 **Tests** — `tests/test_dream_env.py` (literal):
 ```python
 """Phase 12 T2: DreamVecEnv bookkeeping, zero-error reward replay, batching, termination and the SB3 contract."""
+import json
 from pathlib import Path
 
 import numpy as np
@@ -465,6 +566,7 @@ from stable_baselines3.common.vec_env import VecEnvWrapper
 from dreamnav.config import EnvConfig
 from dreamnav.data import read_episodes
 from dreamnav.dream import DreamVecEnv, StartWindows, dream_replay
+from dreamnav.env import DreamNavEnv
 from dreamnav.model import GRUWorldModel
 
 FIXTURE = Path(__file__).parent / "fixtures" / "dream" / "challenge" / "train"
@@ -489,7 +591,8 @@ class ReplayModel(torch.nn.Module):
         return observations.clone(), torch.zeros(n, observations.shape[1]), torch.zeros(1, n, 128)
 
     def step(self, observation, action, hidden=None):
-        t = self.t
+        # finished envs keep being stepped in the batch; clamp so their (ignored) index stays in range
+        t = self.t.clamp(max=len(self.next_obs) - 1)
         prediction = self.next_obs[t].clone()
         prediction[:, 41:44] = observation[:, 41:44] - self.move[t]
         logits = torch.where(self.hit[t], torch.tensor(50.0), torch.tensor(-50.0))
@@ -553,6 +656,37 @@ def test_windows_reject_a_mismatched_layout(tmp_path):
         StartWindows([tmp_path], subgoal=True)
 
 
+def test_windows_read_the_scenario_from_the_manifest_when_episodes_lack_it(tmp_path):
+    # data/flights-challenge/train and data/flights-local/train episodes carry no "scenario" key
+    for name in ("episode-000000.npz", "episode-000001.npz"):
+        with np.load(FIXTURE / name) as archive:
+            arrays = {key: archive[key] for key in archive.files if key != "scenario"}
+        np.savez_compressed(tmp_path / name, **arrays)
+    with pytest.raises(ValueError, match="scenario"):
+        StartWindows([tmp_path], subgoal=True)
+    (tmp_path / "manifest.json").write_text(json.dumps({"env_config": {"scenario": "challenge"}}))
+    reference = StartWindows([FIXTURE], subgoal=True)
+    windows = StartWindows([tmp_path], subgoal=True)
+    np.testing.assert_array_equal(windows.fed, reference.fed)
+    np.testing.assert_array_equal(windows.starts, reference.starts)
+    (tmp_path / "manifest.json").write_text(json.dumps({"env_config": {"scenario": "sparse"}}))
+    with pytest.raises(ValueError, match="challenge"):
+        StartWindows([tmp_path], subgoal=True)
+
+
+def test_spaces_equal_the_real_env_and_subgoal_needs_challenge():
+    windows = StartWindows([FIXTURE], subgoal=True)
+    env = DreamVecEnv(GRUWorldModel().eval(), windows, CONFIG, n_envs=2, calibration=QUIET)
+    real = DreamNavEnv(CONFIG)
+    try:
+        assert env.observation_space == real.observation_space and env.action_space == real.action_space
+        assert env.num_envs == 2 and len(env.reset_infos) == 2
+    finally:
+        real.close()
+    with pytest.raises(ValueError, match="challenge"):
+        DreamVecEnv(GRUWorldModel().eval(), windows, EnvConfig(scenario="sparse"), n_envs=1, subgoal=True)
+
+
 def test_batched_step_equals_single_model_steps():
     torch.manual_seed(0)
     model = GRUWorldModel().eval()
@@ -585,10 +719,23 @@ def test_implausible_step_ends_with_minus_twenty():
     assert env.pop_counts() == {"steps": 1, "episodes": 1, "arrival": 0, "collision": 0, "implausible": 1, "truncated": 0}
 
 
-def test_truncation_sets_the_flag_and_auto_resets():
+CUDA = pytest.param("cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA"))
+STATE = ("fed", "p", "w", "arc", "path_id", "prev", "steps", "hidden", "start")
+
+
+def state_of(env, i):
+    return {name: (getattr(env, name)[:, i] if name == "hidden" else getattr(env, name)[i]).detach().cpu().clone()
+            for name in STATE}
+
+
+@pytest.mark.parametrize("device", ["cpu", CUDA])
+def test_truncation_sets_the_flag_and_auto_resets(device):
     windows = StartWindows([FIXTURE], subgoal=True)
     far = [s for s in windows.starts if np.linalg.norm(windows.waypoint[s] - windows.position[s]) > 1.0]
-    env = DreamVecEnv(GRUWorldModel().eval(), windows, CONFIG, n_envs=1, calibration=QUIET, subgoal=True, max_steps=3)
+    torch.manual_seed(0)
+    model = GRUWorldModel().eval().to(device)
+    env = DreamVecEnv(model, windows, CONFIG, n_envs=1, calibration=QUIET, subgoal=True, max_steps=3,
+                      device=device)
     env.reset_to([0], [far[0]])
     zero = np.zeros((1, 4), dtype=np.float32)
     for _ in range(2):
@@ -598,8 +745,38 @@ def test_truncation_sets_the_flag_and_auto_resets():
     assert done[0] and info[0]["TimeLimit.truncated"] is True and info[0]["dream_end"] == "truncated"
     assert info[0]["terminal_observation"].shape == (44,)
     assert any(np.array_equal(obs[0], windows.fed[s]) for s in windows.starts)
-    assert env.pop_counts() == {"steps": 3, "episodes": 1, "arrival": 0, "collision": 0, "implausible": 0, "truncated": 1}
+    # the auto-reset state equals a fresh reset_to on the drawn start, field by field
+    after = state_of(env, 0)
+    fresh = DreamVecEnv(model, windows, CONFIG, n_envs=1, calibration=QUIET, subgoal=True, max_steps=3,
+                        device=device)
+    fresh.reset_to([0], [int(after["start"])])
+    for name, value in state_of(fresh, 0).items():
+        assert torch.equal(after[name], value), name
+    np.testing.assert_array_equal(obs[0], windows.fed[int(after["start"])])
+    # the restarted episode runs its own 3 steps: 2 not done, then truncated again
+    for _ in range(2):
+        _, _, done, info = env.step(zero)
+        assert not done[0] and info[0] == {}
+    _, _, done, info = env.step(zero)
+    assert done[0] and info[0]["dream_end"] == "truncated"
+    assert env.pop_counts() == {"steps": 6, "episodes": 2, "arrival": 0, "collision": 0, "implausible": 0, "truncated": 2}
     assert env.pop_counts()["steps"] == 0
+
+
+def test_collision_draw_is_bernoulli_in_the_risk_and_seeded():
+    windows = StartWindows([FIXTURE], subgoal=True)
+    ends = []
+    for _ in range(2):
+        torch.manual_seed(0)
+        env = DreamVecEnv(GRUWorldModel().eval(), windows, CONFIG, n_envs=4096, calibration=(0.0, 0.0),
+                          subgoal=True, seed=3)
+        env.reset()
+        _, _, _, infos = env.step(np.zeros((4096, 4), dtype=np.float32))
+        ends.append([info.get("dream_end") for info in infos])
+    assert ends[0] == ends[1]
+    drawn = [end for end in ends[0] if end != "implausible"]
+    assert len(drawn) >= 2048
+    assert abs(drawn.count("collision") / len(drawn) - 0.5) < 0.03
 
 
 class Recorder(VecEnvWrapper):
@@ -662,8 +839,13 @@ before the red run and records it.)
   - `episodes = []`; for each directory, `episodes += data.read_episodes(d)`.
   - For each episode: `T = len(actions)`. `leg[t] = cumulative goal_changed before t` (as `leg_of` in T1).
   - `data.segments(ep)` gives (b, e) segments.
+  - **Scenario of an episode:** `str(ep["scenario"])` when the key exists; otherwise
+    `json.loads((d / "manifest.json").read_text())["env_config"]["scenario"]` of its directory `d`; if neither
+    exists, `ValueError("no scenario for episode ... (no key, no manifest.json)")`. (Verified at plan rev 2:
+    `data/flights-challenge/train` and `data/flights-local/train` episodes have no `scenario` key; their
+    `manifest.json` has `env_config.scenario` = challenge / sparse. The `mpc-train-*` episodes have the key.)
   - When `subgoal`:
-    - `str(ep["scenario"]) == "challenge"`, else `ValueError("subgoal windows need challenge episodes")`;
+    - scenario `== "challenge"`, else `ValueError("subgoal windows need challenge episodes")`;
     - `layout = challenge_layout(int(ep["layout_id"]))`;
     - `np.allclose(layout["goals"], ep["goals"])`, else `ValueError("layout mismatch for episode ...")`;
     - append the layout's `paths` to the global list, so `path_id = first_index + leg`;
@@ -710,7 +892,10 @@ before the red run and records it.)
         (precedence in that order);
       - add `"TimeLimit.truncated": True` only when truncated;
       - then auto-reset them to random starts (`torch.randint` on a CPU generator seeded with `seed`), with
-        their returned obs replaced by the reset obs.
+        their returned obs replaced by the reset obs. The auto-reset calls `reset_to(done_ids, drawn_starts)`
+        itself, so every state field (`fed, p, w, arc, path_id, prev, steps, hidden, start`) is set exactly
+        as a fresh `reset_to` would set it.
+      - The collision draw generator `g` is a separate `torch.Generator(device)` seeded with `seed + 1`.
   19. **Counters:** `steps += N`, `episodes += done.sum()`, and one counter per end reason.
 - The 0.3 radius comes from `config.goal_radius`, and −20 from `config.collision_weight`. No new literals.
 - **dream_replay.**
@@ -726,13 +911,17 @@ before the red run and records it.)
   - Per-step rates = crashes / steps.
 
 **Acceptance.**
-- The 12 tests above are red, then green.
-- Ruff is clean on `dreamnav/dream.py`, `dreamnav/cli.py` and `tests/test_dream_env.py`.
+- The 16 tests above are red, then green (without CUDA: 15 passed, 1 skipped).
+- Ruff is clean on `dreamnav/dream.py`, `tests/test_dream_env.py` (new) and `dreamnav/cli.py` (≤ 4).
 - The full suite is green.
 - **Live smoke 1 (§7.1)**, Claude, WSL, after the commit is staged:
-  `$PY -m dreamnav --scenario challenge dream-replay --world $GRU --data $DC --windows 200 --seed 1 --device cuda --output ~/p12-smoke/d0-200.json`.
+  `$PY -m dreamnav dream-replay --scenario challenge --world $GRU --data $DC --windows 200 --seed 1 --device cuda --output ~/p12-smoke/d0-200.json`.
   - It must print both crash-per-step rates, finite, with `dream_steps > 0` and `logged_steps > 0`.
-  - Record the numbers in Status and the StartWindows build time (it is charged as setup in T5).
+  - Record the numbers in Status, and `windows_seconds` (the StartWindows build time over `$DC`: one Python
+    `subgoal` per logged step plus one `challenge_layout` A* per episode). It is charged to P-wm/B-wm as
+    setup; if it exceeds 120 s, state it next to P2 in results.md (see also the setup-excluded crossing in
+    `score12.py`).
+  - Known-bad: the same command with `--scenario sparse` must fail with the "challenge" ValueError.
   - Seed 1, not 0, so D0's seed-0 draw is untouched.
 
 **Mutants.**
@@ -740,6 +929,10 @@ before the red run and records it.)
 2. Omit `"TimeLimit.truncated"`. Killed by the truncation test and the PPO test.
 3. Set `TimeLimit.truncated` on every done. Killed by the PPO test with b=+50 and by the implausible test.
 4. `p_next = w - pred[:,41:44]`. Killed by the subgoal=True zero-error replay.
+5. `collide = plausible & (risk > 0.5)` (threshold instead of a draw). Killed by the Bernoulli test (0
+   collisions at risk 0.5).
+6. Auto-reset does not zero `steps` (or keeps the old `prev`). Killed by the field-by-field auto-reset check.
+7. Ignore the manifest (read only the key). Killed by the manifest test.
 
 **Resume.**
 - If `dream.py` has `DreamVecEnv`, review it.
@@ -817,6 +1010,15 @@ def test_one_goal_per_point_and_the_radius_is_strict():
     assert goal_progress(START, GOALS, np.array([START, near])) == pytest.approx(1.7 / TOTAL, abs=1e-12)
     inside = GOALS[0] - [0.29, 0.0, 0.0]
     assert goal_progress(START, GOALS, np.array([START, inside])) == pytest.approx(2.0 / TOTAL, abs=1e-12)
+    # dyadic case: the point is exactly 0.5 from the goal in floating point, so "<=" and "<" disagree
+    edge = GOALS[0] - [0.5, 0.0, 0.0]
+    assert goal_progress(START, GOALS, np.array([START, edge]), radius=0.5) == pytest.approx(1.5 / TOTAL, abs=1e-12)
+
+
+def test_a_point_inside_two_goal_radii_switches_only_once():
+    goals = np.array([[2.0, 0.0, 1.0], [2.1, 0.0, 1.0], [4.0, 0.0, 1.0]])
+    # if: leg 0 done (2.0), leg 1 measured from goals[0]: d0 = 0.1, closest 0.1 -> 0; total 2.0 + 0.1 + 1.9
+    assert goal_progress(START, goals, np.array([START, goals[0]])) == pytest.approx(2.0 / 4.0, abs=1e-12)
 
 
 def test_flight_gp_reads_a_flight_directory(tmp_path):
@@ -856,8 +1058,8 @@ def test_flight_gp_reads_a_flight_directory(tmp_path):
   per distinct layout id (cached).
 
 **Acceptance.**
-- 6 tests red → green.
-- Ruff is clean.
+- 7 tests red → green.
+- Ruff is clean (`dreamnav/goal_progress.py`, the test file; `dreamnav/cli.py` ≤ 4).
 - The suite is green.
 - **Port check (Claude, WSL, unparked):** `S12/t3_port.py` runs `goal_progress` on `runs/phase05/PPO` and
   `runs/phase05/A` and compares every episode to `S12/metric_episodes.csv` (`d` per `(flight, controller, layout_id)`
@@ -901,8 +1103,9 @@ def test_flight_gp_reads_a_flight_directory(tmp_path):
   ```
 - `dreamnav/policy.py` (new):
   ```python
-  class PolicyMLP(nn.Module):        # Linear(44,256)-Tanh-Linear(256,256)-Tanh-Linear(256,4)-Tanh
-  class CriticMLP(nn.Module):        # Linear(44,256)-Tanh-Linear(256,128)-Tanh-Linear(128,1); forward -> [N]
+  class PolicyMLP(nn.Module):        # self.net = Sequential(Linear(44,256)-Tanh-Linear(256,256)-Tanh-Linear(256,4)-Tanh)
+  class CriticMLP(nn.Module):        # self.net = Sequential(Linear(44,256)-Tanh-Linear(256,128)-Tanh-Linear(128,1));
+                                     # forward -> self.net(x).squeeze(-1), shape [N] (T8 scales net[-1])
   def save_policy(path, policy, mean, std, clip=10.0): ...   # torch.save({"policy": state_dict, "mean", "std", "clip"})
   def load_policy(path, device="cpu"): ...                     # -> (PolicyMLP in eval mode, mean tensor, std tensor, clip float)
   def normalize(obs, mean, std, clip=10.0): ...                # ((obs - mean) / std).clamp(-clip, clip)
@@ -911,14 +1114,17 @@ def test_flight_gp_reads_a_flight_directory(tmp_path):
   - **Controller.**
     - `"ppo+subgoal"` loads exactly like `"ppo"`.
     - `"policy"` / `"policy+subgoal"` load `training.json` (`validate_config`, `train_transitions`), then
-      `load_policy(checkpoint)`.
+      `self.policy, self.mean, self.std, self.clip = load_policy(checkpoint)` (these four attribute names
+      are binding: the T4 tests wrap `self.policy` to record its input).
     - Any name ending `+subgoal` with `not self.uses_route` and not `"mpc+subgoal"` raises
       `ValueError("... is built by dreamnav.route_subgoals.SubgoalPolicyController")`.
     - `act`:
       - `"ppo"`/`"ppo+subgoal"` use the existing ppo path;
       - `"policy"`/`"policy+subgoal"` return
-        `policy(normalize(torch.as_tensor(obs[None]), mean, std, clip))[0].numpy().astype(np.float32)` under
-        `torch.no_grad()`.
+        `self.policy(normalize(torch.as_tensor(obs[None]), self.mean, self.std, self.clip))[0].numpy().astype(np.float32)`
+        under `torch.no_grad()`, looking `self.policy` up at call time (no bound-method caching).
+    - `SubgoalPolicyController.act(obs)` passes the **substituted** obs to `Controller.act`; it never calls the
+      policy on the raw obs.
   - **evaluate(..., policy=None)** (new last keyword). In the non-MPC branch:
     - `"ppo+subgoal"`/`"policy+subgoal"` → `SubgoalPolicyController(name, config, ppo if name starts with "ppo" else policy, mpc_config, seed)`
       and `privileged = list(controller.privileged)`;
@@ -945,11 +1151,16 @@ from dreamnav.data import PathPilot
 from dreamnav.env import DreamNavEnv
 from dreamnav.evaluate import Controller, evaluate
 from dreamnav.model import GRUWorldModel
-from dreamnav.policy import PolicyMLP, load_policy, save_policy
-from dreamnav.route_subgoals import RouteSubgoalController, SubgoalObservation
+from dreamnav.policy import PolicyMLP, load_policy, normalize, save_policy
+from dreamnav.route_subgoals import (
+    RouteSubgoalController,
+    SubgoalObservation,
+    SubgoalPolicyController,
+)
 
 LAYOUT = 900_501  # T1 fixture pilot layout: PathPilot crosses at least one leg on it
-SMALL = dict(horizon=2, candidates=4, elites=2, iterations=1)
+SMALL = {"horizon": 2, "candidates": 4, "elites": 2, "iterations": 1}
+MEAN, STD = torch.arange(44.0) * 0.01, torch.full((44,), 2.0)  # non-trivial, so normalisation is observable
 
 
 def world_file(tmp_path):
@@ -962,11 +1173,16 @@ def test_subgoal_observation_equals_route_controller_step_by_step(tmp_path):
     config = EnvConfig(scenario="challenge", max_steps=400)
     controller = RouteSubgoalController("mpc+subgoal", config, world_file(tmp_path), MPCConfig(**SMALL), 0)
     controller.planner.act = lambda obs: np.zeros(4, dtype=np.float32)
+    # the fly-time path: SubgoalPolicyController must feed the policy the same substituted obs, normalised
+    flier = SubgoalPolicyController("policy+subgoal", config, policy_dir(tmp_path / "pol", config), MPCConfig(**SMALL), 0)
+    seen, inner = [], flier.policy
+    flier.policy = lambda x: (seen.append(x.detach().clone()), inner(x))[1]
     env, wrapped = DreamNavEnv(config), SubgoalObservation(DreamNavEnv(config))
     try:
         obs, info = env.reset(seed=LAYOUT)
         wobs, winfo = wrapped.reset(seed=LAYOUT)
         controller.reset()
+        flier.reset()
         pilot = PathPilot(env)
         legs, differ = set(), 0
         for _ in range(400):
@@ -974,6 +1190,9 @@ def test_subgoal_observation_equals_route_controller_step_by_step(tmp_path):
             controller.set_context(env, info)
             controller.act(obs)
             np.testing.assert_array_equal(wobs, controller.substituted)
+            flier.set_context(env, info)
+            flier.act(obs)
+            assert torch.equal(seen[-1], normalize(torch.as_tensor(wobs[None]), MEAN, STD, 10.0))
             differ += int(not np.allclose(controller.current_subgoal, env.goals[info["waypoints_reached"]]))
             legs.add(int(info["waypoints_reached"]))
             action = pilot.action(obs)
@@ -981,11 +1200,12 @@ def test_subgoal_observation_equals_route_controller_step_by_step(tmp_path):
             wobs, _, _, _, winfo = wrapped.step(action)
             if terminated or truncated:
                 break
-        assert len(legs) >= 2 and differ >= 20
+        assert len(legs) >= 2 and differ >= 20 and len(seen) >= 20
     finally:
         env.close()
         wrapped.close()
         controller.close()
+        flier.close()
 
 
 def test_subgoal_observation_refuses_non_challenge():
@@ -1011,7 +1231,7 @@ def ppo_dir(tmp_path, config):
 
 def policy_dir(tmp_path, config):
     tmp_path.mkdir(parents=True, exist_ok=True)
-    save_policy(tmp_path / "policy.pt", PolicyMLP(), torch.zeros(44), torch.ones(44))
+    save_policy(tmp_path / "policy.pt", PolicyMLP(), MEAN, STD)
     (tmp_path / "training.json").write_text(json.dumps({"env_config": asdict(config), "train_transitions": 7}))
     return tmp_path / "policy.pt"
 
@@ -1028,7 +1248,21 @@ def test_policy_round_trip(tmp_path):
     loaded, mean, std, clip = load_policy(tmp_path / "p.pt")
     x = torch.randn(3, 44)
     assert torch.equal(loaded(x), policy(x)) and torch.equal(mean, torch.arange(44.0)) and clip == 10.0
+    assert torch.equal(std, torch.full((44,), 2.0)) and not loaded.training
     assert loaded(x).abs().max() <= 1.0
+    assert torch.equal(normalize(x * 100, mean, std), ((x * 100 - mean) / std).clamp(-10, 10))
+
+
+def test_policy_controller_acts_on_the_normalised_obs(tmp_path):
+    config = EnvConfig(scenario="challenge", max_steps=3)
+    controller = Controller("policy", config, policy_dir(tmp_path, config))
+    obs = np.linspace(-30, 30, 44).astype(np.float32)
+    with torch.no_grad():
+        expected = controller.policy(((torch.as_tensor(obs[None]) - MEAN) / STD).clamp(-10, 10))[0].numpy()
+    action = controller.act(obs)
+    assert action.dtype == np.float32 and action.shape == (4,)
+    np.testing.assert_array_equal(action, expected)
+    controller.close()
 
 
 @pytest.mark.parametrize("name", ["ppo+subgoal", "policy", "policy+subgoal"])
@@ -1059,11 +1293,12 @@ def test_new_controllers_fly_one_episode(tmp_path, name):
   inside the branch, as it already does for `mpc+subgoal`.
 
 **Acceptance.**
-- 7 tests red → green.
-- Ruff is clean on all touched files.
+- 8 tests red → green.
+- Ruff is clean: new files (`dreamnav/policy.py`, the test file) pass; `cli.py` ≤ 4, `evaluate.py` ≤ 3,
+  `route_subgoals.py` 0.
 - The suite is green.
-- **Goldens:** rerun `S12/t0_goldens.sh` into `~/p12-smoke/t4/{gru-B,ppo}`. `golden_same.py` exits 0 for
-  both.
+- **Goldens:** `bash S12/t0_goldens.sh ~/p12-smoke/t4` (a new OUT; the T0 goldens are never overwritten).
+  `golden_same.py` exits 0 for `~/dreamnav-golden/p12/gru-B` vs `~/p12-smoke/t4/gru-B` and for the `ppo` pair.
 - **Live smoke (Claude):** `SMOKE` 5-episode `ppo+subgoal` flight with `runs/ppo-challenge/ppo.zip` at val
   offset 950000.
   - It must produce a 5-row `episodes.csv` and `summary.json["privileged"] == ["map A* path","true position"]`.
@@ -1073,6 +1308,9 @@ def test_new_controllers_fly_one_episode(tmp_path, name):
 1. No arc reset on leg change in `SubgoalTracker`.
 2. The wrapper uses `env.goals[leg]` as the subgoal (no path).
 3. `privileged` is not set for `policy+subgoal`.
+4. `SubgoalPolicyController.act` calls `Controller.act(obs)` with the raw obs. Killed by the recorded-input
+   assertion.
+5. `act` skips `normalize` (or divides by `std` without subtracting `mean`). Killed by the normalised-obs test.
 
 **Resume.** If the files exist, run the goldens and the smoke.
 
@@ -1106,7 +1344,10 @@ class CheckpointClock:
     def due(self, transitions): ...                    # -> list of labels "ckpt-tMMM" then "ckpt-nNNNNNNN"
     def paused_block(self): ...                        # contextmanager; time inside is added to paused
 class TimedCheckpoints(BaseCallback):
-    def __init__(self, clock, save, budget_seconds=None): ...  # save(label) -> None; returns False once elapsed >= budget
+    def __init__(self, clock, save, budget_seconds=None, on_rollout_end=None): ...
+        # save(label) -> None; _on_step returns False once elapsed >= budget.
+        # public floats rollout_seconds, update_seconds (un-paused clock); on_rollout_end(self) is called at
+        # the end of each _on_rollout_end, after rollout_seconds is updated (train_speed writes rollouts.csv there)
 def load_info():                                       # {"nproc", "torch_threads", "loadavg", "train_processes"}
 def train_speed(arm, config, output, world, data=(), seed=0, subgoal=True, budget_seconds=None,
                 budget_transitions=None, n_envs=None, n_steps=None, batch_size=512, n_epochs=10,
@@ -1114,6 +1355,8 @@ def train_speed(arm, config, output, world, data=(), seed=0, subgoal=True, budge
                 started=None):                         # -> final training.json dict
 ```
 CLI: subcommand `train-speed` with:
+- `environment_args(speed_parser)` (the subparser object; per-subparser `--scenario`/`--waypoints`/`--max-steps`; flags go after
+  the subcommand);
 - `--arm {p-sim,p-wm}` (required);
 - `--world PATH` (required; P-sim uses it for the normalisation stats only);
 - `--data DIR...`;
@@ -1130,30 +1373,37 @@ dataset setup is charged.
 """Phase 12 T5: frozen normalisation, checkpoint clock, timed checkpoint directories that fly."""
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import torch
+from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
 from dreamnav.config import EnvConfig
+from dreamnav.env import DreamNavEnv
 from dreamnav.evaluate import Controller, evaluate
 from dreamnav.model import GRUWorldModel
-from dreamnav.speed import CheckpointClock, frozen_vecnormalize, train_speed
+from dreamnav.speed import (
+    CheckpointClock,
+    TimedCheckpoints,
+    frozen_vecnormalize,
+    train_speed,
+)
 
 FIXTURE = Path(__file__).parent / "fixtures" / "dream" / "challenge" / "train"
 
 
 def test_frozen_vecnormalize_is_the_fixed_affine_map_and_never_updates(tmp_path):
-    from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
-    from dreamnav.env import DreamNavEnv
     mean = np.linspace(-1, 1, 44).astype(np.float32)
-    std = np.linspace(.1, 3, 44).astype(np.float32)
+    std = np.linspace(1e-3, 3, 44).astype(np.float32)  # small std makes the 1e-8 epsilon correction visible
     venv = frozen_vecnormalize(DummyVecEnv([lambda: DreamNavEnv(EnvConfig())]), mean, std)
-    x = np.random.default_rng(0).normal(0, 5, (7, 44)).astype(np.float32)
-    np.testing.assert_allclose(venv.normalize_obs(x), np.clip((x - mean) / std, -10, 10), rtol=0, atol=1e-5)
+    x = (mean + std * np.random.default_rng(0).normal(0, 3, (7, 44))).astype(np.float32)
+    expected = np.clip((x.astype(np.float64) - mean) / std.astype(np.float64), -10, 10)
+    np.testing.assert_allclose(venv.normalize_obs(x), expected, rtol=0, atol=1e-6)
     venv.reset()
     venv.step(np.zeros((1, 4), dtype=np.float32))
-    np.testing.assert_allclose(venv.normalize_obs(x), np.clip((x - mean) / std, -10, 10), rtol=0, atol=1e-5)
+    np.testing.assert_allclose(venv.normalize_obs(x), expected, rtol=0, atol=1e-6)
     venv.save(tmp_path / "v.pkl")
     loaded = VecNormalize.load(tmp_path / "v.pkl", DummyVecEnv([lambda: DreamNavEnv(EnvConfig())]))
     assert loaded.training is False and loaded.norm_reward is False
@@ -1202,6 +1452,11 @@ def test_p_wm_writes_checkpoint_directories_that_fly(tmp_path):
             assert key in meta, (name, key)
         assert meta["arm"] == "p-wm" and meta["task"] == "challenge+subgoal" and meta["sim_transitions"] == 0
     assert final["imagined_transitions"] == final["train_transitions"] >= 64
+    assert final["checkpoint_seconds"] > 0  # three saves happened before ckpt-final, all inside paused_block
+    # cumulative counts: every env step the dream took, popped once per rollout end plus once before ckpt-final
+    assert final["dream_counts"]["steps"] == final["imagined_transitions"]
+    assert final["dream_counts"]["episodes"] == sum(final["dream_counts"][k] for k in
+                                                    ("arrival", "collision", "implausible", "truncated"))
     assert (tmp_path / "run" / "rollouts.csv").read_text().count("\n") >= 2
     flight = evaluate(EnvConfig(scenario="challenge", max_steps=3), tmp_path / "fly", ["ppo+subgoal"],
                       ppo=tmp_path / "run" / "ckpt-final" / "ppo.zip", episodes=1, split="train", layout_offset=900_500)
@@ -1220,9 +1475,46 @@ def test_p_sim_two_subprocess_workers_and_budget(tmp_path):
     assert sorted(p.name for p in (tmp_path / "run").iterdir() if p.is_dir()) == ["ckpt-final"]
 
 
-def test_unknown_arm_is_refused(tmp_path):
+def test_unknown_arm_and_subgoal_without_challenge_are_refused(tmp_path):
     with pytest.raises(ValueError, match="arm"):
         train_speed("b-wm", EnvConfig(scenario="challenge"), tmp_path, world_file(tmp_path))
+    for arm in ("p-wm", "p-sim"):
+        with pytest.raises(ValueError, match="challenge"):
+            train_speed(arm, EnvConfig(scenario="sparse"), tmp_path / arm, world_file(tmp_path), data=[FIXTURE],
+                        subgoal=True, budget_transitions=8, device="cpu", threads=1)
+        assert not (tmp_path / arm).exists()
+
+
+def test_timed_checkpoints_split_time_pause_saves_and_stop_at_the_budget():
+    now = [0.0]
+    clock = CheckpointClock(started=0.0, grid_minutes=(1,), clock=lambda: now[0])
+    saved = []
+
+    def save(label):
+        saved.append(label)
+        now[0] += 7.0  # inside paused_block: never charged to the clock
+
+    callback = TimedCheckpoints(clock, save, budget_seconds=100.0)
+    callback.model = SimpleNamespace(num_timesteps=0)
+    callback.on_rollout_start()
+    now[0] = 30.0
+    callback.model.num_timesteps = 16
+    assert callback.on_step() is True and saved == []
+    now[0] = 61.0
+    assert callback.on_step() is True and saved == ["ckpt-t001"]
+    assert clock.elapsed() == pytest.approx(61.0)
+    callback.on_rollout_end()             # rollout: elapsed 0 -> 61
+    now[0] = 88.0                         # update: elapsed 61 -> 81
+    callback.on_rollout_start()
+    now[0] = 101.0                        # elapsed 94 < 100
+    assert callback.on_step() is True
+    now[0] = 107.0                        # elapsed 100 >= budget
+    assert callback.on_step() is False
+    callback.on_rollout_end()             # rollout: elapsed 81 -> 100
+    now[0] = 112.0                        # last rollout end -> training end: 5 more update seconds
+    callback.on_training_end()
+    assert callback.rollout_seconds == pytest.approx(61.0 + 19.0)
+    assert callback.update_seconds == pytest.approx(20.0 + 5.0)
 ```
 
 **Implementation notes.**
@@ -1242,7 +1534,10 @@ def test_unknown_arm_is_refused(tmp_path):
     rollout end to the next rollout start, plus the last rollout end to training end. Both are on the
     un-paused clock.
 - **train_speed:**
-  - `arm` must be in {"p-sim", "p-wm"}, else `ValueError("unknown arm ...")`.
+  - First statements, before anything touches `output`: `arm` must be in {"p-sim", "p-wm"}, else
+    `ValueError("unknown arm ...")`; then `if subgoal and config.scenario != "challenge": raise
+    ValueError("subgoal training needs scenario challenge")`. (Without this, a missing `--scenario` would
+    silently train P-wm with `scenario="sparse"`: `validate_config` ignores `scenario`, evaluate.py:37.)
   - `torch.set_num_threads(threads)`; `seed_everything(seed)`.
   - `model, ckpt = load_world_model(world, "cpu")`; `mean, std = model.mean.numpy(), model.std.numpy()`.
   - **p-sim:**
@@ -1261,10 +1556,15 @@ def test_unknown_arm_is_refused(tmp_path):
     - `venv.save(dir/"vecnormalize.pkl")`;
     - `training.json` = `{"env_config": config_dict(config), "task": "challenge+subgoal" if subgoal else "sparse-obs", "arm", "seed", "wall_seconds": clock.elapsed(), "sim_transitions": num_timesteps if p-sim else 0, "imagined_transitions": num_timesteps if p-wm else 0, "train_transitions": num_timesteps, "rollout_seconds", "update_seconds", "checkpoint_seconds": clock.paused, "setup_seconds", "load": load_info(), "world": str(world), "world_sha256", "ppo": {"n_envs", "n_steps", "batch_size", "n_epochs", "learning_rate": 3e-4, "device", "threads"}, "dream_counts": cumulative DreamVecEnv counts (p-wm) or None, "dream_max_steps"}`.
   - After `learn`: `save("ckpt-final")` and return its dict.
-  - `rollouts.csv` gets one row per `_on_rollout_end`, columns
-    `num_timesteps, elapsed, rollout_seconds, update_seconds, ep_return_mean` (VecMonitor buffer, NaN if
-    empty), plus `steps, episodes, arrival, collision, implausible, truncated` from `pop_counts()` for p-wm
-    (blank for p-sim).
+  - `rollouts.csv` gets one row per rollout end, written by the `on_rollout_end` hook passed to
+    `TimedCheckpoints`, columns `num_timesteps, elapsed, rollout_seconds, update_seconds, ep_return_mean`
+    (VecMonitor buffer, NaN if empty), plus `steps, episodes, arrival, collision, implausible, truncated`
+    for p-wm (blank for p-sim).
+  - **Dream counts (one owner).** `train_speed` keeps `counts = dict.fromkeys(KEYS, 0)` (p-wm). The hook is
+    the **only** caller of `dream_env.pop_counts()` during `learn`: it writes the popped dict into the csv row
+    and adds it into `counts`. After `learn` returns, one more `pop_counts()` is added into `counts` (no csv
+    row), then `ckpt-final` is saved. Every `training.json["dream_counts"]` is `dict(counts)` at save time
+    (`None` for p-sim). Nothing else pops.
   - `venv.close()` in `finally`. `SubprocVecEnv.close` joins the workers.
 - **load_info:**
   - `os.cpu_count()`, `torch.get_num_threads()`, `os.getloadavg()`;
@@ -1272,27 +1572,36 @@ def test_unknown_arm_is_refused(tmp_path):
     its children.
 
 **Acceptance.**
-- 5 tests red → green.
-- Ruff is clean.
+- 6 tests red → green.
+- Ruff is clean (`dreamnav/speed.py`, the test file; `cli.py` ≤ 4).
 - The suite is green.
 - **Live smokes (Claude, WSL, real data, CUDA):**
   1. **§7.2:**
-     `train-speed --arm p-wm --world $GRU --data $DC --budget-transitions 20000 --seed 0 --output ~/p12-smoke/pwm20k`;
+     `$PY -m dreamnav train-speed --scenario challenge --arm p-wm --world $GRU --data $DC --budget-transitions 20000 --seed 0 --output ~/p12-smoke/pwm20k`;
      then `fly.sh`-equivalent `SMOKE=1` `ppo+subgoal` 5 episodes at offset 950000 from `ckpt-final`. Must give a 5-row
-     `episodes.csv`.
+     `episodes.csv`. `training.json["env_config"]["scenario"] == "challenge"`.
   2. **§7.3:**
-     `train-speed --arm p-sim --world $GRU --budget-transitions 20000 --seed 0 --output ~/p12-smoke/psim20k`
+     `$PY -m dreamnav train-speed --scenario challenge --arm p-sim --world $GRU --budget-transitions 20000 --seed 0 --output ~/p12-smoke/psim20k`
      (16 workers).
      - During the run, `pgrep -fc "multiprocessing.forkserver|spawn_main"` ≥ 16.
      - After exit, `pgrep -f "forkserver|spawn_main|dreamnav"` is empty (no orphans).
      - `training.json` has `sim_transitions >= 20000`.
-  - Record both `rollout_seconds` / `update_seconds` splits in Status.
+  3. **Budget stop (seconds):**
+     `$PY -m dreamnav train-speed --scenario challenge --arm p-wm --world $GRU --data $DC --budget-seconds 90 --grid 1 --seed 0 --output ~/p12-smoke/pwm90s`.
+     - It must exit on its own. `ckpt-final/training.json["wall_seconds"]` ∈ [90, 90 + the longest
+       rollout+update cycle in `rollouts.csv`], and `ckpt-t001` exists.
+  4. **Known-bad:** smoke 1's command without `--scenario challenge` must fail with the "challenge"
+     ValueError before creating its output dir.
+  - Record all `rollout_seconds` / `update_seconds` splits in Status.
 
 **Mutants.**
-1. `var = std**2` (no epsilon correction). Killed at atol 1e-5 when std = 0.1.
-2. Save inside the clock without `paused_block`. Killed by the clock test via `checkpoint_seconds`.
-   Claude adds an assertion `meta["checkpoint_seconds"] > 0` if this mutant survives.
+1. `var = std**2` (no epsilon correction). Killed at atol 1e-6 with std down to 1e-3 (error ≈ 1.5e-2).
+2. Save without `paused_block`. Killed by `final["checkpoint_seconds"] > 0` and by the TimedCheckpoints test.
 3. `training=True` in frozen_vecnormalize.
+4. Swap `rollout_seconds` / `update_seconds`, or time them on the raw (paused-inclusive) clock. Killed by the
+   TimedCheckpoints test.
+5. `_on_step` ignores `budget_seconds`. Killed by the TimedCheckpoints test (and smoke 3).
+6. Pop the dream counts in both the hook and the save. Killed by `dream_counts["steps"] == imagined_transitions`.
 
 **Resume.**
 - If `speed.py` exists, run the smokes.
@@ -1306,12 +1615,14 @@ def test_unknown_arm_is_refused(tmp_path):
 
 **Interfaces** (`dreamnav/speed.py`, added):
 ```python
-def env_throughput(venv, steps=1000, warmup=50, seed=0, sync=None):
+def env_throughput(venv, steps=1000, warmup=50, seed=0, sync=None, clock=time.perf_counter):
     """Random uniform actions in [-1,1] of shape (num_envs, 4); `warmup` untimed steps then `steps` timed steps;
     sync() (e.g. torch.cuda.synchronize) is called before starting and before stopping the timer.
+    The timer is clock() read once after the warm-up (and its sync) and once after the last timed step's sync.
     Returns {"transitions_per_second", "steps", "num_envs", "seconds"}."""
 ```
 CLI `throughput`:
+- `environment_args(throughput_parser)`, `--no-subgoal`;
 - `--arm {p-sim,p-wm}`, `--world`, `--data DIR...`, `--n-envs`, `--device cuda`, `--output FILE.json`.
 - P-sim: 16 subprocess workers without VecNormalize. P-wm: N=1024 with `sync=torch.cuda.synchronize`.
 - It writes json with `load_info()`.
@@ -1349,10 +1660,12 @@ class Counting(gym.Env):
 def test_counts_warmup_plus_timed_steps_and_calls_sync():
     Counting.steps = 0
     calls = []
-    result = env_throughput(DummyVecEnv([Counting, Counting]), steps=30, warmup=5, sync=lambda: calls.append(1))
+    # fake clock = number of single-env steps so far: the timed window must cover exactly 2 * 30 steps
+    result = env_throughput(DummyVecEnv([Counting, Counting]), steps=30, warmup=5, sync=lambda: calls.append(1),
+                            clock=lambda: float(Counting.steps))
     assert Counting.steps == 2 * 35 and len(calls) == 2
-    assert result["steps"] == 30 and result["num_envs"] == 2 and result["transitions_per_second"] > 0
-    assert result["transitions_per_second"] == 60 / result["seconds"]
+    assert result["steps"] == 30 and result["num_envs"] == 2
+    assert result["seconds"] == 60.0 and result["transitions_per_second"] == 1.0
 
 
 def test_runs_on_the_dream():
@@ -1363,14 +1676,14 @@ def test_runs_on_the_dream():
 
 **Acceptance.**
 - 2 tests red → green.
-- Ruff is clean.
-- **Live smoke §7.4 (Claude):** `throughput` for both arms writes `~/p12-smoke/tput-{psim,pwm}.json` with
-  positive rates.
+- Ruff is clean (the test file; `speed.py` stays clean; `cli.py` ≤ 4).
+- **Live smoke §7.4 (Claude):** `$PY -m dreamnav throughput --scenario challenge --arm {p-sim,p-wm} ...`
+  writes `~/p12-smoke/tput-{psim,pwm}.json` with positive rates.
   - Not P1: the P1 measurement is T11's.
 
 **Mutants.**
-1. Time the warm-up too.
-2. Omit the second `sync()`.
+1. Time the warm-up too. Killed by `seconds == 60.0` under the step-counting clock.
+2. Omit the second `sync()`. Killed by `len(calls) == 2`.
 
 **Commit.** `Phase 12 T6: env-step throughput probe`
 
@@ -1393,7 +1706,10 @@ def crossing(curve, T): ...                            # curve [(minute, gp)] in
                                                        # point's gp are both >= T; None if none
 def median_minutes(crossings, budget_minutes): ...     # None -> budget_minutes; median of the list
 def p2(pwm, psim, budget_minutes): ...                 # -> {"ratio", "over_budget", "holds"}; holds = ratio <= 1/3
-                                                       # and over_budget < 2 (over_budget counts None in pwm)
+                                                       # and over_budget < 2 (over_budget counts None in pwm);
+                                                       # ratio = median_minutes(pwm, budget) / median(psim);
+                                                       # psim must hold no None (ValueError): score12 replaces a
+                                                       # P-sim seed that never crosses by its ckpt-final minute
 def p7(bwm_imagined, pwm_imagined): ...                # medians of imagined transitions (None -> excluded and
                                                        # "holds" False if all None); holds = bwm <= pwm / 10
 def ratio_verdict(value, threshold, direction): ...    # ">=" or "<="; returns "holds" / "falsified"
@@ -1440,6 +1756,10 @@ def test_p2_counts_over_budget_as_budget():
     assert rules.p2([10, 10, None], [60, 60, 60], 90) == {"ratio": pytest.approx(10 / 60), "over_budget": 1, "holds": True}
     assert rules.p2([10, None, None], [60, 60, 60], 90)["holds"] is False
     assert rules.p2([30, 30, 30], [60, 60, 60], 90)["holds"] is False
+    # ratio 15/60 passes; only the over_budget clause (2 seeds) fails it
+    assert rules.p2([10, None, None], [60, 60, 60], 15) == {"ratio": pytest.approx(0.25), "over_budget": 2, "holds": False}
+    with pytest.raises(ValueError):
+        rules.p2([10, 10, 10], [60, None, 60], 90)
 
 
 def test_p7_and_ratio_verdict():
@@ -1456,7 +1776,7 @@ def test_p7_and_ratio_verdict():
 **Mutants.**
 1. Crossing on a single point ≥ T.
 2. `max` instead of `median` in `target`.
-3. Drop the `over_budget < 2` clause.
+3. Drop the `over_budget < 2` clause. Killed by the budget-15 case.
 
 **Commit.** `Phase 12 T7: phase 12 decision rules`
 
@@ -1474,16 +1794,23 @@ def test_p7_and_ratio_verdict():
 def bptt_rollout(policy, critic, model, windows_t, starts, config, calibration, subgoal, horizon, gamma, mean, std):
     """windows_t = StartWindows.to(device). Differentiable through policy actions and the GRU (GRU params frozen).
     Returns dict: "objective" [n] (sum_k gamma^k S_k alive_k r_k + gamma^H S_H alive_H V(s_H)),
-    "states" [H+1, n, 44] (detached normalised fed obs), "rewards" [H, n], "weights" [H+1, n] (S*alive, detached)."""
+    "states" [H+1, n, 44] (detached normalised fed obs), "rewards" [H, n], "weights" [H+1, n] (S*alive, detached).
+    V(s_H) is differentiable in s_H (spec §3.2 objective) but not in the critic's parameters: the critic's
+    parameters have requires_grad False while the tail is computed, and are set back to True before return."""
 def td_lambda_targets(rewards, values, weights, gamma=0.99, lam=0.95): ...   # -> [H, n]
 def train_bptt(config, output, world, data, seed=0, subgoal=True, budget_seconds=None, iterations=None,
                n=1024, horizon=16, device="cuda", grid_minutes=GRID_MINUTES, threads=8, started=None): ...
+    # first statement: if subgoal and config.scenario != "challenge": ValueError("subgoal training needs scenario challenge")
+    # stop check after every iteration: iterations reached, or budget_seconds is not None and elapsed >= budget_seconds
 ```
-CLI `train-bptt` mirrors `train-speed`'s arguments (no `--arm`), plus `--iterations`.
+CLI `train-bptt`: `environment_args(bptt_parser)` plus `train-speed`'s arguments (no `--arm`), plus
+`--iterations`.
 
 **Tests** — `tests/test_bptt.py` (literal):
 ```python
+"""Phase 12 T8: B-wm rollout gradients, bookkeeping against DreamVecEnv, TD-lambda and checkpoints."""
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -1491,49 +1818,131 @@ import pytest
 import torch
 
 from dreamnav.config import EnvConfig
-from dreamnav.dream import StartWindows, bptt_rollout, td_lambda_targets, train_bptt
+from dreamnav.dream import (
+    DreamVecEnv,
+    StartWindows,
+    bptt_rollout,
+    td_lambda_targets,
+    train_bptt,
+)
 from dreamnav.evaluate import evaluate
 from dreamnav.model import GRUWorldModel
-from dreamnav.policy import CriticMLP, PolicyMLP
+from dreamnav.policy import CriticMLP, PolicyMLP, normalize
 
 FIXTURE = Path(__file__).parent / "fixtures" / "dream" / "challenge" / "train"
 CONFIG = EnvConfig(scenario="challenge")
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+MEAN, STD = torch.arange(44.0) * 0.01, torch.full((44,), 2.0)
+QUIET = (0.0, -50.0)
 
 
-def test_policy_gradients_are_finite_and_nonzero_and_the_gru_gets_none():
+def rollout(config, policy, critic, model, starts, horizon, device="cpu", calibration=(1.0, 0.0)):
+    windows = StartWindows([FIXTURE], subgoal=True)
+    return bptt_rollout(policy, critic, model, windows.to(device), torch.as_tensor(starts, device=device), config,
+                        calibration, True, horizon, 0.99, MEAN.to(device), STD.to(device))
+
+
+def test_policy_gradients_are_finite_and_nonzero_and_the_gru_and_critic_get_none():
     torch.manual_seed(0)
     windows = StartWindows([FIXTURE], subgoal=True)
     model = GRUWorldModel().to(DEVICE)
     policy, critic = PolicyMLP().to(DEVICE), CriticMLP().to(DEVICE)
-    starts = torch.as_tensor(windows.starts[:8], device=DEVICE)
-    out = bptt_rollout(policy, critic, model, windows.to(DEVICE), starts, CONFIG, (1.0, 0.0), True, 4, 0.99,
-                       torch.zeros(44, device=DEVICE), torch.ones(44, device=DEVICE))
+    out = rollout(CONFIG, policy, critic, model, windows.starts[:8], 4, DEVICE)
     (-out["objective"].mean()).backward()
     grads = [p.grad for p in policy.parameters()]
     assert all(g is not None and torch.isfinite(g).all() for g in grads)
     assert sum(float(g.abs().sum()) for g in grads) > 0
     assert all(p.grad is None for p in model.parameters())
+    assert all(p.grad is None for p in critic.parameters()) and all(p.requires_grad for p in critic.parameters())
     assert out["states"].shape == (5, 8, 44) and out["rewards"].shape == (4, 8)
+    fed = torch.as_tensor(windows.fed[windows.starts[:8]], device=DEVICE)
+    assert torch.allclose(out["states"][0], normalize(fed, MEAN.to(DEVICE), STD.to(DEVICE)), atol=1e-6)
 
 
-def test_td_lambda_matches_a_hand_computed_case():
+def test_policy_gradient_flows_through_the_gru_not_only_the_smoothness_term():
+    torch.manual_seed(0)
+    windows = StartWindows([FIXTURE], subgoal=True)
+    model, policy, critic = GRUWorldModel(), PolicyMLP(), CriticMLP()
+    out = rollout(replace(CONFIG, smoothness_weight=0.0), policy, critic, model, windows.starts[:8], 4)
+    (-out["objective"].mean()).backward()
+    assert sum(float(p.grad.abs().sum()) for p in policy.parameters()) > 0
+
+
+def test_critic_tail_is_differentiable_in_the_state_but_not_in_its_parameters():
+    windows = StartWindows([FIXTURE], subgoal=True)
+    grads = []
+    for scale in (1.0, 10.0):
+        torch.manual_seed(0)
+        model, policy, critic = GRUWorldModel(), PolicyMLP(), CriticMLP()
+        with torch.no_grad():
+            critic.net[-1].weight.mul_(scale)
+        out = rollout(CONFIG, policy, critic, model, windows.starts[:8], 2)
+        (-out["objective"].mean()).backward()
+        assert all(p.grad is None for p in critic.parameters())
+        grads.append(torch.cat([p.grad.flatten() for p in policy.parameters()]))
+    assert not torch.allclose(grads[0], grads[1])
+
+
+class Fixed(torch.nn.Module):
+    def __init__(self, action):
+        super().__init__()
+        self.action = torch.as_tensor(action)
+
+    def forward(self, x):
+        return self.action.expand(len(x), 4)
+
+
+def test_rollout_rewards_and_weights_match_dream_env_steps():
+    torch.manual_seed(0)
+    windows = StartWindows([FIXTURE], subgoal=True)
+    model = GRUWorldModel().eval()
+    far = [int(s) for s in windows.starts if np.linalg.norm(windows.waypoint[s] - windows.position[s]) > 1.5][:6]
+    action = np.array([0.3, -0.2, 0.1, 0.0], dtype=np.float32)
+    env = DreamVecEnv(model, windows, CONFIG, n_envs=len(far), calibration=QUIET, subgoal=True, max_steps=100)
+    env.reset_to(list(range(len(far))), far)
+    expected, live, after = [], [], []
+    alive = np.ones(len(far), dtype=bool)
+    for _ in range(4):
+        live.append(alive.copy())
+        _, reward, done, _ = env.step(np.repeat(action[None], len(far), axis=0))
+        expected.append(reward.astype(np.float64))
+        alive = alive & ~done
+        after.append(alive.copy())
+    out = rollout(CONFIG, Fixed(action), CriticMLP(), model, far, 4, calibration=QUIET)
+    live, after = np.array(live), np.array(after)
+    assert live[-1].any()  # at least one env survives all 4 steps (Claude confirms at the red run)
+    np.testing.assert_allclose(out["rewards"].detach().numpy()[live], np.array(expected)[live], rtol=0, atol=1e-4)
+    weights = out["weights"].detach().numpy()
+    assert (weights[0] == 1).all()
+    np.testing.assert_allclose(weights[1:], after.astype(np.float64), rtol=0, atol=1e-6)
+
+
+def test_td_lambda_matches_hand_computed_cases():
     rewards = torch.tensor([[1.0], [2.0]])
     values = torch.tensor([[0.0], [10.0], [100.0]])
-    weights = torch.ones(3, 1)
-    got = td_lambda_targets(rewards, values, weights, gamma=0.5, lam=0.5)
+    got = td_lambda_targets(rewards, values, torch.ones(3, 1), gamma=0.5, lam=0.5)
     last = 2.0 + 0.5 * 100.0
     first = 1.0 + 0.5 * ((1 - 0.5) * 10.0 + 0.5 * last)
     assert torch.allclose(got, torch.tensor([[first], [last]]))
+    # w_1 = 0: G_0 = r_0; G_1 = r_1 + gamma * w_2 * V_2
+    got = td_lambda_targets(rewards, values, torch.tensor([[1.0], [0.0], [1.0]]), gamma=0.5, lam=0.5)
+    assert torch.allclose(got, torch.tensor([[1.0], [52.0]]))
+    # w_2 = 0: G_1 = r_1; G_0 = 1 + 0.5 * (0.5 * 10 + 0.5 * 2)
+    got = td_lambda_targets(rewards, values, torch.tensor([[1.0], [1.0], [0.0]]), gamma=0.5, lam=0.5)
+    assert torch.allclose(got, torch.tensor([[4.0], [2.0]]))
 
 
-def test_train_bptt_writes_policy_checkpoints_that_fly(tmp_path):
+def world_file(tmp_path):
     torch.manual_seed(0)
     world = tmp_path / "world.pt"
     torch.save({"model": GRUWorldModel(mean=np.zeros(44), std=np.ones(44)).state_dict(), "env_config": {},
                 "train_transitions": 0, "collision_a": 1.0, "collision_b": 0.0}, world)
-    final = train_bptt(CONFIG, tmp_path / "run", world, [FIXTURE], seed=0, subgoal=True, iterations=3, n=8,
-                       horizon=4, device="cpu", grid_minutes=(0,), threads=1)
+    return world
+
+
+def test_train_bptt_writes_policy_checkpoints_that_fly(tmp_path):
+    final = train_bptt(CONFIG, tmp_path / "run", world_file(tmp_path), [FIXTURE], seed=0, subgoal=True,
+                       iterations=3, n=8, horizon=4, device="cpu", grid_minutes=(0,), threads=1)
     assert sorted(p.name for p in (tmp_path / "run").iterdir() if p.is_dir()) == ["ckpt-final", "ckpt-t000"]
     meta = json.loads((tmp_path / "run" / "ckpt-final" / "training.json").read_text())
     assert meta["arm"] == "b-wm" and meta["imagined_transitions"] == 3 * 8 * 4 == final["imagined_transitions"]
@@ -1542,6 +1951,16 @@ def test_train_bptt_writes_policy_checkpoints_that_fly(tmp_path):
                       policy=tmp_path / "run" / "ckpt-final" / "policy.pt", episodes=1, split="train",
                       layout_offset=900_500)
     assert result["controllers"]["policy+subgoal"]["episodes"] == 1
+
+
+def test_train_bptt_stops_on_the_seconds_budget_and_refuses_sparse_subgoal(tmp_path):
+    final = train_bptt(CONFIG, tmp_path / "run", world_file(tmp_path), [FIXTURE], seed=0, subgoal=True,
+                       budget_seconds=1e-6, n=8, horizon=4, device="cpu", grid_minutes=(), threads=1)
+    assert final["imagined_transitions"] == 8 * 4  # one iteration, then the budget check stops it
+    with pytest.raises(ValueError, match="challenge"):
+        train_bptt(EnvConfig(scenario="sparse"), tmp_path / "bad", world_file(tmp_path), [FIXTURE], subgoal=True,
+                   iterations=1, n=8, horizon=4, device="cpu", threads=1)
+    assert not (tmp_path / "bad").exists()
 ```
 
 **Implementation notes** (binding, spec §3.2):
@@ -1562,11 +1981,15 @@ def test_train_bptt_writes_policy_checkpoints_that_fly(tmp_path):
   - `objective += gamma**k * S * alive * r`.
   - `S = S * (1 - risk) * (1 - soft)`.
   - `alive = alive * plausible.float()`.
-  - **Next fed:** `pred` with `[41:44] = batched_subgoal(paths[path_id], w, p', arc.detach())[0] - p'`
-    under subgoal (arc detached; point differentiable), else `pred`.
+  - **Next fed** (out of place; never assign into `pred`, which `norm` saved for backward):
+    under subgoal, `point, arc = batched_subgoal(paths[path_id], w, p', arc.detach())` (arc detached; point
+    differentiable) and `next_fed = torch.cat([pred[:, :41], (point - p').to(pred.dtype)], dim=1)`;
+    else `next_fed = pred`.
   - `prev = a`.
-- **Tail:** `objective += gamma**H * S * alive * critic(normalize(fed_H)).detach()`. The critic value is
-  detached in the policy loss.
+- **Tail:** `critic.requires_grad_(False)`; `objective += gamma**H * S * alive * critic(normalize(fed_H))`;
+  `critic.requires_grad_(True)`. V is differentiable in `fed_H` (so ∇V(ŝ_H) reaches the policy through the
+  GRU, as in the spec §3.2 objective ∑γ^t r_t S_t + γ^H S_H V(ŝ_H)) but the policy loss gives the critic's
+  parameters no gradient. The critic value is **not** detached.
 - **Recorded:** `states`, `rewards` (detached) and `weights` (`S*alive`, detached) are recorded for the
   critic.
 - **td_lambda_targets** (weights mask the tail):
@@ -1584,23 +2007,32 @@ def test_train_bptt_writes_policy_checkpoints_that_fly(tmp_path):
   - `policy.pt` (`save_policy` with the GRU's mean/std, clip 10);
   - `training.json` with the T5 keys (`arm="b-wm"`, `sim_transitions=0`, `rollout_seconds` = forward time,
     `update_seconds` = backward + optimiser time) and `last_loss`.
-- **Stop:** at `budget_seconds` or `iterations`; then `ckpt-final`.
+- **Stop:** checked after every iteration (`iterations` reached, or `budget_seconds is not None and
+  clock.elapsed() >= budget_seconds`); then `ckpt-final`.
 
 **Acceptance.**
-- 3 tests red → green (the first one on CUDA in WSL; Claude confirms `DEVICE == "cuda"` in the run log).
-- Ruff is clean.
+- 7 tests red → green (the first one on CUDA in WSL; Claude confirms `DEVICE == "cuda"` in the run log).
+- Ruff is clean (the test file; `dream.py` stays clean; `cli.py` ≤ 4).
 - The suite is green.
 - **Live smoke §7.5 (Claude):**
-  `train-bptt --world $GRU --data $DC --iterations 50 --device cuda --output ~/p12-smoke/bwm50`.
+  `$PY -m dreamnav train-bptt --scenario challenge --world $GRU --data $DC --iterations 50 --device cuda --output ~/p12-smoke/bwm50`.
   - Finite `last_loss`, and the loss trace is printed every 10 iterations.
   - Then a `SMOKE=1` `policy+subgoal` 5-episode flight. Non-empty `episodes.csv`.
   - If the loss is non-finite or diverges (|loss| grows > 100× from iteration 1), B-wm is dropped (spec
     §8), recorded, and T15 is skipped.
+- **Budget smoke:** `$PY -m dreamnav train-bptt --scenario challenge --world $GRU --data $DC --budget-seconds 60 --grid 1 --device cuda --output ~/p12-smoke/bwm60s`
+  exits on its own with `ckpt-final/training.json["wall_seconds"]` ∈ [60, 60 + one iteration's
+  rollout+update seconds].
 
 **Mutants.**
-1. Forget `requires_grad_(False)`. Killed by the GRU-grad assertion.
-2. Do not detach the critic tail.
-3. `td_lambda` without weights.
+1. Forget `requires_grad_(False)` on the GRU. Killed by the GRU-grad assertion.
+2. Detach the critic tail (`critic(...).detach()`). Killed by the critic-scale test (equal policy grads).
+3. Leave the critic's parameters trainable during the tail. Killed by `p.grad is None` for the critic.
+4. `model.step(fed, a.detach(), h)`. Killed by the smoothness-0 gradient test.
+5. `td_lambda` without weights. Killed by both weighted hand cases.
+6. Drop the survival factor or the `alive` mask, or use `p' = w - pred[:,41:44]`. Killed by the
+   rewards/weights-vs-DreamVecEnv test.
+7. `states[0]` stored un-normalised. Killed by the states[0] assertion.
 
 **Commit.** `Phase 12 T8: B-wm BPTT trainer and train-bptt CLI`
 
@@ -1615,20 +2047,23 @@ All under `S12/`. Each script sources `header.inc` and refuses with distinct exi
 - 6: PRED not an ancestor of HEAD (`pred.inc`);
 - 7: parked;
 - 8: unknown name;
-- 9: another training/flight process is alive (`pgrep -f "dreamnav (train-speed|train-bptt|evaluate)"`).
+- 9: another training/flight process is alive:
+  `pgrep -f -- "-m dreamnav .*(train-speed|train-bptt|evaluate)" | grep -vx "$$"` is non-empty. Validated
+  known-bad against a live `$PY -m dreamnav evaluate --scenario challenge ...` smoke flight (must refuse) and
+  known-good with nothing running.
 
 | Script | Does | Records |
 |---|---|---|
 | `pred.inc` | `git merge-base --is-ancestor $PRED HEAD`, with `PRED` read from `S12/PRED` | — |
-| `train.sh NAME` | `s0` → p-sim, challenge+subgoal, seed 0, `--budget-transitions 400000`, `--every 200000`.<br>`psim-sK` → p-sim, task from `$R12/task.json`, `--budget-transitions 2000000 --every 200000`.<br>`pwm-sK` → p-wm, `--budget-seconds $(cat $R12/budget_seconds)`.<br>`bwm-sK` → train-bptt, the same budget. All use `--world $GRU`; data is `$DC` or `$DS` by task. | `$R12/train/NAME/ckpt-*/training.json`, `rollouts.csv`, log `~/p12-logs/train-NAME.log`, `done.json` (rc, start/end time) |
+| `train.sh NAME` | `s0` → p-sim, challenge+subgoal, seed 0, `--budget-transitions 400000`, `--every 200000`.<br>`psim-sK` → p-sim, task from `$R12/task.json`, `--budget-transitions 2000000 --every 200000`.<br>`pwm-sK` → p-wm, `--budget-seconds $(cat $R12/budget_seconds)`.<br>`bwm-sK` → train-bptt, the same budget. All use `--world $GRU`; data is `$DC` or `$DS` by task. Every command puts the flags after the subcommand and passes `--scenario challenge` (task `challenge+subgoal`) or `--scenario sparse --no-subgoal` (task `sparse-obs`); `s0` is always `--scenario challenge`. | `$R12/train/NAME/ckpt-*/training.json`, `rollouts.csv`, log `~/p12-logs/train-NAME.log`, `done.json` (rc, start/end time) |
 | `train_batch.sh ARM` | runs `train.sh ARM-s0`, `-s1`, `-s2` sequentially; stops on the first nonzero rc | — |
 | `budget.py` | after T13: median over `psim-s*` of `ckpt-final/training.json["wall_seconds"]` → `$R12/budget_seconds` (int, rounded up) | that file |
-| `fly.sh NAME` | `c/<run>/<ckpt>` → controller `ppo(+subgoal)`/`policy(+subgoal)` by arm and task, `--split val --layout-offset 350000 --episodes 50 --seed 0`.<br>`fresh/<run>` → the same controller from `ckpt-final`, `--layout-offset 420000 --episodes 150`.<br>`fresh/gru-A` → `mpc`; `fresh/gru-B` → `mpc+subgoal` (both `--world $GRU --stop-table $ST`, as p11's `gru-B-seed0` route).<br>Then `goal-progress OUT`. `SMOKE=1` → offset 950000, 5 episodes, `~/p12-smoke/fly/`. `DRY=1` prints the command. | `$R12/c/<run>/<ckpt>/` or `$R12/fresh/<name>/`: `episodes.csv`, `summary.json`, `goal_progress.json` |
+| `fly.sh NAME` | `c/<run>/<ckpt>` → reads the checkpoint dir's own `training.json` (`arm`, `task`, `env_config.scenario`; never `$R12/task.json`, which does not exist at the S0 flight): controller `ppo`/`policy` + `+subgoal` iff task is `challenge+subgoal`, `--scenario <env_config.scenario>`, `--split val --layout-offset 350000 --episodes 50 --seed 0`.<br>`fresh/<run>` → the same, from `ckpt-final`, `--layout-offset 420000 --episodes 150`.<br>`fresh/gru-A` → `mpc`; `fresh/gru-B` → `mpc+subgoal` (both `--world $GRU --stop-table $ST`, as p11's `gru-B-seed0` route; scenario from `$R12/task.json`, which exists by T17).<br>Then `goal-progress OUT`. `SMOKE=1` → offset 950000, 5 episodes, `~/p12-smoke/fly/`. `DRY=1` prints the command. | `$R12/c/<run>/<ckpt>/` or `$R12/fresh/<name>/`: `episodes.csv`, `summary.json`, `goal_progress.json` |
 | `fly_batch.sh LIST J` | runs the names in LIST with at most J in parallel (only after T15) | — |
 | `check_flight.py OUT FIRST N CTRL` | asserts N rows, layout ids FIRST…FIRST+N−1, the controller, and `goal_progress.json` present. Validated known-good on a SMOKE dir and known-bad on a copy with one row removed. | exit code |
-| `d0.sh` | `dream-replay --windows 2000 --seed 0` → `$R12/d0.json` | that file |
-| `tput.sh` | both arms → `$R12/throughput-{psim,pwm}.json`, P1 ratio printed | those files |
-| `score12.py` | reads every `$R12/c/*/*/goal_progress.json` + `training.json` → `$R12/curves.csv` (run, arm, seed, ckpt, minute, wall_seconds, sim/imagined transitions, gp). Uses `scripts/phase12_rules.py` for T, crossings and P0–P7 → `$R12/score.json`. Prints the table. | those files |
+| `d0.sh` | `dream-replay --scenario challenge --world $GRU --data $DC --windows 2000 --seed 0 --device cuda` → `$R12/d0.json` | that file |
+| `tput.sh [sparse]` | both arms, `throughput --scenario challenge` (or, with `sparse`, `--scenario sparse --no-subgoal`, P-wm on `$DS`) → `$R12/throughput-{psim,pwm}[-sparse].json`, P1 ratio printed | those files |
+| `score12.py` | reads every `$R12/c/*/*/goal_progress.json` + `training.json` → `$R12/curves.csv` (run, arm, seed, ckpt, minute, minute_ex_setup, wall_seconds, setup_seconds, sim/imagined transitions, gp). Uses `scripts/phase12_rules.py` for T, crossings and P0–P7 → `$R12/score.json`. Prints the table. **Definitions (binding):** the curve of a run is its `ckpt-t*` points plus `ckpt-final`, ordered by `wall_seconds` (`ckpt-n*` are reported, never part of T or crossings); a point's minute is its grid label for `ckpt-tMMM` and `wall_seconds/60` for `ckpt-final`; "last 3 checkpoints" for T = the last 3 points of that curve; `ckpt-final` can only be the second point of a crossing pair, never the crossing minute itself; a P-sim seed that never crosses uses its `ckpt-final` minute; a P-wm/B-wm seed that never crosses is `None` (→ budget). Crossings are computed twice: on `minute` (primary, setup charged) and on `minute_ex_setup` = minute − `setup_seconds`/60 (reported beside it). | those files |
 | `status.sh` | lists runs and checkpoints, flights done/pending, live processes | — |
 
 **Acceptance.**
@@ -1640,18 +2075,22 @@ All under `S12/`. Each script sources `header.inc` and refuses with distinct exi
 
 ---
 
-## T10 — predictions Part 21 + span registration (Claude; before S0 and D0)
+## T10 — predictions Part 21 + span registration (Claude; runs right after T0, before T1 and every smoke)
 
 1. **Append Part 21** to `docs/phases/04-data-and-world-model/predictions.md`, keeping CRLF. Use
    `S12/add_part21.py`, modelled on `S11/add_part20.py`, with byte-level edits.
    - Content: P0–P7 exactly as spec §4, with these Decision substitutions:
      - **P0:** "S0: P-sim challenge+subgoal at ~400k transitions, seed 0, flown on C = val 1350000–1350049,
        reaches `gp` ≥ 0.35".
-     - **P2:** T is in `gp`; T = 0.8 × median over P-sim seeds of the mean of each seed's last 3 grid
-       checkpoints' `gp`. If T < 0.35, P2 and P7 are "not applicable". Under the sparse fallback, T is
-       capped at 0.92.
-     - **Crossing:** the first of two consecutive grid (+ final) checkpoints with `gp` ≥ T; "> budget" counts
-       as the budget.
+     - **P2:** T is in `gp`; T = 0.8 × median over P-sim seeds of the mean of each seed's last 3
+       checkpoints' `gp`, where a run's checkpoints are its wall-clock grid checkpoints (`ckpt-t*`) plus
+       `ckpt-final`, ordered by `wall_seconds` (the per-200k `ckpt-n*` are not used). If T < 0.35, P2 and P7
+       are "not applicable". Under the sparse fallback, T is capped at 0.92.
+     - **Crossing:** the first of two consecutive checkpoints of that curve with `gp` ≥ T, at its grid
+       minute (`ckpt-final` sits at `wall_seconds`/60 and can only be the second of the pair). A P-wm/B-wm
+       seed that never crosses counts as the budget; a P-sim seed that never crosses counts as its
+       `ckpt-final` minute. Primary minutes include setup time (interpreter, data, StartWindows); crossings
+       with setup excluded are reported beside them.
      - **P3:** the headline success on the fresh 150.
      - **P1:** 200× by the §3.4 method.
      - **P5/P6:** from `training.json` / the last `rollouts.csv` row.
@@ -1666,7 +2105,9 @@ All under `S12/`. Each script sources `header.inc` and refuses with distinct exi
      phase 11 one in `docs/phases/04-data-and-world-model/seed-ranges.md`;
    - use `S12/register_ranges.py`, copied from p11 (CRLF-preserving).
    - If the fallback triggers, the fresh flights are sparse. Before T17, amend the scenario list to
-     `["challenge", "sparse"]` and commit.
+     `["challenge", "sparse"]` **and** change the literal expectation in `tests/test_phase12_ranges.py` to
+     `"scenarios": ["challenge", "sparse"]` in the same commit (`Phase 12: fresh span also sparse
+     (S0 fallback)`); the suite must be green at that commit.
 3. **Test `tests/test_phase12_ranges.py`** — literal, the p11 pattern:
    ```python
    import importlib.util
@@ -1724,6 +2165,9 @@ All under `S12/`. Each script sources `header.inc` and refuses with distinct exi
    - Fresh flights skip `mpc+subgoal` (no paths in sparse).
    - The `gru-A` fresh flight uses `--scenario sparse`.
    - P3/P4 are judged on sparse.
+   - Rerun the P-wm throughput for the sparse task (`tput.sh` with `--scenario sparse --no-subgoal --data
+     $DS` for P-wm and `--scenario sparse --no-subgoal` for P-sim) → `$R12/throughput-*-sparse.json`; P1 is
+     reported on both, and judged on the task actually trained.
    - Record this under Deviations.
 5. The S0 run is **always discarded** as a P-sim seed (the spec's reuse clause is not used; the decision
    to keep three clean seeds is recorded).
@@ -1792,7 +2236,9 @@ All under `S12/`. Each script sources `header.inc` and refuses with distinct exi
    - simulator transitions both ways;
    - Deviations;
    - at most 5 figures (CLAUDE.md), made by `S12/figures.py`.
-3. **Full gates:** `bash S12/pytest.sh` all green (count = T0 + every phase 12 test); Windows
+3. **Goldens and versions:** `bash S12/t0_goldens.sh ~/p12-smoke/t18`; `golden_same.py` exits 0 for both
+   pairs against `~/dreamnav-golden/p12`. The SB3/gymnasium/torch versions equal the T0 record.
+   **Full gates:** `bash S12/pytest.sh` all green (count = T0 + every phase 12 test); Windows
    `ruff check dreamnav tests scripts --statistics` ≤ 195 and clean on every touched file.
 4. Append the Part 21 outcomes (`S12/add_part21_outcomes.py`, CRLF).
 5. **Commit and merge.**
@@ -1831,7 +2277,21 @@ All under `S12/`. Each script sources `header.inc` and refuses with distinct exi
 5. **The burn-in obs at a leg's first logged step uses `positions[0]` (= `env.start`) for t = 0**, while
    `RouteSubgoalController` sees `info["position"]` from reset. These differ only by PyBullet's reset
    placement (≤ 1e-6 m); this is checked by `test_logged_positions_give_distance_before` for t ≥ 1.
-6. **Ruff gate = no new violations** (195 pre-existing at 32322e0); ruff is run with the Windows binary.
+6. **Ruff gate = no new violations** (195 pre-existing at 32322e0, per-file baselines in Conventions);
+   ruff is run with the Windows binary.
+7. **DreamVecEnv reward tolerance.** Spec §5 asks for 1e-6 between the dream reward from the logged next
+   observation and the logged env reward. That is tested at 1e-6 on `dream_reward` itself (T1). The T2
+   zero-error *replay* through `DreamVecEnv` uses 1e-4, because its imagined position is accumulated in
+   float64 from float32 observation deltas.
+8. **B-wm survival includes the soft arrival.** Spec §3.2 defines S_t = ∏(1 − risk). T8 uses
+   S_t = ∏(1 − risk)(1 − soft arrival), so steps after a (soft) arrival stop counting, matching the
+   episode end at arrival in `DreamVecEnv`.
+9. **Critic tail.** V(ŝ_H) is differentiable in ŝ_H (critic parameters frozen during the policy loss), as
+   the spec §3.2 objective is written; rev 1's `.detach()` was a deviation and is removed.
+10. **StartWindows setup** is charged to P-wm/B-wm wall-clock (setup_seconds); crossings are also reported
+    with setup excluded.
+11. **Scenario of logged episodes** comes from the directory's `manifest.json` when the npz has no
+    `scenario` key (`data/flights-challenge`, `data/flights-local`).
 
 ## Notes for the reviewer
 
