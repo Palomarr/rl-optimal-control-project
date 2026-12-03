@@ -1,8 +1,11 @@
-"""prefix_check.py REF NEW: per (controller, episode) of REF/steps.csv, find the first row whose raw_a0..raw_a3 are all
-zero (z). REF rows before z must equal NEW's first z rows of the same episode on every column except timing
-(names containing "latency"/"deadline"); the z row itself is excluded (a fallback arm may act differently there).
-No zero row -> the whole episode must be equal (same row count). Prints per episode first_zero_step (or none).
-Exit 0 all equal; 1 any difference; 2 usage/columns/episode-set mismatch."""
+"""prefix_check.py REF NEW (rev 3a: FLIGHT-LEVEL): per controller of REF/steps.csv, in REF's episode order, find the
+flight's first row whose raw_a0..raw_a3 are all zero (episode E, row z). Every episode before E must equal NEW's
+(same row count, every column except timing: names containing "latency"/"deadline"); episode E's rows before z
+must equal NEW's first z rows (the z row itself is excluded: a fallback arm may act differently there); episodes
+after E are NOT compared (the planner's generator is seeded once per flight, so a tier/fallback re-run's extra
+draws shift every later episode). No zero row in the flight -> every episode must be equal.
+Prints per episode first_zero_step (or none / not compared). Exit 0 all equal; 1 any difference;
+2 usage/columns/episode-set mismatch."""
 import csv
 import sys
 from collections import OrderedDict
@@ -29,7 +32,11 @@ def main(ref, new):
     if list(ref_eps) != list(new_eps):
         print(f"episode sets differ: {list(ref_eps)} vs {list(new_eps)}"); return 2
     bad = 0
+    past_zero = set()  # controllers whose flight already reached its first zero row
     for key, rows in ref_eps.items():
+        if key[0] in past_zero:
+            print(f"episode {key[1]}: not compared (after the flight's first zero)")
+            continue
         zero = next((i for i, r in enumerate(rows) if all(float(r[c]) == 0.0 for c in RAW)), None)
         other = new_eps[key]
         if zero is None:
@@ -37,6 +44,7 @@ def main(ref, new):
             if len(left) != len(right):
                 print(f"episode {key[1]}: first_zero_step none; {len(left)} rows vs {len(right)}"); bad = 1; continue
         else:
+            past_zero.add(key[0])
             left, right = rows[:zero], other[:zero]
             if len(right) < zero:
                 print(f"episode {key[1]}: NEW has {len(right)} rows before step {rows[zero]['step']}"); bad = 1; continue

@@ -12,7 +12,7 @@ burst (see "Rev 3" at the end).** State lives in the status table; update it in 
 | Task | What | Owner | Status |
 |---|---|---|---|
 | T0 | Baseline suite count, `_scripts/p11` set-up, `qwen_run.sh` re-validated, goldens + E-a smoke reference at HEAD | Claude | **done** 2026-12-02 at `5ffc265` (rev 3): suite **707 passed**; `p11-parked` empty; sentinel sha256 (E-a ensemble.json) `2420c548df8dbd330f8e2a5bb149df9d5430940bef5f13cee8f28e6df7bc6f89`; `qwen_run.sh` good→0 (restored, sentinel same), bad.sh→5 (names README.md; restored byte-exact), bad_runs.sh→5 (quarantined, removed), WSL `dreamnav` probe→3 (nothing moved), TERM after parking→143 (restored); `unpark.sh` none→0, runs parked→0 (restored), parked+present→4; members E-a/E-c/G-E equal, swapped E-a→1; goldens `gru-B-head`=`$G10/gru-B-final`, `tfs-head`=`$G10/tfs-final`, flips fail on `success`; E-a ref `~/p11-smoke/ref/ens-a` = `~/p10-smoke/fly/ens-a-B` (episodes 5 rows, steps.csv 985 rows), `fallbacks_no_valid` 0,0,2,243,0; `prefix_check.py` self→0 (first_zero_step none,none,25,144,none), change before first zero→1, at first zero→0 |
-| T1 | Tiered validity quorum (`valid_quorum`), `quorum_rescues`; smokes 1–3 + goldens — **riskiest** | tests/smokes Claude, code Qwen | todo |
+| T1 | Tiered validity quorum (`valid_quorum`), `quorum_rescues`; smokes 1–3 + goldens — **riskiest** | tests/smokes Claude, code Qwen | **done** 2026-12-02. Red `96a6a56`: 8 failed (7× missing kw `valid_quorum`/`quorum`, CLI `unrecognized arguments: --valid-quorum`). Qwen attempt 1 via `qwen_run.sh` → exit 0, `p11-parked` empty, sentinel `2420c548…` unchanged; diff = 4 files, identical to the block's patch, LF kept. **Adversarial review:** no blocker/major; rulings (Rev 3a): blank line above `class CEMPlanner` restored (Claude, +1 line); tier risk = all-member mean kept (spec §3.2); **known minor:** under the tier `last_predictions` = member 0's even if member 0 rejected (visualization only). `ast_same.py` extended to `Class.method` (`79db1b2`; known-good 0; known-bads `CEMPlanner._rollout`, `CEMPlanner.reset`, `MPCConfig` → 1): `CEMPlanner._member_rollout CEMPlanner.observe_transition` 0, `EnvConfig config_dict save_json` 0. Tests 8/8; suite **715** = 707 + 8. Mutants (`t1_mutants.sh`, scratch `/tmp/p11-t1`): M1, M4, M5, M5b, M6, M14 killed; M2, M3 survive (equivalent, as planned). Smoke 1 (q3) pass: `quorum_rescues` all 0, 5 eps / 985 steps equal to the reference. Smoke 2 (q2): rc 0, summary K=2 + members = `$EA`; per-episode `prefix_check` failed (ep 3 differs at row 0: generator seeded per flight) → `prefix_check.py` made **flight-level** (Rev 3a), validated in `t1_prefix.sh` (self 0; q2 0: eps 0–1 equal, ep 2 equal to step 25, eps 3–4 not compared; earlier-episode change 1; before-zero-row change 1; at row 0; later episode 0); q2 per ep (all S; no_valid/rescues) 0/0, 0/0, 1/1, 0/1, 1/2. Smoke 3 pass (one world K=1 → 2 + `valid_quorum`; K=4 → 2). Goldens: `gru-B-t1` = `gru-B-head` (471), `tfs-t1` = `tfs-head` (598), and re-flown after the review fix (`t1_final.sh`) equal again. Checkers `t1_smoke_check.py` (ref → 1, q2 `--zero` → 1, q3 → 0), `t1_summary_check.py` (K=3 → 1, swapped → 1, good → 0). |
 | T2 | D0 per-member validity stats (`--validity-stats`, `validity.csv`); smoke 4 | tests/smokes Claude, code Qwen | todo |
 | T3 | Best-by-mean-score fallback comparator (`--fallback-action best-mean`, rev 3); smoke 8 | tests/smokes Claude, code Qwen | todo |
 | T4 | `scripts/phase11_rules.py` + spec §4 real-data fixtures (`t4_fixtures.py`, before Part 20) | tests Claude, code Qwen | todo |
@@ -25,7 +25,7 @@ burst (see "Rev 3" at the end).** State lives in the status table; update it in 
 | T11 | `score11.py`, results, gates, smokes 5–6 | Claude | todo |
 | PRED | Part 20 commit SHA | — | — |
 | KSEL | K0-selected quorum (1 or 2) and the `Freeze phase 11 Ksel` commit SHA | — | — |
-| RED | red-commit SHAs of T1, T2, T3, T4 (each written into its row when committed; every `<red commit>` below means this SHA) | — | — |
+| RED | red-commit SHAs of T1, T2, T3, T4 (each written into its row when committed; every `<red commit>` below means this SHA) | — | T1 `96a6a56` |
 
 ## Order and drop rule
 
@@ -92,7 +92,7 @@ Pre-committed drop order (nothing else is dropped without asking the user):
   failure is taken over by Claude and recorded under Deviations.
 - **Byte-identity** for goldens and smokes = `$S7/compare_golden.py REF NEW` (episodes.csv + steps.csv;
   latency/deadline columns dropped). **Prefix identity** = `_scripts/p11/prefix_check.py REF NEW` (T5;
-  T1–T3 smokes use the T0 version).
+  T1–T3 smokes use the T0 version as made **flight-level** in rev 3a: see "Rev 3a").
 - **`PRED` is hard-coded** in every p11 script that flies or scores (`pred.inc`, sourced by `fly.sh`;
   repeated in `score11.py`, `d0_read.py`). Known-bad: `P11_KGB=1 P11_FAKE_PRED=<sha>` → exit 6.
 - **Spans.** Spent span 1400000–1400149 (`--layout-offset 400000`) only via `fly.sh` in T8/T9. Fresh span
@@ -131,7 +131,8 @@ Pre-committed drop order (nothing else is dropped without asking the user):
    (same command line, printed by `DRY=1`); `compare_golden.py ~/p10-smoke/fly/ens-a-B ~/p11-smoke/ref/ens-a`
    passes; per-episode `fallbacks_no_valid` = 0, 0, 2, 243, 0. If the p10 smoke has no `steps.csv`, the
    comparison is on `episodes.csv` only and that is recorded.
-7. `prefix_check.py REF NEW` (needed by T1–T3 smokes; spec smoke 2): for each episode, the `steps.csv` rows of
+7. `prefix_check.py REF NEW` (needed by T1–T3 smokes; spec smoke 2; **superseded by the flight-level check of
+   rev 3a** — episodes after the one holding the flight's first zero row are not compared): for each episode, the `steps.csv` rows of
    REF up to and including the first row whose `raw_a` columns are all zero are compared to NEW's
    rows of the same episode **excluding** that row (every column except timing); all equal → exit 0, and it
    prints per episode `first_zero_step` (or `none`). Known-good: REF vs itself; known-bad: a NEW copy
@@ -564,7 +565,7 @@ docs, or any other file. Do not reformat surrounding code.
   ~/p11-smoke/ref/ens-a ~/p11-smoke/t1/q3` passes (episodes.csv gains only the last column
   `quorum_rescues`, all 0 — `compare_golden` is run on the csv with that column dropped by `t1_smoke_check.py`).
 - **Smoke 2** (`--valid-quorum 2`, to `~/p11-smoke/t1/q2`): rc 0; `summary.json` `mpc_planner.valid_quorum`
-  = 2 and `members` = `$EA` in order; `prefix_check.py ~/p11-smoke/ref/ens-a ~/p11-smoke/t1/q2` exit 0;
+  = 2 and `members` = `$EA` in order; `prefix_check.py ~/p11-smoke/ref/ens-a ~/p11-smoke/t1/q2` exit 0 (flight-level, rev 3a);
   `quorum_rescues` present; recorded per episode (S/C/T, `fallbacks_no_valid`, `quorum_rescues`).
 - **Smoke 3**: `--valid-quorum 1` with one `--world` → exit 2, stderr contains `valid_quorum`;
   `--valid-quorum 4` with `$EA` → exit 2.
@@ -1441,7 +1442,9 @@ Same four files, same rules; `a/` = HEAD after T3's red commit.
 - After T3, `git diff 26e10d8 --stat -- dreamnav/` lists exactly `cli.py`, `config.py`, `evaluate.py`,
   `planner.py`.
 - **Smoke 8** (`_scripts/p11/t3_smoke.sh`: T0 reference command + `--fallback-action best-mean` to
-  `~/p11-smoke/t3/fb`): rc 0; `prefix_check.py ~/p11-smoke/ref/ens-a ~/p11-smoke/t3/fb` exit 0;
+  `~/p11-smoke/t3/fb`): rc 0; `prefix_check.py ~/p11-smoke/ref/ens-a ~/p11-smoke/t3/fb` exit 0 (flight-level, rev 3a: episodes after the
+  flight's first zero-row episode are not compared — the comparator itself draws nothing, but an episode it
+  changes shifts the shared generator for the rest of the flight);
   `best_mean_picks` ≥ 0 per row and > 0 on at least one episode (episode 3 has 243 reference no-valid steps;
   if 0 everywhere → stop: the comparator would be inert, record and ask); per episode recorded:
   `best_mean_picks`, `fallbacks_no_valid`, `fallbacks_risk`, and the steps.csv count of non-zero `raw_a` rows
@@ -1826,7 +1829,10 @@ identical: same courses as the T0 reference) and `prefix_check.py ~/p11-smoke/re
 
 `_scripts/p11/prefix_runs.sh` (rev 2, A7; used in T8–T10): `prefix_check.py REF NEW` for a list of
 (REF, NEW) dirs, prints one line per pair + the summed `first_zero_step` count; any exit 1 → batch result
-"prefix broken" → stop and ask (the tier / comparator invariant failed at scale).
+"prefix broken" → stop and ask (the tier / comparator invariant failed at scale). Rev 3a: the check is
+flight-level, so per pair it covers only the episodes up to the flight's first no-valid step; `prefix_runs.sh`
+also prints, per pair, the number of episodes compared (that episode's index + 1) so the coverage is visible
+in the T8–T10 rows.
 
 ## T6 — register span 1410000–1410149 (Claude)
 
@@ -2002,3 +2008,21 @@ the T1 rescue (applied to the pick; a hovered pick counts `risk_above_threshold`
 `disagreement_weight` ≠ 0 refused. Scratch evidence (T1 + T2 patches applied first): red 9 × `TypeError`;
 the rev 2 warm-start code renamed to the new names fails 6 of the 9; the rev 3 patch passes all 48
 `tests/test_ensemble.py` tests and the full suite; mutants B1–B9 killed, B10 equivalent.
+
+## Rev 3a (T1 review rulings, 2026-12-02)
+
+T1 smoke 2 (`--valid-quorum 2`) failed the per-episode `prefix_check.py` of T0: episodes 0–1 equal, episode 2
+equal up to its first zero row (step 25), episode 3 different at row 0. Cause: `CEMPlanner.generator` is seeded
+once per flight (`Controller` → `CEMPlanner(seed=...)`, never per episode), so the tier's extra draws at
+episode 2 step 25 shift every later episode. Spec §3.2 promises identity only "up to [the flight's] first
+no-valid step", which this is. A separate tier generator would not restore the per-episode form: AND's draws
+per step are fixed, but a changed episode has a different length, so the next episode's draws still shift.
+Rulings (binding): (1) the tier's risk stays the all-member mean (spec §3.2); `last_predictions` = member 0
+under the tier is visualization-only — known minor, recorded in T1's row; (2) the blank line above
+`class CEMPlanner` the patch removed is restored; (3) `prefix_check.py` is **flight-level**: per controller,
+episodes before the one holding the flight's first all-zero `raw_a` row must be fully equal, that episode
+equal up to (excluding) the row, later episodes not compared — applied to smoke 2 (T1), smoke 8 (T3), T5's
+`ens-a-FB`/`ens-a-K2` smokes and `prefix_runs.sh` (T8–T10, which now prints the episodes compared per pair);
+validated in `_scripts/p11/t1_prefix.sh` (self 0; T1 q2 0; change in an earlier episode 1; change before the
+first zero row 1; at the row 0; in a later episode 0 by design); (4) `ast_same.py` gains `Class.method`
+names (committed separately).

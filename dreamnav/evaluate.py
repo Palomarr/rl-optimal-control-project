@@ -105,6 +105,8 @@ class Controller:
             self.mpc_planner = {"members": paths, "calibration": [list(pair) for pair in calibrations],
                                 "risk_threshold": self.planner.risk_threshold, "uncalibrated": bool(uncalibrated),
                                 "disagreement_weight": float(disagreement_weight)}
+            if self.planner.config.valid_quorum is not None:
+                self.mpc_planner["valid_quorum"] = self.planner.config.valid_quorum
             self.training_transitions = metadata[0]["train_transitions"]
             if name == "mpc+rule":
                 if rule_lead is None or rule_clearance is None:
@@ -262,6 +264,8 @@ def run_episode(env, controller, seed, video=None, realtime=False, steps=None, s
            "fallbacks_non_finite": controller.planner.fallback_reasons["non_finite_observation"] if controller.planner else 0,
            "training_transitions": controller.training_transitions,
            "rule_hovers": getattr(controller, "rule_hovers", 0), "vetoed_steps": getattr(controller, "vetoed_steps", 0)}
+    if controller.planner is not None and "quorum_rescue" in controller.planner.fallback_reasons:
+        row["quorum_rescues"] = controller.planner.fallback_reasons["quorum_rescue"]
     return row, np.asarray(env.trajectory)
 
 
@@ -320,6 +324,8 @@ def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None,
         raise ValueError("log_transitions must be positive")
     if step_log and stop_table is None:
         raise ValueError("step_log needs stop_table")
+    if mpc_config is not None and len(controllers) != 1 and mpc_config.valid_quorum is not None:
+        raise ValueError("valid_quorum needs exactly one controller")
     torch.set_num_threads(1)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)

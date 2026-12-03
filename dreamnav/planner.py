@@ -24,6 +24,14 @@ class CEMPlanner:
         self.config = config or MPCConfig()
         self.risk_threshold = self.config.risk_threshold if risk_threshold is None else risk_threshold
         self.disagreement_weight = disagreement_weight
+        quorum = self.config.valid_quorum
+        if quorum is not None:
+            if members < 2:
+                raise ValueError("valid_quorum needs two or more members (--world checkpoints).")
+            if quorum > members:
+                raise ValueError(f"valid_quorum {quorum} exceeds the {members} members.")
+            if disagreement_weight != 0:
+                raise ValueError("valid_quorum cannot be combined with a nonzero disagreement_weight.")
         self.device = next(self.model.parameters()).device
         self.generator = torch.Generator(device=self.device).manual_seed(seed)
         self.reset()
@@ -39,6 +47,8 @@ class CEMPlanner:
         self.last_predictions = None
         self.fallbacks = 0
         self.fallback_reasons = {"non_finite_observation": 0, "no_valid_candidate": 0, "risk_above_threshold": 0}
+        if self.config.valid_quorum is not None:
+            self.fallback_reasons["quorum_rescue"] = 0
 
     @torch.inference_mode()
     def observe_transition(self, observation, action, goal_changed=False):
@@ -90,7 +100,7 @@ class CEMPlanner:
         return score, valid, predictions, risks
 
     @torch.inference_mode()
-    def _rollout(self, observation, actions):
+    def _rollout(self, observation, actions, quorum=None):
         n, horizon, _ = actions.shape
         scores, valids, predictions, risks = [], [], [], []
         for model, hidden, (a, b) in zip(self.models, self.hiddens, self.calibration):
@@ -100,24 +110,26 @@ class CEMPlanner:
             valids.append(valid)
             predictions.append(torch.stack(member_predictions, 1))
             risks.append(torch.stack(member_risks, 1))
-        score = torch.stack(scores).mean(0)
-        if self.disagreement_weight != 0 and len(self.models) > 1:
-            ranges = [p[..., :32] for p in predictions]
-            score = score - self.disagreement_weight * torch.stack(ranges).std(0, unbiased=False).mean((1, 2))
-        valid = valids[0]
-        for member_valid in valids[1:]:
-            valid = valid & member_valid
+        if quorum is None or quorum >= len(self.models):
+            score = torch.stack(scores).mean(0)
+            if self.disagreement_weight != 0 and len(self.models) > 1:
+                ranges = [p[..., :32] for p in predictions]
+                score = score - self.disagreement_weight * torch.stack(ranges).std(0, unbiased=False).mean((1, 2))
+            valid = valids[0]
+            for member_valid in valids[1:]:
+                valid = valid & member_valid
+        else:
+            # Phase 11 tier: valid under at least `quorum` members; score = mean over the members that accept.
+            # torch.where, never score * valid: a rejected member's score can be +-inf or NaN.
+            stacked = torch.stack(valids)
+            count = stacked.sum(0)
+            valid = count >= quorum
+            masked = torch.where(stacked, torch.stack(scores), torch.zeros((), device=self.device))
+            score = masked.sum(0) / count.clamp_min(1)
         score[~valid] = -torch.inf
         return score, predictions[0], torch.stack(risks).mean(0)
 
-    @torch.inference_mode()
-    def act(self, observation):
-        if not np.isfinite(observation).all():
-            self.fallbacks += 1
-            self.fallback_reasons["non_finite_observation"] += 1
-            self.last_predictions = None
-            return np.zeros(4, dtype=np.float32)
-        obs = torch.as_tensor(observation, dtype=torch.float32, device=self.device)
+    def _search(self, obs, quorum=None):
         cfg = self.config
         mean = self.mean.clone()
         std = torch.full_like(mean, .6)
@@ -128,7 +140,10 @@ class CEMPlanner:
             actions = (mean + std * noise).clamp(-1, 1)
             actions[0] = mean.clamp(-1, 1)
             actions[1].zero_()  # Include a hover candidate.
-            scores, predictions, risks = self._rollout(obs, actions)
+            if quorum is None:
+                scores, predictions, risks = self._rollout(obs, actions)
+            else:
+                scores, predictions, risks = self._rollout(obs, actions, quorum=quorum)
             valid_count = int(torch.isfinite(scores).sum())
             if valid_count == 0:
                 continue
@@ -142,6 +157,22 @@ class CEMPlanner:
                 best_sequence = actions[winner].clone()
                 best_prediction = predictions[elite_ids[:8]].clone()
                 best_risk = float(risks[winner, 0])
+        return best_sequence, best_prediction, best_risk
+
+    @torch.inference_mode()
+    def act(self, observation):
+        if not np.isfinite(observation).all():
+            self.fallbacks += 1
+            self.fallback_reasons["non_finite_observation"] += 1
+            self.last_predictions = None
+            return np.zeros(4, dtype=np.float32)
+        obs = torch.as_tensor(observation, dtype=torch.float32, device=self.device)
+        best_sequence, best_prediction, best_risk = self._search(obs)
+        quorum = self.config.valid_quorum
+        if best_sequence is None and quorum is not None and quorum < len(self.models):
+            best_sequence, best_prediction, best_risk = self._search(obs, quorum=quorum)
+            if best_sequence is not None:
+                self.fallback_reasons["quorum_rescue"] += 1
         if best_sequence is None:
             self.fallbacks += 1
             self.fallback_reasons["no_valid_candidate"] += 1
