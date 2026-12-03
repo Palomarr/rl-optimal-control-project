@@ -24,6 +24,7 @@ def planner_args(parser):
     parser.add_argument("--disagreement-weight", type=float, default=0.0)
     parser.add_argument("--collision-weight", type=float, default=None)
     parser.add_argument("--valid-quorum", type=int, default=None)
+    parser.add_argument("--fallback-action", default="hover")
 
 
 def main():
@@ -138,7 +139,8 @@ def _main():
             config = EnvConfig(scenario=args.scenario, waypoints=args.waypoints, max_steps=args.max_steps)
         if hasattr(args, "horizon"):
             mpc = MPCConfig(horizon=args.horizon, candidates=args.candidates, elites=args.elites, iterations=args.iterations,
-                            collision_weight=args.collision_weight, valid_quorum=args.valid_quorum)
+                            collision_weight=args.collision_weight, valid_quorum=args.valid_quorum,
+                            fallback_action=args.fallback_action)
         if args.command == "collect":
             from .data import collect
             result = collect(args.data, config, args.split, args.transitions, args.seed, pilots=args.pilots, eval_only=args.eval_only)

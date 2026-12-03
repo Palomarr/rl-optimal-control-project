@@ -107,6 +107,8 @@ class Controller:
                                 "disagreement_weight": float(disagreement_weight)}
             if self.planner.config.valid_quorum is not None:
                 self.mpc_planner["valid_quorum"] = self.planner.config.valid_quorum
+            if self.planner.config.fallback_action != "hover":
+                self.mpc_planner["fallback_action"] = self.planner.config.fallback_action
             self.training_transitions = metadata[0]["train_transitions"]
             if name == "mpc+rule":
                 if rule_lead is None or rule_clearance is None:
@@ -266,6 +268,8 @@ def run_episode(env, controller, seed, video=None, realtime=False, steps=None, s
            "rule_hovers": getattr(controller, "rule_hovers", 0), "vetoed_steps": getattr(controller, "vetoed_steps", 0)}
     if controller.planner is not None and "quorum_rescue" in controller.planner.fallback_reasons:
         row["quorum_rescues"] = controller.planner.fallback_reasons["quorum_rescue"]
+    if controller.planner is not None and "best_mean" in controller.planner.fallback_reasons:
+        row["best_mean_picks"] = controller.planner.fallback_reasons["best_mean"]
     return row, np.asarray(env.trajectory)
 
 
@@ -326,8 +330,9 @@ def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None,
         raise ValueError("step_log needs stop_table")
     if validity_stats and (len(controllers) != 1 or controllers[0] not in MPC_CONTROLLERS):
         raise ValueError("validity_stats needs exactly one MPC controller")
-    if mpc_config is not None and len(controllers) != 1 and mpc_config.valid_quorum is not None:
-        raise ValueError("valid_quorum needs exactly one controller")
+    if mpc_config is not None and len(controllers) != 1 and (
+            mpc_config.valid_quorum is not None or mpc_config.fallback_action != "hover"):
+        raise ValueError("valid_quorum and fallback_action need exactly one controller")
     torch.set_num_threads(1)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
