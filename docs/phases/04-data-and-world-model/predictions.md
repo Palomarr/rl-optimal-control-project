@@ -1422,3 +1422,160 @@ For ensembles, `CEMPlanner.last_predictions` (and so any logged forecast) comes 
   −7.3, 0 of 3 against → closed; G-E minus E-a / E-b / E-c = 10 / −6 / 12; `tf-small` s6–11 mean 111.7
   (83–129) vs s0–5 106.5 (54–144); per-flight collisions, timeouts and fallbacks in results.md §3.
 - Ensembling closes the gap: **false** (T1 ∧ T2 false). Screening closes the gap: **false** (T4 ∧ T5 false).
+
+## Part 20 — ensemble no-valid locks (committed 2026-12-02, before any D0, FB, K0 or fresh flight)
+
+Phase 11 asks whether the ensemble planner's "no valid candidate" locks (AND validity: every member must accept a
+candidate) cause the E-a / E-c / G-E timeouts of phase 10, and whether a tiered validity quorum (AND first; a K-of-3
+re-run only at a step where AND finds no valid candidate) removes them without costing successes. Spec:
+`docs/phases/11-ens-fallback/spec.md` (rev 2 `3895c50f88f29d43a396e91e348d9bba1515fa62`, Q5 as changed in rev 3 `5ffc265b5ddf3bfcd7dd2bd4e586a01a8a8f8abd`); plan: `plan.md` in the same directory
+(rev 3, rev 3a review rulings). Decision rules: `scripts/phase11_rules.py` at `9c776ae979a4de246ee89d1a4a457fa21a627ad1` (real-data fixtures
+on phase 10 files, `t4_fixtures.py` 19/19 as stated in spec §4 and C1; F3 judges E-a and E-c only; `flight` /
+`paired` require exactly 150 courses and one outcome per course; F3 "not testable" (None) is mapped to "not
+testable" before `phase10_rules.compound`; F6 also reports the per-ensemble FB-vs-AND McNemar via `paired`).
+
+**Spans.** Spent span 1400000–1400149 (`--layout-offset 400000`, phase 10's courses; stages D0 and K0, a
+selection set, not evidence). Fresh span 1410000–1410149 (`--layout-offset 410000`, registered in
+`data/planned-ranges.json`, never flown before this commit). Every flight: `evaluate --scenario challenge
+--controllers mpc+subgoal --split val --episodes 150 --seed 0 --stop-table runs/phase05/stopping-table.json
+--step-log`, arm B, run only by `_scripts/p11/fly.sh`. Members: E-a = `runs/phase06/world/tf-small/seed{0,1,2}/world-cal.pt`; E-c = `runs/phase10/world/tf-small/seed{6,7,8}/world-cal.pt`; G-E = `runs/world-v2-matrix/mixed+mpc-lead5/seed{0,1,2}/world-cal.pt`;
+ensemble configs `runs/phase10/ens/{E-a,E-c,G-E}/ensemble.json` (`--ensemble-config`, unchanged from phase 10).
+
+**The 18 flights.** Spent span: `ens-a-D0`, `ens-c-D0`, `gru-ens-D0` (`--validity-stats`); `ens-a-FB`,
+`ens-c-FB` (`--fallback-action best-mean`); `ens-a-K2`, `ens-a-K1`, `ens-c-K2`, `ens-c-K1` (`--valid-quorum 2`
+/ `1`). Fresh span: `gru-B-seed0..2` (single GRU, `runs/world-v2-matrix/mixed+mpc-lead5/seed{0,1,2}/world-cal.pt` one each); `ens-a-AND`, `ens-c-AND`, `gru-ens-AND` (no
+new flag); `ens-a-KSEL`, `ens-c-KSEL`, `gru-ens-KSEL` (`--valid-quorum Ksel`, Ksel ∈ {1, 2} chosen by
+`k_select` on the K0 flights: higher summed successes, tie → fewer summed collisions, tie → 2; frozen in a
+commit before any fresh flight).
+
+**Counters.** `quorum_rescues` = steps where AND found no valid candidate and the K-of-3 tier found one (tier-found,
+not necessarily flown: the risk check still applies); rescue rate = `quorum_rescues / (quorum_rescues +
+fallbacks_no_valid)`. `best_mean_picks` = steps that flew a best-by-mean-score pick, counted after the risk check:
+a risk-vetoed pick counts only `risk_above_threshold`, so hovered picks are bounded by `fallbacks_risk` FB − AND.
+`best_mean` counts the planner's returned action, not proof the drone moved under a veto controller; every phase 11
+flight is `mpc+subgoal` (no veto), so here it is the flown action. FB's `validity.csv`-style counts are not
+recorded (FB flies without `--validity-stats`).
+
+**Drop rule (plan, verbatim).** Pre-committed drop order (nothing else is dropped without asking the user):
+1. **D0b fails** (E-a non-empty fraction < ½, T8): T9 and T10 are dropped; the phase reports D0, F4 and FB
+   vs AND (F6 "fb only"). Recorded, not asked.
+2. **T10 deadline** = fresh launch + 2 h 45 min: only `gru-ens-AND` / `gru-ens-KSEL` may be dropped
+   automatically, and **only as a pair** (rev 2): if either is unstarted at the deadline, the unstarted one is
+   not launched and G-E leaves F0, F1 and F2 (sums and the per-ensemble clauses over E-a, E-c; F0's floor stays
+   8); a finished G-E flight of the pair is reported descriptively (F5) only. Recorded. Any other unstarted
+   name → stop and ask.
+3. **T8 deadline** = launch + 2 h 10 min; **T9 deadline** = launch + 1 h 20 min. Nothing in T8/T9 is
+   auto-droppable (FB is "always" by the user's decision): an unstarted name at the deadline → stop and ask.
+4. Within code tasks nothing is droppable; T3 is not optional.
+
+**Spec erratum (plan-review clarification C1, verbatim).**
+
+- **C1 (erratum, §4 F2 fixture).** The s1→E-c McNemar counts are stand-in-only 21 / AND-only 12 (p = 0.16,
+  stand-in ahead), not "12/21"; recomputed from `runs/phase10/{gru-B-seed1,ens-c-B}/episodes.csv`. The other
+  pairs (17/18, 15/5) and every sum stand. The fixture's purpose (G-E exercises the direction check) is unchanged.
+
+**Predictions (spec section 4, verbatim):**
+
+Rules module `scripts/phase11_rules.py`, reusing `phase10_rules.gap_successes` / `gap_closed` (gap in
+successes, GRU − arm, positive = arm behind; sign asserted as in phase 10) and `nav_compare.mcnemar_exact`
+(two-sided, p < 0.05). Sums are over E-a, E-c, G-E; comparisons are exact (`Fraction`).
+
+- **F0 (testability):** Σ AND timeouts on 1410000–1410149 ≥ 8 (phase 10: 20). If not, F1 and F2 are "not
+  testable" (no locks to remove on this span).
+- **F1 (locks removed, confirmatory):** Σ Ksel timeouts ≤ ¼ × Σ AND timeouts, **and** Ksel timeouts ≤ 2 for
+  each of E-a, E-c, G-E, **and** Σ Ksel `fallbacks_no_valid` ≤ ¼ × Σ AND `fallbacks_no_valid`.
+- **F2 (removed locks become successes, confirmatory):** Σ Ksel successes − Σ AND successes ≥
+  ½ × (Σ AND timeouts − Σ Ksel timeouts), **and** for no ensemble is the paired McNemar test of Ksel vs AND
+  (same 150 courses) significant with AND ahead.
+- **F3 (gap closes, confirmatory):** for each of E-a and E-c whose AND flight is *not* "gap closed" against
+  `gru-B` s0–2 on this span (`gap_closed`, k = 1), the Ksel flight is "gap closed". If both AND flights are
+  already closed, F3 is "not testable".
+- **F4 (mechanism, confirmatory, D0 on spent courses — the quantity has never been observed):** `n_any ≥ 1`
+  at ≥ 80 % of E-a's no-valid steps and at ≥ 80 % of G-E's.
+- **F5 (descriptive, no direction):** G-E Ksel vs `gru-B` (phase 08 cross-lineage rule); `fallbacks_risk`
+  AND vs Ksel; collisions per flight; per-term and per-member rejection shares from D0; lock start steps;
+  measured rescue rate `quorum_rescues / (quorum_rescues + fallbacks_no_valid)` per Ksel flight; D0
+  hover-rejection step k distribution; collisions on the AND flights' lock courses under Ksel.
+
+Compound verdicts (true / false / not testable): "AND aggregation causes the locks" = F4 (∧ D0a).
+"Relaxing aggregation removes the locks at no collision cost" = not testable if F0 fails or D0b drops the
+arms; else F1 ∧ F2. "…and closes the gap" = additionally F3 (F3 not testable → reported as such).
+D0a, D0b are gates; the K0 timeout read is a recorded early read; none is a prediction.
+
+**Scorer fixtures (pre-registered, real phase 10 data, all exist):** F1 known-bad — phase 10 AND ensembles
+scored against themselves (20 vs 20 timeouts) → false; known-good — phase 10 `gru-B` s0–2 standing in for
+Ksel (0 timeouts) vs the AND ensembles → true. F2 known-good — `gru-B` s0–2 (401 successes) vs AND (383;
++18 ≥ ½ × 20) → true, with the fixed stand-in pairing s0→E-a, s1→E-c, s2→G-E (McNemar, stand-in-only /
+AND-only: 17/18 p = 1.0; 12/21 p = 0.16; 15/5 p = 0.041 with the stand-in ahead — so the "AND ahead"
+direction check is exercised); known-bad (sum clause) — `tf-small` s0–2 (239) vs AND → false; known-bad
+(McNemar clause, rev 2, synthetic from the real AND maps, timeouts unchanged so the sum clause holds at
+0 ≥ 0) — E-a with 10 AND successes flipped to failures, E-c with 10 AND failures flipped to successes →
+false because E-a's McNemar is 0/10, p ≈ 0.002, AND ahead. F3 — phase 10 E-a (gap 8.7) → not
+closed; E-b (closed) → closed. F0 — phase 10 AND (20) → testable; a fixture with 7 → not testable. F4 —
+synthetic `validity.csv` with 79 % and 80 % rows → false / true. If a known-good fixture does not score as
+stated, the rule is revised before Part 20 is committed.
+
+**Decisions 2026-12-02 (spec, verbatim; binding over §3–§7):**
+
+- **Q4 — tiered quorum.** The arm is §3.2's tier: AND first; the K-of-M re-run happens only at a step where
+  AND finds no valid candidate. Rev 1's plain quorum stays in the ledger.
+- **Q5 — the fallback-action comparator arm is always flown** (+2 flights, E-a and E-c, spent span
+  1400000–1400149, regardless of D0's outcome; total 16 → **18** flights). Definition (from R3;
+  **superseded by "Q5 rev 3" below**): **warm-start continuation.** At a step where AND finds no valid candidate and the step-0 member-mean risk
+  of the warm-start candidate (candidate 0 of the last CEM iteration) is ≤ the risk threshold, fly
+  `mean[0]` — the next action of the last plan every member accepted — and shift the plan
+  (`mean ← [mean[1:], 0]`), so movement lasts at most `horizon` (10) consecutive fallback steps before the
+  plan is used up and the action is hover again. Otherwise (risk above threshold) the unchanged hover
+  fallback. Each such step still counts `fallbacks` and `fallback_reasons["no_valid_candidate"]`, plus
+  `fallback_reasons["warm_start"]` (episodes.csv column `warm_start_fallbacks`). Config:
+  `MPCConfig.fallback_action ∈ {"hover", "warm-start"}`, default `"hover"` (byte-identical default
+  path); CLI `--fallback-action`; refused together with `valid_quorum`. No RNG is drawn by the fallback, so a
+  flight is identical to AND up to its first no-valid step.
+  - *Why this action.* R3 says the competing explanation is "any movement breaks the lock" (hover is
+    absorbing under `mpc+subgoal`). The comparator must therefore move the drone **without** enlarging the
+    valid set, so that it shares nothing with the quorum except "not hover". (a) "Best candidate by mean
+    score ignoring validity" (§10's tentative wording) is rejected: the plausibility filter exists because
+    implausible forecasts inflate scores (`_member_rollout` comment), so it would systematically fly the
+    most hallucinated candidate and needs NaN ordering rules — a test of the filter, not of movement.
+    (b) "Best among candidates valid under ≥ 1 member" is K1's candidate set — confounded with the arm.
+    The warm-start plan is the most conservative movement available: it was accepted by every member one
+    step earlier, and it keeps the planner's own risk check. This is a fallback *action*, distinct from the
+    ledger's "keeping the warm start on fallback (cannot matter)", which keeps it only as a *candidate*.
+  - *What it is not.* Not a deployable fix and not a prediction: it is read descriptively (F6).
+- **F6 (descriptive comparator read, pre-registered rule; spent span; E-a + E-c sums).**
+  removed_k = Σ AND T − Σ K0-selected T; removed_fb = Σ AND T − Σ FB T (AND = phase 10 `ens-a-B`,
+  `ens-c-B`; K0-selected = the K0 flight with K = Ksel). Label: removed_k ≤ 0 → "inconclusive";
+  removed_fb ≥ removed_k → "movement suffices"; 2·removed_fb ≤ removed_k → "favours aggregation"; else
+  "inconclusive". Also reported: FB S/C/T, `fallbacks_no_valid`, `fallbacks_risk`, `best_mean_picks` (Q5 rev 3), and the paired
+  McNemar FB vs AND per ensemble. If D0b drops K0, F6 reports FB vs AND only (label "fb only"). F6 never
+  enters a compound verdict; a "movement suffices" read is stated next to F1/F2 as the competing explanation.
+- **Scope widening.** §3.2's "only planner change" and §5's diff scope additionally allow
+  `MPCConfig.fallback_action`, `planner_args --fallback-action`, the `act` warm-start branch and the
+  `warm_start_fallbacks` column. §7 gains smoke 8 (`SMOKE=1` E-a with `--fallback-action warm-start`:
+  `steps.csv` equals the no-flag run up to each episode's first all-zero `raw_a` step;
+  `warm_start_fallbacks` ≤ `fallbacks_no_valid` per row and > 0 on at least one course).
+- **Q5 rev 3 (user, 2026-12-02; plan rev 3).** Q5 form changed by user to best-by-mean-score; supersedes the
+  warm-start definition. At a step where AND finds no valid candidate in any CEM round (no quorum set), fly
+  the first action of the candidate with the best plain member-mean score, plausibility ignored, among the
+  candidates of every round of that AND search whose forecasts and risks are finite under every member at
+  every step, whose mean score is finite and whose first action is not all zero (NaN/inf masked with
+  `torch.where`; never ranked). None → the unchanged hover fallback. The pick takes the place a T1 rescue
+  takes: same risk check (strictly above the threshold → hover, counted `risk_above_threshold`), otherwise
+  flown like a normal step and not counted as a fallback. Counter `fallback_reasons["best_mean"]` =
+  steps that flew a pick (column `best_mean_picks`). Config `MPCConfig.fallback_action ∈ {"hover",
+  "best-mean"}`, default `"hover"` (byte-identical); CLI `--fallback-action best-mean`; refused with
+  `valid_quorum` and with a nonzero `disagreement_weight`. No RNG is drawn by the fallback, so a flight is
+  identical to AND up to its first no-valid step. Scope widening and smoke 8 read `best-mean` /
+  `best_mean_picks` for `warm-start` / `warm_start_fallbacks` (smoke 8: `best_mean_picks` > 0 on at least one
+  course).
+  - *F6 under rev 3 (rule unchanged).* The comparator now flies candidates outside the AND-valid set, so it
+    no longer "moves without enlarging the valid set": it ignores plausibility entirely, and the rev 2
+    objection stands as a caveat — it may fly the most hallucinated finite candidate. Its movement is
+    unbounded (every lock step with a kept pick), so C2's one-`horizon`-burst caveat no longer applies.
+    "Movement suffices" therefore means "flying the best finite candidate regardless of plausibility removes
+    at least as many timeouts as the quorum", not that any movement would; "favours aggregation" means the
+    quorum's member-validity aggregation beats ignoring validity altogether. FB's pool shares candidates
+    with K1's (both include candidates some member rejects) but ranks them by all members' mean, not the
+    accepting members'; F6 is read beside F1/F2 with that overlap stated. `best_mean_picks` counts flown
+    picks, `quorum_rescues` found ones (C3): the two rates are not compared directly.
+- **Q1–Q3:** not answered explicitly; the defaults stand (keep D0; K0 selection; no E-b).
