@@ -12,6 +12,10 @@ def top_level(source):
     for node in ast.parse(source).body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             found.setdefault(node.name, ast.dump(node))
+            if isinstance(node, ast.ClassDef):  # phase 11 T1: methods as "Class.method"
+                for item in node.body:
+                    if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        found.setdefault(f"{node.name}.{item.name}", ast.dump(item))
         elif isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             for target in targets:
