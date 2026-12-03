@@ -97,6 +97,7 @@ def _main():
     evaluation.add_argument("--stop-table", type=Path)
     evaluation.add_argument("--lead-threshold", type=float)
     evaluation.add_argument("--step-log", action="store_true")
+    evaluation.add_argument("--validity-stats", action="store_true")
     demo = sub.add_parser("demo", help="Run a visible flight or export an annotated video")
     environment_args(demo)
     planner_args(demo)
@@ -165,7 +166,8 @@ def _main():
                               uncalibrated=args.uncalibrated, ensemble_config=args.ensemble_config,
                               disagreement_weight=args.disagreement_weight,
                               rule_lead=args.rule_lead, rule_clearance=args.rule_clearance,
-                              stop_table=args.stop_table, lead_threshold=args.lead_threshold, step_log=args.step_log)
+                              stop_table=args.stop_table, lead_threshold=args.lead_threshold, step_log=args.step_log,
+                              validity_stats=args.validity_stats)
         elif args.command == "demo":
             import pybullet as p
             from .env import DreamNavEnv
