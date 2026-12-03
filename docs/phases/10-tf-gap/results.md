@@ -79,7 +79,7 @@ E-b 3/1192/0, E-c 2/3497/0, G-E 5/3950/0. No non-finite fallback anywhere. The e
 - **T6 (descriptive, no direction).**
   - G-E vs `gru-B` singles (cross-lineage rule): "no difference shown"; gap −1.3 (G-E ahead), 0 pairings for
     G-E, 1 against (s2: 15 / 5, p 0.041).
-  - E-b vs `gru-B`: gap −7.3, 0 of 3 against → "closed" (s0: 6 / 23, p 0.002 for E-b). As pre-registered,
+  - E-b vs `gru-B`: gap −7.3, 0 of 3 against → would score "closed", descriptive only (s0: 6 / 23, p 0.002 for E-b). As pre-registered,
     this shows nothing about ensembling: E-b's members are already level with `gru-B` as singles (mean 133.3
     vs 133.7).
   - Arm E vs G-E (G-E successes minus each ensemble): E-a 10, E-b −6, E-c 12; arm E mean 5.3.
@@ -96,7 +96,7 @@ E-b 3/1192/0, E-c 2/3497/0, G-E 5/3950/0. No non-finite fallback anywhere. The e
 - It does not show that ensembling reaches GRU arm B. E-a and E-c stop 8.7 and 10.7 successes short. Both
   lose significantly to GRU seed 2 (145 successes) and to no other GRU seed.
 - It shows that a 75-course closed-loop screen ranks seeds 6–11 in roughly the right order on fresh courses
-  (ρ = 0.83). It does not show that screening finds seeds that match the GRU. The selected seeds still trail
+  (ρ = 29/35 ≈ 0.829, exactly at the ≥ 29/35 threshold). It does not show that screening finds seeds that match the GRU. The selected seeds still trail
   by 13.3, with seed 11 (107) carrying most of the significant pairings.
 - `tf-small` remains strongly seed-dependent: 54 to 144 successes over twelve seeds. Only seeds 3 and 4 match
   the GRU mean on their own.
