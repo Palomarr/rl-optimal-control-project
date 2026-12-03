@@ -50,6 +50,8 @@ Review B (pre-clear), R2-#1–#15 (duplicates of A noted).
 - **R2-#9:** refusal-9 pattern `-m dreamnav .*(train-speed|train-bptt|evaluate)`, validated good/bad.
 - **R2-#10** = A#12, plus: `ckpt-final` minute = `wall_seconds/60`, it can only be the second point of a
   crossing; a P-sim seed that never crosses uses its `ckpt-final` minute (`p2` refuses None in P-sim).
+- **Approved 2026-12-03 (user):** Deviations 8 and 9 and the last-3 rule confirmed; added: a seed that never
+  crosses is reported as censored ("≥ N min"), in `score12.py` and results.md.
 - **R2-#11:** T3 two-goals-in-one-point test (`while` mutant); T8 second weighted TD-λ case.
 - **R2-#12:** sparse-fallback throughput rerun (`tput.sh sparse`, `--no-subgoal`).
 - **R2-#13:** the sparse amendment updates `test_phase12_ranges.py` in the same commit.
@@ -2089,7 +2091,9 @@ All under `S12/`. Each script sources `header.inc` and refuses with distinct exi
      - **Crossing:** the first of two consecutive checkpoints of that curve with `gp` ≥ T, at its grid
        minute (`ckpt-final` sits at `wall_seconds`/60 and can only be the second of the pair). A P-wm/B-wm
        seed that never crosses counts as the budget; a P-sim seed that never crosses counts as its
-       `ckpt-final` minute. Primary minutes include setup time (interpreter, data, StartWindows); crossings
+       `ckpt-final` minute. Every such seed is censored: `score12.py` writes `censored: true` for it and
+       results.md reports its time as "≥ N min" (a lower bound, never a measured crossing), and states
+       beside every ratio how many seeds of each arm are censored. Primary minutes include setup time (interpreter, data, StartWindows); crossings
        with setup excluded are reported beside them.
      - **P3:** the headline success on the fresh 150.
      - **P1:** 200× by the §3.4 method.

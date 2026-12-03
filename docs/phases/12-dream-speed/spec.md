@@ -1,6 +1,6 @@
 # Phase 12 — training a policy inside the GRU world model: spec (rev 2, 2026-12-03)
 
-**Draft, not yet approved.** Branch `yikai-dream-speed` from local main b89277b. Never push to origin.
+**Approved by the user 2026-12-03 (see Decisions 2026-12-03).** Branch `yikai-dream-speed` from local main b89277b. Never push to origin.
 - Rev 2 folds the adversarial review (§9).
 - The main changes are: subgoals are recomputed inside the dream from the course's A* path; the target and
   crossing rule are smoothed; both arms get identical PPO update settings on the same device; and observation
