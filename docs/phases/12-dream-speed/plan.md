@@ -65,7 +65,7 @@ Nothing was rejected.
 
 | Task | What | Owner | Status |
 |---|---|---|---|
-| T0 | Baselines, p12 script skeleton, qwen_run validation, goldens | Claude | todo |
+| T0 | Baselines, p12 script skeleton, qwen_run validation, goldens | Claude | done 2026-12-03: 743 passed; ruff 195 (174 dreamnav+tests; cli 4, evaluate 3, route_subgoals 0, data 1, train 2); SB3 2.9.2 / gymnasium 1.4.0 / torch 2.15.0+cu132; qwen_run no-op 0, parked dir 3, pre-changed probe 3, tamper 5; goldens `~/dreamnav-golden/p12/{gru-B,ppo}`; golden_same good 0, flip 1, move 1 (both goldens); metric means PPO 0.2328 / A 0.4499 (75 each) |
 | T10 | (runs second) predictions.md Part 21 + span 1420000–1420149 registered (planned-ranges.json, seed-ranges.md, test) | Claude | todo |
 | T1 | Recorded reward fixture + `dream.py` pure functions (reward, plausibility, batched subgoal) | test Claude / code Qwen | todo |
 | T2 | `StartWindows` + `DreamVecEnv` + SB3 contract + `dream_replay` + CLI `dream-replay`; smoke D0 on 200 windows | test Claude / code Qwen | todo |
@@ -85,7 +85,7 @@ Nothing was rejected.
 | T17 | Fresh flights, offset 420000 (final checkpoint per arm/seed + `mpc` + `mpc+subgoal` GRU seed 0) | Claude | todo |
 | T18 | Score, results.md, P0–P7 verdicts, full gates, merge to local main, handoff | Claude | todo |
 | PRED | Part 21 commit SHA (must be an ancestor of every smoke, S0/D0 and flight run) | — | — |
-| RED | per-task red-run record: `T<n>: <k> failed, <m> passed @ <sha>` | — | — |
+| RED | per-task red-run record: `T<n>: <k> failed, <m> passed @ <sha>` | — | T0: 0 failed, 743 passed @ 085cb02 |
 
 ## Order and drop rule
 
