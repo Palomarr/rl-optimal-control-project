@@ -128,6 +128,15 @@ def _main():
                            help="Calibrate on teacher-forced one-step logits (default) or on the planner's imagined steps")
     calibrate.add_argument("--dedupe", action="store_true",
                            help="Planner regime: weight each real transition once (1 / number of anchors that contain it)")
+    replay = sub.add_parser("dream-replay", help="D0: replay logged actions inside the world model")
+    environment_args(replay)
+    replay.add_argument("--world", required=True)
+    replay.add_argument("--data", nargs="+", required=True)
+    replay.add_argument("--windows", type=int, default=2000)
+    replay.add_argument("--seed", type=int, default=0)
+    replay.add_argument("--device", default="cuda")
+    replay.add_argument("--no-subgoal", action="store_true")
+    replay.add_argument("--output", required=True)
     args = parser.parse_args()
     started = time.perf_counter()
     print("Loading PyTorch... Please wait; first startup can take longer.", file=sys.stderr, flush=True)
@@ -219,6 +228,22 @@ def _main():
                 raise ValueError("--regime planner applies to --world only, not to --ensemble.")
             else:
                 result = ensemble_threshold(args.ensemble, args.data, args.output)
+        elif args.command == "dream-replay":
+            import hashlib
+
+            from .dream import StartWindows, dream_replay
+            from .model import checkpoint_calibration, load_world_model
+            replay_started = time.perf_counter()
+            world, checkpoint = load_world_model(args.world, args.device)
+            calibration = checkpoint_calibration(checkpoint)[:2]
+            built = time.perf_counter()
+            windows = StartWindows(args.data, subgoal=not args.no_subgoal)
+            windows_seconds = time.perf_counter() - built
+            result = dream_replay(world, windows, config, n_windows=args.windows, seed=args.seed,
+                                  calibration=calibration, subgoal=not args.no_subgoal, device=args.device)
+            result.update(world=args.world, world_sha256=hashlib.sha256(Path(args.world).read_bytes()).hexdigest(),
+                          windows_seconds=windows_seconds, seconds=time.perf_counter() - replay_started)
+            save_json(args.output, result)
         else:
             result = smoke_run(args.output)
         print(json.dumps(result, indent=2), flush=True)
