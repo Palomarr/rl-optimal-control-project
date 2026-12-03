@@ -11,7 +11,7 @@ burst (see "Rev 3" at the end).** State lives in the status table; update it in 
 
 | Task | What | Owner | Status |
 |---|---|---|---|
-| T0 | Baseline suite count, `_scripts/p11` set-up, `qwen_run.sh` re-validated, goldens + E-a smoke reference at HEAD | Claude | todo |
+| T0 | Baseline suite count, `_scripts/p11` set-up, `qwen_run.sh` re-validated, goldens + E-a smoke reference at HEAD | Claude | **done** 2026-12-02 at `5ffc265` (rev 3): suite **707 passed**; `p11-parked` empty; sentinel sha256 (E-a ensemble.json) `2420c548df8dbd330f8e2a5bb149df9d5430940bef5f13cee8f28e6df7bc6f89`; `qwen_run.sh` good→0 (restored, sentinel same), bad.sh→5 (names README.md; restored byte-exact), bad_runs.sh→5 (quarantined, removed), WSL `dreamnav` probe→3 (nothing moved), TERM after parking→143 (restored); `unpark.sh` none→0, runs parked→0 (restored), parked+present→4; members E-a/E-c/G-E equal, swapped E-a→1; goldens `gru-B-head`=`$G10/gru-B-final`, `tfs-head`=`$G10/tfs-final`, flips fail on `success`; E-a ref `~/p11-smoke/ref/ens-a` = `~/p10-smoke/fly/ens-a-B` (episodes 5 rows, steps.csv 985 rows), `fallbacks_no_valid` 0,0,2,243,0; `prefix_check.py` self→0 (first_zero_step none,none,25,144,none), change before first zero→1, at first zero→0 |
 | T1 | Tiered validity quorum (`valid_quorum`), `quorum_rescues`; smokes 1–3 + goldens — **riskiest** | tests/smokes Claude, code Qwen | todo |
 | T2 | D0 per-member validity stats (`--validity-stats`, `validity.csv`); smoke 4 | tests/smokes Claude, code Qwen | todo |
 | T3 | Best-by-mean-score fallback comparator (`--fallback-action best-mean`, rev 3); smoke 8 | tests/smokes Claude, code Qwen | todo |
