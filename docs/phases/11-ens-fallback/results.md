@@ -11,7 +11,8 @@ predictions `predictions.md` Part 20 (`PRED` 3cc2a0c). Scores: `artifacts/score.
 is **false** (F2 failed); so "…and closes the gap" is **false** as a compound, even though F3 held.
 
 - All 13 AND timeouts on the fresh span are gone under Ksel (K = 1): 13 → 0, and "no valid candidate"
-  fallbacks fall from 8468 to 34 (F1 held). 10 of the 13 lock courses become successes, 3 become collisions.
+  fallbacks fall from 8468 to 34 (F1 held). 10 of the 13 AND timeout courses become successes, 3 become
+  collisions (12 of them are locks by §3.5's ≥ 100 no-valid steps: 9 S / 3 C).
 - The net success gain is only 4 (F2 needs ≥ 6.5): Ksel collides more often on courses AND already flew
   (summed collisions 37 → 46). No ensemble loses significantly to its AND flight.
 - E-c, the only ensemble not already "gap closed" against `gru-B` on this span, is closed under Ksel (gap
@@ -37,12 +38,16 @@ is **false** (F2 failed); so "…and closes the gap" is **false** as a compound,
 
 ## 3. Flights (success / collision / timeout of 150)
 
-| flight | AND | Ksel (K = 1) | AND lock courses → Ksel S / C / T | rescues / (rescues + no-valid) |
+| flight | AND | Ksel (K = 1) | AND timeout courses → Ksel S / C / T | rescues / (rescues + no-valid) |
 |---|---|---|---|---|
 | E-a (`tf-small` s0–2) | 134 / 14 / 2 | 132 / 18 / 0 | 2 → 2 / 0 / 0 | 239 / 248 |
 | E-c (`tf-small` s6–8) | 124 / 17 / 9 | 131 / 19 / 0 | 9 → 7 / 2 / 0 | 289 / 302 |
 | G-E (GRU s0–2) | 142 / 6 / 2 | 141 / 9 / 0 | 2 → 1 / 1 / 0 | 359 / 371 |
 | **sum** | 400 / 37 / 13 | 404 / 46 / 0 | 13 → 10 / 3 / 0 | |
+
+The timeout-course column is `score.json`'s `and_lock_courses` (every AND timeout). By §3.5's lock definition
+(timeout with ≥ 100 no-valid steps) E-c has 8 locks, not 9: course 1410126 timed out with 84 no-valid steps;
+the 12 locks go 9 S / 3 C under Ksel.
 
 `gru-B` singles: s0 128 / 22 / 0, s1 138 / 12 / 0, s2 141 / 9 / 0 (mean 135.7).
 
@@ -63,13 +68,13 @@ No non-finite fallback anywhere.
 - **F4 (mechanism, D0 on spent courses): held.** `n_any` ≥ 1 at E-a 4089/4109 = 0.995 and G-E
   3929/3950 = 0.995 of no-valid steps (≥ 0.8).
 - **F5 (descriptive).**
-  - G-E Ksel vs `gru-B` (cross-lineage rule): gap −5.3 (G-E Ksel ahead), 0 pairings against; 1 for G-E Ksel
-    (vs s0: 6 / 19, p 0.015), s1 10 / 7 → p 0.63, s2 8 / 8 → p 1.0.
+  - G-E Ksel vs `gru-B` (cross-lineage rule): gap −5.3 (G-E Ksel ahead), 0 pairings against; 1 for G-E Ksel.
+    G-E-Ksel-only / `gru-B`-only: s0 19 / 6 (p 0.015), s1 10 / 7 (p 0.63), s2 8 / 8 (p 1.0).
   - `fallbacks_risk` Ksel − AND: E-a 0, E-c +4, G-E −1.
   - Collisions AND → Ksel: E-a 14 → 18, E-c 17 → 19, G-E 6 → 9.
   - Rescue rate `quorum_rescues / (quorum_rescues + fallbacks_no_valid)`: 0.96, 0.96, 0.97 (§3).
-  - Collisions on the AND lock courses under Ksel: 3 of 13 (E-c 2, G-E 1).
-  - D0 (spent span, T8): `lidar_low` is ≈ 95–100 % of member rejections; `n_two` E-a 3322/4109, E-c
+  - Collisions on the AND timeout courses under Ksel: 3 of 13 (E-c 2, G-E 1).
+  - D0 (spent span, T8): `lidar_low` is ≈ 93–100 % of member rejections (E-a pooled 94.9 %); `n_two` E-a 3322/4109, E-c
     1213/3497, G-E 2329/3950; E-c `n_any` 1755/3497 = 0.50; locks E-a 8, E-c 6, G-E 5.
 - **F6 (comparator, spent span, E-a + E-c): inconclusive.** removed_k = 15 − 0 = 15; removed_fb = 15 − 1 =
   14. Neither 14 ≥ 15 ("movement suffices") nor 2 × 14 ≤ 15 ("favours aggregation"). FB S/C/T: E-a
@@ -84,15 +89,19 @@ No non-finite fallback anywhere.
 
 ## 5. What this does and does not show
 
-- It shows that the ensembles' long "no valid candidate" streaks are an aggregation effect: at 99.5 % of
-  those steps at least one member accepted a candidate (F4), and accepting a candidate that one member finds
-  valid (K = 1, only where AND finds none) ends every lock on the fresh span (F1).
-- It does not show that the quorum is free. Most lock courses become successes (10 of 13), but the Ksel
-  flights collide more elsewhere (+9 collisions summed), so the net gain is 4, not the ≥ 6.5 predicted.
-  Ksel is not significantly worse than AND for any ensemble either; the cost is small and not localised.
+- For E-a and G-E it shows that the long "no valid candidate" streaks are an aggregation effect: at 99.5 %
+  of those steps at least one member accepted a candidate (F4). For E-c, which has the most locks, that
+  share is only 0.50 (D0, descriptive). Accepting a candidate that one member finds valid (K = 1, only
+  where AND finds none) ends every AND timeout on the fresh span (F1).
+- It does not show that the quorum is free. Most AND timeout courses become successes (10 of 13), but
+  the Ksel flights also collide on courses AND flew: summed collisions rise by 9, 6 of them off the timeout
+  courses (24 new collisions on courses AND succeeded on, 18 AND collisions avoided). So the net gain is 4,
+  not the ≥ 6.5 predicted. Ksel is not significantly worse than AND for any ensemble.
 - It does not show that member-validity aggregation is what matters. Flying the best-mean finite candidate
   with plausibility ignored (FB) removes 14 of the 15 timeouts the quorum removes on the spent span, with
-  similar collisions (FB 42, K1 41, AND 37). Leaving hover appears to be most of the effect.
+  similar collisions (FB 42, K1 41, AND 37). The F6 label is "inconclusive", not "movement suffices", and
+  FB is not "any movement": it ignores plausibility and its candidate pool overlaps K1's (Q5 rev 3). The
+  phase therefore cannot separate member-validity aggregation from flying some finite non-hover candidate.
 - E-c closes the gap under Ksel on this span, but E-a's AND flight was already closed here (1.7 vs 8.7 in
   phase 10). This span is easier for the ensembles than phase 10's, so the F3 result is a single-span read.
 - G-E Ksel (141) is level with or ahead of the GRU singles (one pairing significant for it). The GRU

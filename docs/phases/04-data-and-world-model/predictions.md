@@ -1593,8 +1593,8 @@ stated, the rule is revised before Part 20 is committed.
   none significant).
 - F3: held — target E-c only (E-a AND already closed, gap 1.7); E-c gap 11.7 (AND) → 4.7 (Ksel), closed.
 - F4: held — `n_any` ≥ 1 at E-a 0.995, G-E 0.995 of no-valid steps.
-- F5 (descriptive): G-E Ksel vs `gru-B` gap −5.3, 0 against, 1 for (s0 6 / 19, p 0.015); collisions AND →
-  Ksel 14 → 18, 17 → 19, 6 → 9; lock courses 13 → 10 S / 3 C; rescue rates 239/248, 289/302, 359/371.
+- F5 (descriptive): G-E Ksel vs `gru-B` gap −5.3, 0 against, 1 for (s0 G-E-Ksel-only / `gru-B`-only 19 / 6, p 0.015); collisions AND →
+  Ksel 14 → 18, 17 → 19, 6 → 9; AND timeout courses 13 → 10 S / 3 C (12 locks by §3.5: 9 S / 3 C); rescue rates 239/248, 289/302, 359/371.
 - F6 (descriptive): **inconclusive** — removed_k 15, removed_fb 14 (FB E-a 127 / 23 / 0, E-c 130 / 19 / 1).
 - AND aggregation causes the locks: **true**. Relaxing aggregation removes the locks at no collision cost:
   **false** (F2). …and closes the gap: **false**.
