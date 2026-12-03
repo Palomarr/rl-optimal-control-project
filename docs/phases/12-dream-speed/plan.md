@@ -84,7 +84,7 @@ Nothing was rejected.
 | T16 | Checkpoint flights on C (every grid + final checkpoint, every run) | Claude | todo |
 | T17 | Fresh flights, offset 420000 (final checkpoint per arm/seed + `mpc` + `mpc+subgoal` GRU seed 0) | Claude | todo |
 | T18 | Score, results.md, P0–P7 verdicts, full gates, merge to local main, handoff | Claude | todo |
-| PRED | Part 21 commit SHA (must be an ancestor of every smoke, S0/D0 and flight run) | — | — |
+| PRED | Part 21 commit SHA (must be an ancestor of every smoke, S0/D0 and flight run) | — | 358e1d3a41057de93555482f18f175339274e4fe (also `S12/PRED`) |
 | RED | per-task red-run record: `T<n>: <k> failed, <m> passed @ <sha>` | — | T0: 0 failed, 743 passed @ 085cb02; T10: 1 failed, 0 passed (test_phase12_ranges.py only) @ 54d5bf4 |
 
 ## Order and drop rule
