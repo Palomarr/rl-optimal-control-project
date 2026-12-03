@@ -75,7 +75,8 @@ test -e $SM/fly/ens-a-AND && { echo "FAIL $SM/fly/ens-a-AND already exists"; bad
 mkdir -p $SM/fly/ens-a-AND
 want "fly refuses existing output" 3 env SMOKE=1 bash "$S/fly.sh" ens-a-AND
 rmdir $SM/fly/ens-a-AND
-want "fly refuses PRED NONE" 6 env SMOKE=1 bash "$S/fly.sh" ens-a-AND
+if grep -q '^PRED=NONE$' "$S/pred.inc"; then want "fly refuses PRED NONE" 6 env SMOKE=1 bash "$S/fly.sh" ens-a-AND
+else echo "note PRED set (T7): PRED-NONE case retired; fake-PRED cases below still refuse"; fi
 FAKE=$(git commit-tree $(git hash-object -t tree /dev/null) -m "p11 fake PRED (parentless, known-bad)")
 want "fly refuses fake PRED (parentless commit)" 6 env SMOKE=1 P11_KGB=1 P11_FAKE_PRED=$FAKE bash "$S/fly.sh" ens-a-AND
 want "fly refuses fake PRED = HEAD" 6 env SMOKE=1 P11_KGB=1 P11_FAKE_PRED=$(git rev-parse HEAD) bash "$S/fly.sh" ens-a-AND
