@@ -1,0 +1,484 @@
+{
+ "pred": "3cc2a0c7d49d945257b7ee94fc9282a354dd631d",
+ "root": "runs/phase11/d0",
+ "flights": {
+  "E-a": "ens-a-D0",
+  "E-c": "ens-c-D0",
+  "G-E": "gru-ens-D0"
+ },
+ "d0b": {
+  "ea": {
+   "frac": "4089/4109",
+   "value": 0.9951326356777804
+  },
+  "passes": true
+ },
+ "f4": {
+  "ea": {
+   "frac": "4089/4109",
+   "value": 0.9951326356777804
+  },
+  "ge": {
+   "frac": "3929/3950",
+   "value": 0.9946835443037975
+  },
+  "holds": true
+ },
+ "per_flight": {
+  "E-a": {
+   "no_valid_steps": 4109,
+   "candidates_per_step_per_member": 512,
+   "n_any_fraction": {
+    "frac": "4089/4109",
+    "value": 0.9951326356777804
+   },
+   "n_two_fraction": {
+    "frac": "3322/4109",
+    "value": 0.808469213920662
+   },
+   "members": {
+    "m0": {
+     "rejected": 1626518,
+     "nonfinite": 0,
+     "nonfinite_share_of_rejected": 0.0,
+     "goal_jump_incl_nonfinite": 0,
+     "speed_incl_nonfinite": 0,
+     "lidar_low_incl_nonfinite": 1593731,
+     "lidar_high_incl_nonfinite": 39907,
+     "goal_jump_incl_nonfinite_share_of_rejected": 0.0,
+     "speed_incl_nonfinite_share_of_rejected": 0.0,
+     "lidar_low_incl_nonfinite_share_of_rejected": 0.9798422150876904,
+     "lidar_high_incl_nonfinite_share_of_rejected": 0.024535234162794385,
+     "hover_valid_steps": 1317,
+     "hover_fail_k": {
+      "-1": 1317,
+      "0": 1,
+      "1": 30,
+      "2": 742,
+      "3": 137,
+      "4": 631,
+      "5": 668,
+      "6": 141,
+      "7": 140,
+      "8": 284,
+      "9": 18
+     },
+     "share_of_all_member_rejections": 0.3622055345016717
+    },
+    "m1": {
+     "rejected": 810086,
+     "nonfinite": 0,
+     "nonfinite_share_of_rejected": 0.0,
+     "goal_jump_incl_nonfinite": 0,
+     "speed_incl_nonfinite": 0,
+     "lidar_low_incl_nonfinite": 754292,
+     "lidar_high_incl_nonfinite": 71387,
+     "goal_jump_incl_nonfinite_share_of_rejected": 0.0,
+     "speed_incl_nonfinite_share_of_rejected": 0.0,
+     "lidar_low_incl_nonfinite_share_of_rejected": 0.9311258310846009,
+     "lidar_high_incl_nonfinite_share_of_rejected": 0.0881227425236333,
+     "hover_valid_steps": 3089,
+     "hover_fail_k": {
+      "-1": 3089,
+      "0": 1,
+      "1": 21,
+      "2": 36,
+      "3": 33,
+      "4": 29,
+      "5": 475,
+      "6": 63,
+      "7": 199,
+      "8": 80,
+      "9": 83
+     },
+     "share_of_all_member_rejections": 0.1803961792137076
+    },
+    "m2": {
+     "rejected": 2053990,
+     "nonfinite": 0,
+     "nonfinite_share_of_rejected": 0.0,
+     "goal_jump_incl_nonfinite": 0,
+     "speed_incl_nonfinite": 0,
+     "lidar_low_incl_nonfinite": 1911816,
+     "lidar_high_incl_nonfinite": 203100,
+     "goal_jump_incl_nonfinite_share_of_rejected": 0.0,
+     "speed_incl_nonfinite_share_of_rejected": 0.0,
+     "lidar_low_incl_nonfinite_share_of_rejected": 0.9307815520036612,
+     "lidar_high_incl_nonfinite_share_of_rejected": 0.09888071509598391,
+     "hover_valid_steps": 46,
+     "hover_fail_k": {
+      "-1": 46,
+      "0": 2,
+      "1": 38,
+      "2": 1060,
+      "3": 1068,
+      "4": 1429,
+      "5": 302,
+      "6": 128,
+      "7": 18,
+      "8": 13,
+      "9": 5
+     },
+     "share_of_all_member_rejections": 0.4573982862846207
+    }
+   },
+   "terms": {
+    "rejected": 4490594,
+    "nonfinite": 0,
+    "nonfinite_share_of_rejected": 0.0,
+    "goal_jump_incl_nonfinite": 0,
+    "speed_incl_nonfinite": 0,
+    "lidar_low_incl_nonfinite": 4259839,
+    "lidar_high_incl_nonfinite": 314394,
+    "goal_jump_incl_nonfinite_share_of_rejected": 0.0,
+    "speed_incl_nonfinite_share_of_rejected": 0.0,
+    "lidar_low_incl_nonfinite_share_of_rejected": 0.9486137023298031,
+    "lidar_high_incl_nonfinite_share_of_rejected": 0.07001167328865625
+   },
+   "hover_all_members_k0_steps": 0,
+   "locks": [
+    {
+     "layout_id": 1400024,
+     "no_valid": 391,
+     "start_step": 282,
+     "trailing_run": 318
+    },
+    {
+     "layout_id": 1400062,
+     "no_valid": 472,
+     "start_step": 129,
+     "trailing_run": 471
+    },
+    {
+     "layout_id": 1400066,
+     "no_valid": 531,
+     "start_step": 69,
+     "trailing_run": 531
+    },
+    {
+     "layout_id": 1400072,
+     "no_valid": 464,
+     "start_step": 136,
+     "trailing_run": 464
+    },
+    {
+     "layout_id": 1400084,
+     "no_valid": 375,
+     "start_step": 246,
+     "trailing_run": 354
+    },
+    {
+     "layout_id": 1400113,
+     "no_valid": 305,
+     "start_step": 295,
+     "trailing_run": 305
+    },
+    {
+     "layout_id": 1400126,
+     "no_valid": 430,
+     "start_step": 329,
+     "trailing_run": 271
+    },
+    {
+     "layout_id": 1400135,
+     "no_valid": 487,
+     "start_step": 113,
+     "trailing_run": 487
+    }
+   ]
+  },
+  "E-c": {
+   "no_valid_steps": 3497,
+   "candidates_per_step_per_member": 512,
+   "n_any_fraction": {
+    "frac": "135/269",
+    "value": 0.5018587360594795
+   },
+   "n_two_fraction": {
+    "frac": "1213/3497",
+    "value": 0.34686874463826134
+   },
+   "members": {
+    "m0": {
+     "rejected": 1470152,
+     "nonfinite": 0,
+     "nonfinite_share_of_rejected": 0.0,
+     "goal_jump_incl_nonfinite": 0,
+     "speed_incl_nonfinite": 0,
+     "lidar_low_incl_nonfinite": 1465894,
+     "lidar_high_incl_nonfinite": 4473,
+     "goal_jump_incl_nonfinite_share_of_rejected": 0.0,
+     "speed_incl_nonfinite_share_of_rejected": 0.0,
+     "lidar_low_incl_nonfinite_share_of_rejected": 0.9971037008418178,
+     "lidar_high_incl_nonfinite_share_of_rejected": 0.003042542539819012,
+     "hover_valid_steps": 518,
+     "hover_fail_k": {
+      "-1": 518,
+      "0": 1,
+      "1": 31,
+      "2": 1532,
+      "3": 735,
+      "4": 37,
+      "5": 19,
+      "6": 481,
+      "7": 20,
+      "8": 98,
+      "9": 25
+     },
+     "share_of_all_member_rejections": 0.2958077906911468
+    },
+    "m1": {
+     "rejected": 1742112,
+     "nonfinite": 0,
+     "nonfinite_share_of_rejected": 0.0,
+     "goal_jump_incl_nonfinite": 0,
+     "speed_incl_nonfinite": 0,
+     "lidar_low_incl_nonfinite": 1738046,
+     "lidar_high_incl_nonfinite": 4542,
+     "goal_jump_incl_nonfinite_share_of_rejected": 0.0,
+     "speed_incl_nonfinite_share_of_rejected": 0.0,
+     "lidar_low_incl_nonfinite_share_of_rejected": 0.9976660513216142,
+     "lidar_high_incl_nonfinite_share_of_rejected": 0.002607180250179093,
+     "hover_valid_steps": 37,
+     "hover_fail_k": {
+      "-1": 37,
+      "1": 894,
+      "2": 814,
+      "3": 192,
+      "4": 940,
+      "5": 136,
+      "6": 185,
+      "7": 253,
+      "8": 24,
+      "9": 22
+     },
+     "share_of_all_member_rejections": 0.35052858606221343
+    },
+    "m2": {
+     "rejected": 1757693,
+     "nonfinite": 0,
+     "nonfinite_share_of_rejected": 0.0,
+     "goal_jump_incl_nonfinite": 0,
+     "speed_incl_nonfinite": 0,
+     "lidar_low_incl_nonfinite": 1753078,
+     "lidar_high_incl_nonfinite": 10316,
+     "goal_jump_incl_nonfinite_share_of_rejected": 0.0,
+     "speed_incl_nonfinite_share_of_rejected": 0.0,
+     "lidar_low_incl_nonfinite_share_of_rejected": 0.9973743992836064,
+     "lidar_high_incl_nonfinite_share_of_rejected": 0.005869056769299303,
+     "hover_valid_steps": 56,
+     "hover_fail_k": {
+      "-1": 56,
+      "0": 2,
+      "1": 28,
+      "2": 909,
+      "3": 450,
+      "4": 1174,
+      "5": 780,
+      "6": 73,
+      "7": 11,
+      "8": 9,
+      "9": 5
+     },
+     "share_of_all_member_rejections": 0.35366362324663975
+    }
+   },
+   "terms": {
+    "rejected": 4969957,
+    "nonfinite": 0,
+    "nonfinite_share_of_rejected": 0.0,
+    "goal_jump_incl_nonfinite": 0,
+    "speed_incl_nonfinite": 0,
+    "lidar_low_incl_nonfinite": 4957018,
+    "lidar_high_incl_nonfinite": 19331,
+    "goal_jump_incl_nonfinite_share_of_rejected": 0.0,
+    "speed_incl_nonfinite_share_of_rejected": 0.0,
+    "lidar_low_incl_nonfinite_share_of_rejected": 0.9973965569521024,
+    "lidar_high_incl_nonfinite_share_of_rejected": 0.003889570875562907
+   },
+   "hover_all_members_k0_steps": 0,
+   "locks": [
+    {
+     "layout_id": 1400004,
+     "no_valid": 555,
+     "start_step": 45,
+     "trailing_run": 555
+    },
+    {
+     "layout_id": 1400070,
+     "no_valid": 432,
+     "start_step": 202,
+     "trailing_run": 398
+    },
+    {
+     "layout_id": 1400129,
+     "no_valid": 475,
+     "start_step": 125,
+     "trailing_run": 475
+    },
+    {
+     "layout_id": 1400138,
+     "no_valid": 548,
+     "start_step": 52,
+     "trailing_run": 548
+    },
+    {
+     "layout_id": 1400139,
+     "no_valid": 539,
+     "start_step": 63,
+     "trailing_run": 537
+    },
+    {
+     "layout_id": 1400149,
+     "no_valid": 585,
+     "start_step": 15,
+     "trailing_run": 585
+    }
+   ]
+  },
+  "G-E": {
+   "no_valid_steps": 3950,
+   "candidates_per_step_per_member": 512,
+   "n_any_fraction": {
+    "frac": "3929/3950",
+    "value": 0.9946835443037975
+   },
+   "n_two_fraction": {
+    "frac": "2329/3950",
+    "value": 0.5896202531645569
+   },
+   "members": {
+    "m0": {
+     "rejected": 1956971,
+     "nonfinite": 0,
+     "nonfinite_share_of_rejected": 0.0,
+     "goal_jump_incl_nonfinite": 0,
+     "speed_incl_nonfinite": 0,
+     "lidar_low_incl_nonfinite": 1953617,
+     "lidar_high_incl_nonfinite": 3908,
+     "goal_jump_incl_nonfinite_share_of_rejected": 0.0,
+     "speed_incl_nonfinite_share_of_rejected": 0.0,
+     "lidar_low_incl_nonfinite_share_of_rejected": 0.9982861268766885,
+     "lidar_high_incl_nonfinite_share_of_rejected": 0.001996963674985475,
+     "hover_valid_steps": 462,
+     "hover_fail_k": {
+      "-1": 462,
+      "0": 24,
+      "1": 1423,
+      "2": 861,
+      "3": 370,
+      "4": 425,
+      "5": 353,
+      "6": 25,
+      "7": 4,
+      "8": 2,
+      "9": 1
+     },
+     "share_of_all_member_rejections": 0.36250978300031766
+    },
+    "m1": {
+     "rejected": 2008102,
+     "nonfinite": 0,
+     "nonfinite_share_of_rejected": 0.0,
+     "goal_jump_incl_nonfinite": 0,
+     "speed_incl_nonfinite": 0,
+     "lidar_low_incl_nonfinite": 2004281,
+     "lidar_high_incl_nonfinite": 4141,
+     "goal_jump_incl_nonfinite_share_of_rejected": 0.0,
+     "speed_incl_nonfinite_share_of_rejected": 0.0,
+     "lidar_low_incl_nonfinite_share_of_rejected": 0.9980972082095432,
+     "lidar_high_incl_nonfinite_share_of_rejected": 0.0020621462455592396,
+     "hover_valid_steps": 60,
+     "hover_fail_k": {
+      "-1": 60,
+      "0": 2,
+      "1": 473,
+      "2": 2857,
+      "3": 264,
+      "4": 229,
+      "5": 24,
+      "6": 16,
+      "7": 14,
+      "8": 6,
+      "9": 5
+     },
+     "share_of_all_member_rejections": 0.3719813018499017
+    },
+    "m2": {
+     "rejected": 1433322,
+     "nonfinite": 0,
+     "nonfinite_share_of_rejected": 0.0,
+     "goal_jump_incl_nonfinite": 0,
+     "speed_incl_nonfinite": 0,
+     "lidar_low_incl_nonfinite": 1429321,
+     "lidar_high_incl_nonfinite": 5137,
+     "goal_jump_incl_nonfinite_share_of_rejected": 0.0,
+     "speed_incl_nonfinite_share_of_rejected": 0.0,
+     "lidar_low_incl_nonfinite_share_of_rejected": 0.9972085825794902,
+     "lidar_high_incl_nonfinite_share_of_rejected": 0.0035839818268330495,
+     "hover_valid_steps": 1537,
+     "hover_fail_k": {
+      "-1": 1537,
+      "0": 15,
+      "1": 51,
+      "2": 307,
+      "3": 264,
+      "4": 559,
+      "5": 410,
+      "6": 361,
+      "7": 180,
+      "8": 175,
+      "9": 91
+     },
+     "share_of_all_member_rejections": 0.26550891514978064
+    }
+   },
+   "terms": {
+    "rejected": 5398395,
+    "nonfinite": 0,
+    "nonfinite_share_of_rejected": 0.0,
+    "goal_jump_incl_nonfinite": 0,
+    "speed_incl_nonfinite": 0,
+    "lidar_low_incl_nonfinite": 5387219,
+    "lidar_high_incl_nonfinite": 13186,
+    "goal_jump_incl_nonfinite_share_of_rejected": 0.0,
+    "speed_incl_nonfinite_share_of_rejected": 0.0,
+    "lidar_low_incl_nonfinite_share_of_rejected": 0.9979297550475651,
+    "lidar_high_incl_nonfinite_share_of_rejected": 0.002442577840265486
+   },
+   "hover_all_members_k0_steps": 0,
+   "locks": [
+    {
+     "layout_id": 1400011,
+     "no_valid": 471,
+     "start_step": 130,
+     "trailing_run": 470
+    },
+    {
+     "layout_id": 1400022,
+     "no_valid": 532,
+     "start_step": 415,
+     "trailing_run": 185
+    },
+    {
+     "layout_id": 1400054,
+     "no_valid": 501,
+     "start_step": 590,
+     "trailing_run": 2
+    },
+    {
+     "layout_id": 1400055,
+     "no_valid": 488,
+     "start_step": 589,
+     "trailing_run": 11
+    },
+    {
+     "layout_id": 1400057,
+     "no_valid": 496,
+     "start_step": 106,
+     "trailing_run": 494
+    }
+   ]
+  }
+ }
+}
