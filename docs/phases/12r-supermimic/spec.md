@@ -413,3 +413,19 @@ The torch analytic layer (lidar, clearance, reward, termination, subgoal advance
 - Part 1 additionally requires the E1–E6 gate (§P1.3).
 - Ruff must be clean on new files; touched files must not exceed their baselines.
 - Regression guard: the `DreamNavEnv` reward, observation and termination stay byte-identical on a fixed seeded episode, compared before and after the phase. The env gains only the state extract/restore methods. The R4 reset sampler lives in the GPU simulator, not in `DreamNavEnv`.
+
+## 11. Amendment after phase 13 (2026-12-04, before any Part 2 measurement)
+
+Phase 13 (`docs/phases/13-frozen-gru-speed/results.md` on main 331370e) does not stop 12r. It raises the bar, settles one arm question, and adds a cheap pre-check. Decisions below are the user's (2026-12-04).
+
+**What phase 13 supports.** Analytic collision (§P1.2): the frozen GRU's imagined world crashed 6.3× less often than real flights (D0), and both model-trained arms collided far more than P-sim (P10). Online refit (§3): B-wm peaked early and then collapsed against a frozen model. S-mlp vs S-gru (§4) stays the test that matters: D1 showed hidden-state drift alone does not explain the collapse (P-wm drifted as far without collapsing), so whether backprop through a recurrent state is the problem is still open, and only this comparison answers it.
+
+**What it makes harder.** P-sim reaches the target in 7–10 min, so a speed gain must beat that including model fitting and data collection. P-gpu (§4) also gets the GPU simulator's speed-up, so the model's advantage depends on the model being much faster than the GPU simulator; with simple drone dynamics that gap may be small.
+
+**A1. Pre-registered throughput pre-check (before Part 2).** Once the GPU simulator steps (Part 1 T15 throughput, §P1.3), measure transitions/s for (a) `GpuSim` and (b) the S-mlp W1 dynamics network (§3, forward only, same device, same dtype as Part 2 training) at the same batch size B = 4096 (P6), same warm-up and timing method. Rule, fixed now: **if (b)/(a) ≥ 10, Part 2 proceeds; if (b)/(a) < 10, 12r is reported as a design study** (Part 1 results plus this measurement) and Part 2 is not run for a speed claim. No grey zone. The ratio, both rates and the exact settings are recorded in the results.
+
+**A2. No PPO-in-model arm.** 12r has none (§4) and none is added. Phase 13 P5: PPO's own updates took 82% of P-wm's wall-clock, so a faster environment barely helps PPO. SuperMimic's gain comes from backprop needing far fewer imagined steps, so the speed claim rests on S-mlp and S-gru; any PPO-in-model number that appears (e.g. cited from phase 13) is reference only.
+
+**A3. Open item for the Part 2 spec: task setting.** With route subgoals PPO reaches gp .94 in about 10 min; without them it never learned. Neither leaves much room to show a speed-up. Before Part 2 is specced, pick a target or setting where P-sim is slow but eventually succeeds. Not decided here.
+
+**A4. Final-test span replaced.** §5 and §6 name 1420000–1420149 as the never-flown final-test span. Phase 13 flew it (all 150 courses, T7/T9), so it is spent. The 12r final-test span becomes **1430000–1430149** (unused on main and this branch; next block in the per-phase pattern). §5 "Final test", §6 predictions 2, 4 and 5, and plan-part1 T0's range row are read with this span; the range is registered in `data/planned-ranges.json` when Part 2's plan is written.
