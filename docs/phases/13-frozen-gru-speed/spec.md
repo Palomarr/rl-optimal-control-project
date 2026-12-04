@@ -65,8 +65,17 @@ All arms are then judged on real PyBullet flights on one shared fresh course set
 ### 3.1 Framing correction
 - B-wm is relabelled **"BPTT through the frozen GRU"**: a deterministic policy, analytic gradients over H = 16
   imagined steps, a TD(λ) critic and no model refit. Phase 13 claims to reproduce **no paper**.
-- `results.md` carries one line on how B-wm differs from SuperMimic: H 16 vs 32, no online refit, a frozen GRU
-  trained offline on data from other controllers. Phase 12r is the faithful attempt.
+- `results.md` carries a short note on how B-wm differs from SuperMimic. Phase 12r is the faithful attempt.
+  - **Model structure (user, 2026-12-04).** SuperMimic's model is an MLP whose output *is* the predicted next
+    state: the only thing carried between imagined steps is a physical state. Our GRU carries a 128-d hidden state
+    h alongside its predicted observation, so BPTT gradients flow through h as well. The policy can therefore steer
+    h into regions no real trajectory visits, and exploit the frozen model through a channel that has no physical
+    meaning.
+  - **Training regime:** H 16 vs 32; no online refit; the GRU is frozen and trained offline on data from other
+    controllers.
+- **Candidate mechanism, not tested here.** B-wm's peak-then-collapse (§2) fits exploitation through h. Phase 13
+  does not test it. `results.md` states it as a hypothesis, and phase 12r Part 2's S-mlp vs S-gru arms are the
+  direct test (set-aside ledger).
 - The phase 12 spec stays as the pre-registration record. A dated note at its top withdraws the "SuperMimic-style"
   label and points here.
 
@@ -210,6 +219,8 @@ P0–P7 (Part 21) stand.
 
 ## 8. Set-aside ledger
 - Online refit and the GPU simulator: phase 12r, paused.
+- Whether exploitation through the GRU hidden state causes B-wm's collapse (state-output MLP vs GRU): phase 12r
+  Part 2 (S-mlp vs S-gru).
 - Re-running training on the current machine state: the user chose salvage.
 - Early stopping or uncertainty penalties inside B-wm: a remedy, not part of this measurement.
 - Multi-leg dreams, imagined-regime recalibration, learned reward and termination heads.
