@@ -1,0 +1,113 @@
+{
+ "rule": "max C gp over ckpt-t* + ckpt-final; ties: smallest wall_seconds, then smallest grid label (spec 13 \u00a73.3)",
+ "runs": {
+  "bwm-s0": {
+   "ckpt": "ckpt-t003",
+   "c_gp": 0.8064134248885912,
+   "wall_seconds": 180.0823209890077,
+   "se": 0.042953478376593995,
+   "fresh_flight": "fresh/bwm-s0-sel",
+   "near_best": {
+    "ckpt": "ckpt-t003",
+    "c_gp": 0.8064134248885912,
+    "wall_seconds": 180.0823209890077
+   }
+  },
+  "bwm-s1": {
+   "ckpt": "ckpt-t010",
+   "c_gp": 0.8774486550504345,
+   "wall_seconds": 600.0847569259931,
+   "se": 0.036210470331527855,
+   "fresh_flight": "fresh/bwm-s1-sel",
+   "near_best": {
+    "ckpt": "ckpt-t007",
+    "c_gp": 0.8558615313678026,
+    "wall_seconds": 420.0496982139957
+   }
+  },
+  "bwm-s2": {
+   "ckpt": "ckpt-t003",
+   "c_gp": 0.8331269241826523,
+   "wall_seconds": 180.1023827329991,
+   "se": 0.04436389786965339,
+   "fresh_flight": "fresh/bwm-s2-sel",
+   "near_best": {
+    "ckpt": "ckpt-t003",
+    "c_gp": 0.8331269241826523,
+    "wall_seconds": 180.1023827329991
+   }
+  },
+  "psim-s0": {
+   "ckpt": "ckpt-t015",
+   "c_gp": 0.9886008135844184,
+   "wall_seconds": 900.0297892130184,
+   "se": 0.011399186415581629,
+   "fresh_flight": "fresh/psim-s0-sel",
+   "near_best": {
+    "ckpt": "ckpt-t015",
+    "c_gp": 0.9886008135844184,
+    "wall_seconds": 900.0297892130184
+   }
+  },
+  "psim-s1": {
+   "ckpt": "ckpt-final",
+   "c_gp": 0.9798236910648876,
+   "wall_seconds": 1664.6806528230081,
+   "se": 0.017096540791392893,
+   "fresh_flight": null,
+   "near_best": {
+    "ckpt": "ckpt-t020",
+    "c_gp": 0.9657073165579161,
+    "wall_seconds": 1200.008976574005
+   }
+  },
+  "psim-s2": {
+   "ckpt": "ckpt-final",
+   "c_gp": 0.9856343240419437,
+   "wall_seconds": 1635.6347236380025,
+   "se": 0.014365675958056273,
+   "fresh_flight": null,
+   "near_best": {
+    "ckpt": "ckpt-t015",
+    "c_gp": 0.9838022994551587,
+    "wall_seconds": 900.0049943699996
+   }
+  },
+  "pwm-s0": {
+   "ckpt": "ckpt-t010",
+   "c_gp": 0.6097126601781152,
+   "wall_seconds": 601.3086259519987,
+   "se": 0.056112495274081825,
+   "fresh_flight": "fresh/pwm-s0-sel",
+   "near_best": {
+    "ckpt": "ckpt-t005",
+    "c_gp": 0.5888769672752386,
+    "wall_seconds": 301.42065104700305
+   }
+  },
+  "pwm-s1": {
+   "ckpt": "ckpt-t007",
+   "c_gp": 0.7373977396560276,
+   "wall_seconds": 420.5708650520028,
+   "se": 0.04693308586872636,
+   "fresh_flight": "fresh/pwm-s1-sel",
+   "near_best": {
+    "ckpt": "ckpt-t007",
+    "c_gp": 0.7373977396560276,
+    "wall_seconds": 420.5708650520028
+   }
+  },
+  "pwm-s2": {
+   "ckpt": "ckpt-t010",
+   "c_gp": 0.7526925212891905,
+   "wall_seconds": 600.7746926019972,
+   "se": 0.04632989564967378,
+   "fresh_flight": "fresh/pwm-s2-sel",
+   "near_best": {
+    "ckpt": "ckpt-t005",
+    "c_gp": 0.7492330993692287,
+    "wall_seconds": 300.857079632995
+   }
+  }
+ }
+}

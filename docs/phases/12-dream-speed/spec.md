@@ -1,3 +1,5 @@
+> 2026-12-04: the "SuperMimic-style" label for B-wm is withdrawn; B-wm is BPTT through the frozen GRU with no model refit. The measurement continues in phase 13 (`docs/phases/13-frozen-gru-speed/spec.md`). The text below is the unchanged pre-registration record.
+
 # Phase 12 — training a policy inside the GRU world model: spec (rev 2, 2026-12-03)
 
 **Approved by the user 2026-12-03 (see Decisions 2026-12-03).** Branch `yikai-dream-speed` from local main b89277b. Never push to origin.

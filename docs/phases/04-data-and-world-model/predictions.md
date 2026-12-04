@@ -1661,3 +1661,56 @@ Spec Decisions, verbatim:
   2. P-sim per-200k (`ckpt-n*`) curve flights in T16 (grid and final flights are kept).
   3. The fresh `mpc` (controller A) flight in T17 (the `mpc+subgoal` flight is kept).
   - Anything else: stop and ask the user.
+
+## Part 22 — frozen-GRU training speed, phase 13 salvage (committed 2026-12-04, before any fresh flight)
+
+Source: `docs/phases/13-frozen-gru-speed/spec.md` rev 2 (approved 2026-12-04), §4, §3.3 and §3.2, verbatim.
+
+### Predictions (spec §4)
+P0–P7 (Part 21) stand.
+- **P8 (selection generalises, B-wm).** The median over the 3 B-wm seeds of (fresh gp of `sel` − C gp of `sel`) is
+  ≥ −0.10. It is falsified if < −0.10. B-wm's peak is narrow, so this is a real test. For P-sim and P-wm the same
+  quantity is reported, not judged.
+- **P9 (planning beats a policy trained in the same model).** gru-B fresh success > the B-wm `sel` arm-mean fresh
+  success (per-course mean over seeds), by the paired comparison. It is falsified if the paired mean difference
+  (gru-B − B-wm `sel`) is ≤ 0.
+- **P10 (model exploitation persists at the best checkpoint).** The B-wm `sel` arm-mean fresh collision rate ≥ the
+  P-sim `sel` arm-mean fresh collision rate. It is falsified if it is lower.
+
+### Amendment A: checkpoint selection on C (spec §3.3)
+- **Why:** a final-checkpoint rule reports B-wm at its collapsed point. This rule is added after the C results were
+  seen, so the selection is fixed **now** and committed with Part 22, before any fresh flight.
+- **Rule:**
+  - Over `score12.py`'s curve (`ckpt-t*` + `ckpt-final`; `ckpt-n*` excluded), pick the maximum C gp.
+  - Ties go to the smallest `wall_seconds`, then the smallest grid label.
+  - The rule is the same for every arm.
+- **Selected checkpoints:**
+
+  | Run | sel | Fresh flight |
+  |---|---|---|
+  | psim-s0 | t015 (C 0.989) | `fresh/psim-s0-sel` |
+  | psim-s1 | final | reuses the final |
+  | psim-s2 | final | reuses the final |
+  | pwm-s0 | t010 | `fresh/pwm-s0-sel` |
+  | pwm-s1 | t007 | `fresh/pwm-s1-sel` |
+  | pwm-s2 | t010 | `fresh/pwm-s2-sel` |
+  | bwm-s0 | t003 (0.806) | `fresh/bwm-s0-sel` |
+  | bwm-s1 | t010 (0.877) | `fresh/bwm-s1-sel` |
+  | bwm-s2 | t003 (0.833) | `fresh/bwm-s2-sel` |
+
+  The plan's first task recomputes this table with the tested `select_checkpoint` and must reproduce it exactly.
+  Any mismatch stops the phase for the user.
+- **Reporting:** `sel` results sit beside the pre-registered finals, never in place of them. P3 and P4 stay on
+  finals. The C gp of `sel` is optimistic, because C did the selecting; its fresh score is not.
+- **Time to near-best (descriptive):** per run, the first curve point by `wall_seconds` whose C gp is within one
+  course-level SE of the run's maximum. This avoids the plateau argmax noise of the raw `sel` time. Both marginal
+  and total accounting are given.
+
+### P7 reporting rule (spec §3.2)
+**Reporting P7 (user, 2026-12-04).** T = 0.8 × median(0.960, 0.945, 0.982) = 0.768, and all three P-wm seeds are
+censored (P-wm max 0.753). P7's condition (a P-wm crossing to compare against) therefore never arises. P7 is
+reported as **"not testable (no P-wm seed reached the target)"**, with the literal output of
+`phase12_rules.p7` (`holds: False`) printed beside it. The rule is not edited.
+
+Verdicts are computed by `scripts/phase13_select.py::p8/p9/p10` (T1 commit 8eaa8e2d207f326382fc18e04adeac1af5b7e25a) on `docs/phases/13-frozen-gru-speed/selection.json`.
+
