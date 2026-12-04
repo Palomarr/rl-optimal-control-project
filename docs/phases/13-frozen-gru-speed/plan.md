@@ -12,7 +12,7 @@ Branch `yikai-frozen-gru-speed`. Never push origin; the fork push is asked at me
 | T3 | Part 22 predictions + `selection.json` + phase 12 spec note, one commit; `_scripts/p13/PRED` | Claude | done (PRED 3b839f0) |
 | T4 | p13 tooling: `fly13.sh`, `fly13_batch.sh`, `span_gate.py`; known-good/bad; live smokes §6.1–6.2 | Claude | done (validation 15/15; smokes §6.1 3/3 rc0 + foo rc8, §6.2 rc6/rc0) |
 | T5 | `scripts/phase13_score.py score` (fresh loader, table, paired compares, P8–P10) + fixture tests | Qwen, review Claude | done (killed 3/3 + 1 equivalent, see Deviations) |
-| T6 | `scripts/phase13_d1.py` distance fns (Qwen) + driver (Claude); run → `runs/phase13/d1.json` | Qwen + Claude | todo |
+| T6 | `scripts/phase13_d1.py` distance fns (Qwen) + driver (Claude); run → `runs/phase13/d1.json` | Qwen + Claude | done: 6 pass, mutants 4/4 killed; known-good held/fit maha 7.36/7.78 (5%), bad noisy 29.8 (4.0x); peak RSS 4.8 GB, GPU 0.12 GB; reading B-wm weakened (final>sel 3/3, rho +0.06/+0.23/-0.18), P-wm weakened |
 | T7 | Span gate; fresh flights: 9 finals + gru-B + gru-A | Claude | todo |
 | T8 | Re-hash pinned tooling; `score12.py`; commit `score12.json` copy | Claude | todo |
 | T9 | 7 `-sel` fresh flights | Claude | todo |
