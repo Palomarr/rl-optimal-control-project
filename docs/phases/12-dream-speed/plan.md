@@ -74,7 +74,7 @@ Nothing was rejected.
 | T5 | `speed.py`: frozen VecNormalize, `CheckpointClock`, `TimedCheckpoints`, `train_speed` + CLI `train-speed`; smokes P-wm 20k→flight, P-sim 16 subprocs 20k | test Claude / code Qwen | done 2026-12-03: Qwen attempt 1 correct (proctor 20261203T192236-64fd pass; speed.py byte-identical to the block, cli.py edits exact); 6/6 green; mutants killed 7/7 (1–6 + 4b raw clock) via `S12/t5_mutants.sh`; suite 790 (784 + 6); ruff speed.py + test clean, cli.py 4, evaluate.py 3, total 195; smoke 4 known-bad (no `--scenario`): "subgoal training needs scenario challenge", no output dir; smoke 1 P-wm 20k (`~/p12-smoke/pwm20k`): imagined 32768, wall 98.2 s = setup 95.7 + rollout 0.4 + update 1.9, ckpt 0.01; dream_counts steps 32768, episodes 1644 (arrival 133, collision 65, implausible 1446, truncated 0); flight ppo+subgoal 5 rows, scenario challenge; smoke 2 P-sim 16 workers (`~/p12-smoke/psim20k`): sim 32768, wall 32.6 s = setup 3.9 + rollout 25.9 + update 2.6, max workers 17, no orphans, load nproc 24 / torch_threads 8; smoke 3 budget stop at 180 s / grid 2 (Deviation 14; `~/p12-smoke/pwm180s`): exited on its own rc 0, wall 180.85 s in [180, 180 + longest cycle 1.57], `ckpt-t002` present, 73 rollouts.csv rows, imagined 1,197,056, setup 96.1 + rollout 8.7 + update 76.0; the first attempt at 90 s / grid 1 (`~/p12-smoke/pwm90s`) stopped at its first step because setup 96.2 s > 90 (imagined 1024, wall 96.5, 0 rows, `ckpt-t001` present); Deviations 14–17 |
 | T6 | `env_throughput` + CLI `throughput`; smoke both envs | test Claude / code Qwen | done 2026-12-03: Qwen attempt 1 correct (proctor 20261203T193923-f805 pass; speed.py and cli.py byte-identical to the block's three code blocks, 60 insertions, no deletions); 2/2 green; mutants killed 4/4 (1, 2 + 2b first `sync()` omitted, 3 rate per step not per transition) via `S12/t6_mutants.sh`; suite 792 (790 + 2); ruff speed.py + test clean, cli.py 4, evaluate.py 3, total 195; smoke known-bad (no `--scenario`): "subgoal throughput needs scenario challenge", no json; smoke P-sim (`~/p12-smoke/tput-psim.json`): 16 workers, 1000 timed steps, 8.95 s, 1,788 transitions/s, setup 1.8 s, no orphans; smoke P-wm (`~/p12-smoke/tput-pwm.json`): N=1024 cuda, 1000 timed steps, 5.21 s, 196,682 transitions/s, setup 94.9 s (untimed); smoke ratio 110× (not P1: T11 measures P1); load nproc 24 / torch_threads 8; Deviation 18 |
 | T7 | `scripts/phase12_rules.py` (target, crossing, verdicts) | test Claude / code Qwen | done 2026-12-03: Qwen attempt 1 correct (proctor 20261203T194757-52c8 pass; `scripts/phase12_rules.py` byte-identical to the block's code, one new file, nothing else touched); 6/6 green; mutants killed 4/4 (1–3 + 3b cap applied when not sparse; no-op control stays green) via `S12/t7_mutants.sh`; suite 798 (792 + 6); ruff phase12_rules.py + test clean, total 195; no live smoke in T7 (the tests are the known-good/bad validation); `crossing` uses an index loop, not `zip(curve, curve[1:])` (RUF007), and `p7` also returns the two medians `bwm` / `pwm` (written into `S12/t7_block.md` by Claude) |
-| T8 | B-wm code: `train_bptt` + CLI `train-bptt`; smoke 50 iterations on CUDA → 5-episode flight | test Claude / code Qwen | todo |
+| T8 | B-wm code: `train_bptt` + CLI `train-bptt`; smoke 50 iterations on CUDA → 5-episode flight | test Claude / code Qwen | done 2026-12-03: Qwen attempt 1 correct (proctor 20261203T195940-4967 pass; `dream.py` and `cli.py` byte-identical to Claude's reference files `S12/t8_ref_dream.py` / `t8_ref_cli.py`, which passed 7/7 in `/tmp/p12-mut/t8-draft` before delegation); 7/7 green, first test on CUDA (`cuda True`); first mutant run killed 6/10 (survivors 2, 6a, 6b, 6d), so Claude added three tests (Deviation 20) → 10/10 green, mutants killed 10/10 (1–5, 6a drop survival, 6b drop alive, 6c `p' = w − pred`, 6d objective without `S·alive`, 7; no-op control stays green) via `S12/t8_mutants.sh`; suite 808 (798 + 10); ruff dream.py + test clean, cli.py 4, evaluate.py 3, total 195; smoke known-bad (no `--scenario`): "subgoal training needs scenario challenge", rc 2, no output dir; smoke §7.5 (`~/p12-smoke/bwm50`): 50 iterations, imagined 819,200, wall 101.5 s = setup 96.6 + rollout 2.15 + update 2.69, loss 0.470 → −2.999 (trace at 1/10/…/50: 0.470, −1.425, −2.489, −1.285, −0.712, −2.999), all finite, max |loss| 6.4× iteration 1 (< 100×: B-wm kept); flight `policy+subgoal` val 950000, 5 rows, success 1/5, collision 3/5 (plumbing only); load nproc 24 / torch_threads 8; budget smoke 180 s / grid 2 (Deviation 19; `~/p12-smoke/bwm180s`): exited on its own rc 0, wall 180.05 s in [180, 180 + longest iteration 0.74], `ckpt-t002` present, 992 rollouts.csv rows, imagined 16,252,928, setup 97.9 + rollout 33.8 + update 48.3, loss 0.470 → −5.325, all finite; no leftover processes; Deviations 19–21 |
 | T9 | Run tooling under `../_scripts/p12/` (train/fly/score/status) | Claude | todo |
 | T11 | D0 replay (2,000 windows) + P1 throughput | Claude | todo |
 | T12 | S0 gate (P-sim challenge+subgoal 400k seed 0, flown on C) → task.json | Claude | todo |
@@ -85,7 +85,7 @@ Nothing was rejected.
 | T17 | Fresh flights, offset 420000 (final checkpoint per arm/seed + `mpc` + `mpc+subgoal` GRU seed 0) | Claude | todo |
 | T18 | Score, results.md, P0–P7 verdicts, full gates, merge to local main, handoff | Claude | todo |
 | PRED | Part 21 commit SHA (must be an ancestor of every smoke, S0/D0 and flight run) | — | 358e1d3a41057de93555482f18f175339274e4fe (also `S12/PRED`) |
-| RED | per-task red-run record: `T<n>: <k> failed, <m> passed @ <sha>` | — | T0: 0 failed, 743 passed @ 085cb02; T10: 1 failed, 0 passed (test_phase12_ranges.py only) @ 54d5bf4; T1: 1 error (collection ImportError `dreamnav.dream`, 9 tests red), 0 passed @ ee3a9e6; T2: 1 error (collection ImportError `DreamVecEnv`, 16 tests red), 0 passed @ 586e58e; T3: red run not recorded (omitted by the T3 agent); T4: 1 error (collection ImportError `dreamnav.policy`, 8 tests red), 0 passed @ 39f88a2; T5: 1 error (collection ModuleNotFoundError `dreamnav.speed`, 6 tests red), 0 passed @ 4834cc8; T6: 1 error (collection ImportError `env_throughput`, 2 tests red), 0 passed @ c83c88d; T7: 1 error (collection FileNotFoundError `scripts/phase12_rules.py`, 6 tests red), 0 passed @ 702b5ed |
+| RED | per-task red-run record: `T<n>: <k> failed, <m> passed @ <sha>` | — | T0: 0 failed, 743 passed @ 085cb02; T10: 1 failed, 0 passed (test_phase12_ranges.py only) @ 54d5bf4; T1: 1 error (collection ImportError `dreamnav.dream`, 9 tests red), 0 passed @ ee3a9e6; T2: 1 error (collection ImportError `DreamVecEnv`, 16 tests red), 0 passed @ 586e58e; T3: red run not recorded (omitted by the T3 agent); T4: 1 error (collection ImportError `dreamnav.policy`, 8 tests red), 0 passed @ 39f88a2; T5: 1 error (collection ModuleNotFoundError `dreamnav.speed`, 6 tests red), 0 passed @ 4834cc8; T6: 1 error (collection ImportError `env_throughput`, 2 tests red), 0 passed @ c83c88d; T7: 1 error (collection FileNotFoundError `scripts/phase12_rules.py`, 6 tests red), 0 passed @ 702b5ed; T8: 1 error (collection ImportError `bptt_rollout`, 7 tests red), 0 passed @ 9e241f6 |
 
 ## Order and drop rule
 
@@ -2326,6 +2326,38 @@ All under `S12/`. Each script sources `header.inc` and refuses with distinct exi
     sets 1 at start; 8 matches `train_speed`); steps 1000 / warm-up 50 / seed 0 are the function defaults, with no
     flags; the json also records `arm`, `scenario`, `subgoal`, `device`, `world`, `setup_seconds` (env
     construction, outside the timed window) and `load`. Two mutants were added (2b, 3).
+19. **T8 budget smoke 60 s / grid 1 -> 180 s / grid 2** (decided by main, 2026-12-03, same reason as Deviation 14):
+    B-wm setup measured 96.6 s in the 50-iteration smoke (StartWindows, charged to the budget), so a 60 s budget
+    would stop after the first iteration and could not test the budget stop. Run at 180 s: setup 97.9 s, wall 180.05 s.
+20. **T8: three tests added to `tests/test_bptt.py` by Claude after the delegation** (the plan's 7 literal tests are
+    unchanged; `S12/t8.sha` covers the 7-test file the delegate saw). The first mutant run left four survivors:
+    - mutant 2 (critic tail detached): the plan's critic-scale test cannot kill it, because the survival factor S_H
+      is differentiable in the policy, so scaling the critic changes the policy gradient even with V detached.
+      Killed by `test_critic_tail_gradient_reaches_the_policy_through_the_state_alone` (QUIET risk, far starts, so S
+      carries no gradient; real code differs by 5.9e-4 between critic scales, threshold 1e-6).
+    - mutants 6a/6d (survival dropped from the weights / `S·alive` dropped from the objective) and 6b (alive mask
+      dropped): the rewards/weights-vs-`DreamVecEnv` test runs with QUIET risk and no implausible step, where S and
+      alive are 1. Killed by `test_objective_is_the_survival_weighted_sum_of_the_recorded_rewards_and_the_tail`
+      (risk 0.5 per step: weights 1, 0.5, 0.25, 0.125 and the objective rebuilt from the recorded rewards, weights
+      and tail) and `test_an_implausible_step_pays_the_flat_penalty_once_and_zeroes_the_later_weights`
+      (`lidar_range=-10` makes every step implausible).
+21. **T8 details the plan does not give** (written into `S12/t8_block.md` by Claude):
+    - `train_bptt` raises `ValueError("b-wm needs --data")` and `ValueError("b-wm needs --iterations or
+      --budget-seconds")` (second and third checks, before anything touches `output`; without the latter the loop
+      never ends);
+    - `torch.set_num_threads(threads)` after `seed_everything` (as Deviation 15);
+    - CLI: `--n-envs` (default 1024) is `n`, `--n-steps` (default 16) is `horizon`; `--arm`, `--budget-transitions`
+      and `--every` are left out (`train_bptt` has no such parameters);
+    - the per-iteration log is `rollouts.csv` with columns `num_timesteps, elapsed, rollout_seconds, update_seconds,
+      loss, critic_loss`; the loss trace goes to stderr at iteration 1 and every 10th;
+    - `training.json` keeps every T5 key (`ppo`, `dream_counts`, `dream_max_steps` are null) and adds `bptt`
+      (n, horizon, gamma 0.99, lam 0.95, learning rate, device, threads, iterations) and `last_loss`;
+    - the critic's TD-λ targets are computed once per iteration from the pre-update critic, the MSE is unweighted,
+      minibatches are a fresh `torch.randperm` split in 4 per epoch;
+    - the burn-in length 5 is a literal in `bptt_rollout` (its signature has no `burn_in`); the objective is float64
+      (positions are float64, as in `DreamVecEnv`);
+    - `dream.py` imports `GRID_MINUTES`, `CheckpointClock`, `load_info` from `speed.py` at module level (`speed.py`
+      imports `dream.py` only inside functions, so there is no cycle).
 
 ## Notes for the reviewer
 

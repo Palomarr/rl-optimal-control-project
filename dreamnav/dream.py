@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import csv
+import hashlib
 import json
+import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -10,9 +14,12 @@ import torch
 from stable_baselines3.common.vec_env import VecEnv
 
 from . import route_subgoals
+from .config import config_dict, save_json
 from .data import read_episodes, segments
 from .layouts import challenge_layout
-from .model import collision_probability
+from .model import checkpoint_calibration, collision_probability, load_world_model
+from .policy import CriticMLP, PolicyMLP, normalize, save_policy
+from .speed import GRID_MINUTES, CheckpointClock, load_info
 
 
 def dream_reward(distance_before, distance_after, min_range, action, previous_action, collision, reached, config):
@@ -413,3 +420,177 @@ def dream_replay(model, windows, config, n_windows=2000, seed=0, calibration=(1.
             "dream_crash_per_step": dream_crashes / max(dream_steps, 1),
             "logged_crash_per_step": logged_crashes / max(logged_steps, 1),
             "implausible": implausible, "arrivals": arrivals}
+
+
+BPTT_COLUMNS = ("num_timesteps", "elapsed", "rollout_seconds", "update_seconds", "loss", "critic_loss")
+
+
+def bptt_rollout(policy, critic, model, windows_t, starts, config, calibration, subgoal, horizon, gamma, mean, std):
+    """windows_t = StartWindows.to(device). Differentiable through policy actions and the GRU (GRU params frozen).
+
+    Returns dict: "objective" [n] (sum_k gamma^k S_k alive_k r_k + gamma^H S_H alive_H V(s_H)),
+    "states" [H+1, n, 44] (detached normalised fed obs), "rewards" [H, n], "weights" [H+1, n] (S*alive, detached).
+    V(s_H) is differentiable in s_H but not in the critic parameters: they have requires_grad False while the
+    tail is computed, and are set back to True before return.
+    """
+    model.train()
+    model.requires_grad_(False)
+    ca, cb = float(calibration[0]), float(calibration[1])
+    s = starts
+    with torch.no_grad():
+        idx = s[:, None] + torch.arange(-5, 0, device=s.device)[None]
+        _, _, h = model(windows_t["fed"][idx], windows_t["actions"][idx])
+    fed = windows_t["fed"][s]
+    p = windows_t["position"][s]
+    w = windows_t["waypoint"][s]
+    arc = windows_t["arc"][s]
+    prev = windows_t["actions"][s - 1]
+    paths = windows_t["paths"][windows_t["path_id"][s]] if subgoal else None
+    survival = torch.ones(len(s), dtype=torch.float64, device=s.device)
+    alive = torch.ones_like(survival)
+    objective = torch.zeros_like(survival)
+    states = [normalize(fed, mean, std).detach()]
+    rewards = []
+    weights = [(survival * alive).detach()]
+    for k in range(horizon):
+        a = policy(normalize(fed, mean, std))
+        pred, logit, h = model.step(fed, a, h)
+        risk = collision_probability(logit, ca, cb)
+        p_next = p + fed[:, 41:44] - pred[:, 41:44]
+        before = (w - p).norm(dim=-1)
+        after = (w - p_next).norm(dim=-1)
+        soft = torch.sigmoid((config.goal_radius - after) / 0.05)
+        r = dream_reward(before, after, pred[:, :32].min(-1).values, a, prev, risk, soft, config)
+        plausible = plausible_step(pred.detach(), fed.detach(), risk.detach(), config)
+        r = torch.where(plausible, r, torch.full_like(r, -config.collision_weight))
+        objective = objective + gamma ** k * survival * alive * r
+        survival = survival * (1 - risk) * (1 - soft)
+        alive = alive * plausible.to(alive.dtype)
+        if subgoal:
+            point, arc = batched_subgoal(paths, w, p_next, arc.detach())
+            fed = torch.cat([pred[:, :41], (point - p_next).to(pred.dtype)], dim=1)
+        else:
+            fed = pred
+        p, prev = p_next, a
+        states.append(normalize(fed, mean, std).detach())
+        rewards.append(r.detach())
+        weights.append((survival * alive).detach())
+    critic.requires_grad_(False)
+    objective = objective + gamma ** horizon * survival * alive * critic(normalize(fed, mean, std))
+    critic.requires_grad_(True)
+    return {"objective": objective, "states": torch.stack(states), "rewards": torch.stack(rewards),
+            "weights": torch.stack(weights)}
+
+
+def td_lambda_targets(rewards, values, weights, gamma=0.99, lam=0.95):
+    """rewards [H, n], values [H+1, n], weights [H+1, n] -> targets [H, n].
+
+    G_{H-1} = r_{H-1} + gamma * w_H * V_H; G_k = r_k + gamma * w_{k+1} * ((1 - lam) * V_{k+1} + lam * G_{k+1}).
+    """
+    horizon = rewards.shape[0]
+    targets = [None] * horizon
+    mix = values[horizon]
+    for k in reversed(range(horizon)):
+        targets[k] = rewards[k] + gamma * weights[k + 1] * mix
+        mix = (1 - lam) * values[k] + lam * targets[k]
+    return torch.stack(targets)
+
+
+def train_bptt(config, output, world, data, seed=0, subgoal=True, budget_seconds=None, iterations=None,
+               n=1024, horizon=16, device="cuda", grid_minutes=GRID_MINUTES, threads=8, started=None):
+    if subgoal and config.scenario != "challenge":
+        raise ValueError("subgoal training needs scenario challenge")
+    if not data:
+        raise ValueError("b-wm needs --data")
+    if iterations is None and budget_seconds is None:
+        raise ValueError("b-wm needs --iterations or --budget-seconds")
+    from .train import seed_everything
+
+    if started is None:
+        started = time.perf_counter()
+    clock = CheckpointClock(started, grid_minutes)
+    output = Path(output)
+    world = Path(world)
+    gamma, lam = 0.99, 0.95
+    seed_everything(seed)  # sets torch threads to 1, so set_num_threads comes after it
+    torch.set_num_threads(threads)
+    model, ckpt = load_world_model(world, device)
+    calibration = checkpoint_calibration(ckpt)[:2]
+    world_sha256 = hashlib.sha256(world.read_bytes()).hexdigest()
+    mean, std = model.mean, model.std
+    windows = StartWindows(data, subgoal)
+    windows_t = windows.to(device)
+    policy, critic = PolicyMLP().to(device), CriticMLP().to(device)
+    policy_optimizer = torch.optim.Adam(policy.parameters(), lr=3e-4, betas=(0.9, 0.95))
+    critic_optimizer = torch.optim.Adam(critic.parameters(), lr=3e-4, betas=(0.9, 0.95))
+    generator = torch.Generator().manual_seed(seed)
+    output.mkdir(parents=True, exist_ok=False)
+    csv_path = output / "rollouts.csv"
+    with csv_path.open("w", newline="") as handle:
+        csv.writer(handle).writerow(BPTT_COLUMNS)
+    imagined = 0
+    iteration = 0
+    rollout_seconds = 0.0
+    update_seconds = 0.0
+    last_loss = float("nan")
+
+    def save(label):
+        directory = output / label
+        directory.mkdir(parents=True, exist_ok=True)
+        meta = {"env_config": config_dict(config),
+                "task": "challenge+subgoal" if subgoal else "sparse-obs",
+                "arm": "b-wm", "seed": seed, "wall_seconds": clock.elapsed(),
+                "sim_transitions": 0, "imagined_transitions": imagined, "train_transitions": imagined,
+                "rollout_seconds": rollout_seconds, "update_seconds": update_seconds,
+                "checkpoint_seconds": clock.paused, "setup_seconds": setup_seconds, "load": load_info(),
+                "world": str(world), "world_sha256": world_sha256, "ppo": None,
+                "bptt": {"n": n, "horizon": horizon, "gamma": gamma, "lam": lam, "learning_rate": 3e-4,
+                         "device": device, "threads": threads, "iterations": iteration},
+                "dream_counts": None, "dream_max_steps": None, "last_loss": last_loss}
+        save_policy(directory / "policy.pt", policy, mean, std, 10.0)
+        save_json(directory / "training.json", meta)
+        return meta
+
+    setup_seconds = clock.elapsed()
+    while True:
+        begin = clock.elapsed()
+        draw = torch.randint(len(windows.starts), (n,), generator=generator)
+        starts = windows_t["starts"][draw.to(device)]
+        out = bptt_rollout(policy, critic, model, windows_t, starts, config, calibration, subgoal, horizon, gamma,
+                           mean, std)
+        loss = -out["objective"].mean()
+        last_loss = float(loss.detach())  # also waits for CUDA, so the forward time ends here
+        forward_end = clock.elapsed()
+        policy_optimizer.zero_grad()
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(policy.parameters(), 1.0)
+        torch.nn.utils.clip_grad_value_(policy.parameters(), 0.1)
+        policy_optimizer.step()
+        with torch.no_grad():
+            targets = td_lambda_targets(out["rewards"], critic(out["states"]), out["weights"], gamma, lam)
+        inputs = out["states"][:-1].reshape(-1, 44)
+        targets = targets.reshape(-1).to(inputs.dtype)
+        for _ in range(5):
+            for batch in torch.randperm(len(inputs), device=inputs.device).chunk(4):
+                critic_loss = torch.nn.functional.mse_loss(critic(inputs[batch]), targets[batch])
+                critic_optimizer.zero_grad()
+                critic_loss.backward()
+                critic_optimizer.step()
+        critic_loss = float(critic_loss.detach())  # also waits for CUDA, so the update time ends here
+        end = clock.elapsed()
+        rollout_seconds += forward_end - begin
+        update_seconds += end - forward_end
+        imagined += n * horizon
+        iteration += 1
+        with csv_path.open("a", newline="") as handle:
+            csv.writer(handle).writerow([imagined, end, rollout_seconds, update_seconds, last_loss, critic_loss])
+        if iteration == 1 or iteration % 10 == 0:
+            print(f"iteration {iteration} loss {last_loss:.6f} critic_loss {critic_loss:.6f} elapsed {end:.1f}",
+                  file=sys.stderr, flush=True)
+        for label in clock.due(imagined):
+            with clock.paused_block():
+                save(label)
+        if (iterations is not None and iteration >= iterations) or (
+                budget_seconds is not None and clock.elapsed() >= budget_seconds):
+            break
+    return save("ckpt-final")

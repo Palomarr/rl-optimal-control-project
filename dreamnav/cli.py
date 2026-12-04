@@ -164,6 +164,19 @@ def _main():
     throughput_parser.add_argument("--device", default="cuda")
     throughput_parser.add_argument("--no-subgoal", action="store_true")
     throughput_parser.add_argument("--output", required=True)
+    bptt_parser = sub.add_parser("train-bptt", help="Phase 12: B-wm policy trained by BPTT through the world model")
+    environment_args(bptt_parser)
+    bptt_parser.add_argument("--world", required=True)
+    bptt_parser.add_argument("--data", nargs="+", default=[])
+    bptt_parser.add_argument("--seed", type=int, default=0)
+    bptt_parser.add_argument("--output", required=True)
+    bptt_parser.add_argument("--no-subgoal", action="store_true")
+    bptt_parser.add_argument("--budget-seconds", type=float, default=None)
+    bptt_parser.add_argument("--iterations", type=int, default=None)
+    bptt_parser.add_argument("--n-envs", type=int, default=1024)
+    bptt_parser.add_argument("--n-steps", type=int, default=16)
+    bptt_parser.add_argument("--device", default="cuda")
+    bptt_parser.add_argument("--grid", nargs="+", type=float, default=None)
     args = parser.parse_args()
     started = time.perf_counter()
     print("Loading PyTorch... Please wait; first startup can take longer.", file=sys.stderr, flush=True)
@@ -318,6 +331,14 @@ def _main():
             result.update(arm=args.arm, scenario=config.scenario, subgoal=subgoal, device=args.device,
                           world=args.world, setup_seconds=setup_seconds, load=load_info())
             save_json(args.output, result)
+        elif args.command == "train-bptt":
+            from .dream import train_bptt
+            from .speed import GRID_MINUTES
+            result = train_bptt(config, args.output, args.world, args.data, seed=args.seed,
+                                subgoal=not args.no_subgoal, budget_seconds=args.budget_seconds,
+                                iterations=args.iterations, n=args.n_envs, horizon=args.n_steps,
+                                device=args.device,
+                                grid_minutes=tuple(args.grid) if args.grid else GRID_MINUTES, started=started)
         else:
             result = smoke_run(args.output)
         print(json.dumps(result, indent=2), flush=True)
