@@ -16,7 +16,7 @@ Branch `yikai-frozen-gru-speed`. Never push origin; the fork push is asked at me
 | T7 | Span gate; fresh flights: 9 finals + gru-B + gru-A | Claude | done: span gate clean (runs+data 297 files; WSL home dirs 12); batch rc 0, 11/11 check_flight OK (re-checked independently); gp psim .97/.96/.99, pwm .51/.61/.73, bwm .13/.12/.13, gru-B .94, gru-A .38 |
 | T8 | Re-hash pinned tooling; `score12.py`; commit `score12.json` copy | Claude | done: 5/5 pinned hashes equal spec §2; score12 rc 0, no REFUSED; selection recomputed from curves.csv = selection.json 9/9 |
 | T9 | 7 `-sel` fresh flights | Claude | done: batch rc 0, 7/7 check_flight OK (re-checked); gp bwm-sel .82/.84/.82, psim-s0-sel .98, pwm-sel .50/.68/.70 |
-| T10 | `phase13_score.py score` on real outputs → `runs/phase13/score13.json` (+ total accounting); live smoke §6.4 | Claude | todo |
+| T10 | `phase13_score.py score` on real outputs → `runs/phase13/score13.json` (+ total accounting); live smoke §6.4 | Claude | done: §6.4 rc 0, no REFUSED; overhead total 6430.0 s (gru 1529.0 + data train 4026.5 + val 874.6; calibration null); P8 holds (−0.017), P9 holds (gru-B − bwm-sel S +0.178, se .038), P10 holds (C .109 ≥ .033); curves13 = 111 study points + 6 smoke (c/s0) |
 | T11 | Figures (≤ 5) + `results.md` with Deviations | Claude | todo |
 | T12 | Close-out: gates, goldens, Part 21/22 outcomes, phase 12 plan rows, merge to local main, memory | Claude | todo |
 
@@ -729,6 +729,9 @@ and `pred.inc` is 11 lines; calibration time is unrecorded.)
   and P9 load `fresh/gru-B` too, so a missing dir still raises FileNotFoundError -> rc 2. Recorded killed 3/3 + 1 equivalent.
 - T7: WSL span gate run as `span_gate.py ~/p12-*/ ~/p13-*/` (trailing `/`): the plan's `~/p12-*` also matches loose files
   (`~/p12-fly-s0.out` etc.), which the gate rightly rejects as `MISSING ROOT` (exit 2). Directories only, clean.
+- T10: `curves13.json` covers all 117 T16 C flights: 111 for the 9 runs (incl. P-sim `ckpt-n*` points) plus phase 12's
+  6-point smoke run `c/s0`, kept under `smoke_runs`. `data_val` sums the GRU's 4 `val_sources` manifests (the 4 training
+  dirs have no/partial `val/`), = review's 874.5 s.
 
 ## Review fold (rev 2, adversarial plan review 2026-12-04)
 The reviewer reproduced the spec §3.3 table from `runs/phase12` read-only (all 9 picks, no tie decides any), 117
