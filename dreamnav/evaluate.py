@@ -13,6 +13,7 @@ from .data import STEP_KEYS, guided_action, read_episodes, save_episode, segment
 from .env import DreamNavEnv
 from .model import checkpoint_calibration, collision_probability, load_world_model, prediction_difference
 from .planner import CEMPlanner
+from .policy import load_policy, normalize
 from .rule import predicted_clearance
 from .veto import MARGIN, load_stop_table, veto
 
@@ -59,6 +60,8 @@ class Controller:
         self.lead_a = self.lead_b = None
         self.vetoed_steps = 0
         self.last_record = None
+        if name.endswith("+subgoal") and name != "mpc+subgoal" and not self.uses_route:
+            raise ValueError(f"{name} is built by dreamnav.route_subgoals.SubgoalPolicyController")
         if name in MPC_CONTROLLERS:
             if name == "mpc+subgoal" and not self.uses_route:
                 raise ValueError("mpc+subgoal is built by dreamnav.route_subgoals.RouteSubgoalController")
@@ -116,7 +119,7 @@ class Controller:
                 if int(rule_lead) < 1:
                     raise ValueError("rule_lead must be positive")
                 self.rule = (int(rule_lead), float(rule_clearance))
-        elif name == "ppo":
+        elif name in {"ppo", "ppo+subgoal"}:
             if checkpoint is None:
                 raise ValueError("PPO requires --ppo path/to/ppo.zip")
             from stable_baselines3 import PPO
@@ -130,6 +133,14 @@ class Controller:
             self.normalizer.training = False
             self.normalizer.norm_reward = False
             self.ppo = PPO.load(checkpoint, device="cpu")
+        elif name in {"policy", "policy+subgoal"}:
+            if checkpoint is None:
+                raise ValueError("policy requires --policy path/to/policy.pt")
+            checkpoint = Path(checkpoint)
+            metadata = json.loads((checkpoint.parent / "training.json").read_text())
+            validate_config(metadata["env_config"], config)
+            self.training_transitions = metadata["train_transitions"]
+            self.policy, self.mean, self.std, self.clip = load_policy(checkpoint)
         elif name not in {"guided", "hover"}:
             raise ValueError(f"Unknown controller {name}")
 
@@ -168,9 +179,12 @@ class Controller:
                                 "firing": record["firing"], "changed": record["changed"], "applied": applied,
                                 "lead_alarm": alarm, "subgoal": getattr(self, "current_subgoal", None)}
             return final
-        if self.name == "ppo":
+        if self.name in {"ppo", "ppo+subgoal"}:
             normalized = self.normalizer.normalize_obs(obs[None])
             return self.ppo.predict(normalized, deterministic=True)[0][0]
+        if self.name in {"policy", "policy+subgoal"}:
+            with torch.no_grad():
+                return self.policy(normalize(torch.as_tensor(obs[None]), self.mean, self.std, self.clip))[0].numpy().astype(np.float32)
         if self.name == "hover":
             return np.zeros(4, dtype=np.float32)
         return guided_action(obs, self.config)
@@ -205,7 +219,8 @@ def run_episode(env, controller, seed, video=None, realtime=False, steps=None, s
     obs, info = env.reset(seed=seed)
     env.controller_label = {"guided": "Scripted guidance", "mpc": "Learned GRU + MPC", "mpc+rule": "Learned GRU + MPC + range rule", "ppo": "PPO policy", "hover": "Hover check",
                             "mpc+subgoal": "Learned GRU + MPC + route subgoals", "mpc+veto": "Learned GRU + MPC + veto",
-                            "mpc+lead-veto": "Learned GRU + MPC + lead-gated veto"}[controller.name]
+                            "mpc+lead-veto": "Learned GRU + MPC + lead-gated veto",
+                            "ppo+subgoal": "PPO policy + route subgoals", "policy": "BPTT policy", "policy+subgoal": "BPTT policy + route subgoals"}[controller.name]
     controller.reset()
     latencies = []
     rewards = 0.
@@ -317,7 +332,7 @@ class EpisodeLog:
 def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None, episodes=30, seed=0,
              split="test", layout_offset=0, log_episodes=None, log_transitions=None, allow_reserved=False,
              uncalibrated=False, ensemble_config=None, disagreement_weight=0.0, rule_lead=None, rule_clearance=None,
-             stop_table=None, lead_threshold=None, step_log=False, validity_stats=False):
+             stop_table=None, lead_threshold=None, step_log=False, validity_stats=False, policy=None):
     if episodes < 1:
         raise ValueError("episodes must be positive")
     if log_episodes is not None and len(controllers) != 1:
@@ -363,6 +378,13 @@ def evaluate(config, output, controllers, world=None, ppo=None, mpc_config=None,
                         validity_members = len(controller.planner.models)
                     if name == "mpc+lead-veto":
                         lead = {"threshold": float(lead_threshold), "lead_a": controller.lead_a, "lead_b": controller.lead_b}
+                elif name in {"ppo+subgoal", "policy+subgoal"}:
+                    from .route_subgoals import SubgoalPolicyController
+                    controller = SubgoalPolicyController(name, config, ppo if name.startswith("ppo") else policy,
+                                                         mpc_config, seed)
+                    privileged = list(controller.privileged)
+                elif name == "policy":
+                    controller = Controller(name, config, policy, mpc_config, seed)
                 else:
                     controller = Controller(name, config, ppo, mpc_config, seed)
                 try:

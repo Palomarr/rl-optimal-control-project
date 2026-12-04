@@ -1,5 +1,6 @@
 """Arm B (mpc+subgoal): privileged route subgoals. Reads the map A* path (env.paths) and the true position."""
 
+import gymnasium as gym
 import numpy as np
 
 from .evaluate import Controller
@@ -85,6 +86,85 @@ class RouteSubgoalController(Controller):
         self.current_subgoal, self.arc = subgoal(self.path, self.waypoint, self.position, self.arc)
         self.substituted = np.array(obs, copy=True)
         self.substituted[41:44] = self.current_subgoal - self.position
+        return super().act(self.substituted)
+
+    def update(self, obs, action, info):
+        super().update(self.substituted, action, info)
+
+
+class SubgoalTracker:
+    def __init__(self, lookahead=LOOKAHEAD):
+        self.lookahead = lookahead
+        self.leg = None
+        self.arc = 0.0
+
+    def reset(self):
+        self.leg = None
+        self.arc = 0.0
+
+    def substitute(self, obs, path, waypoint, leg, position):
+        leg = int(leg)
+        if leg != self.leg:
+            self.leg, self.arc = leg, 0.0
+        position = np.asarray(position, dtype=np.float64)
+        point, self.arc = subgoal(path, np.asarray(waypoint, dtype=np.float64), position, self.arc, self.lookahead)
+        substituted = np.array(obs, dtype=np.float32, copy=True)
+        substituted[41:44] = point - position
+        return substituted, point
+
+
+class SubgoalObservation(gym.Wrapper):
+    """Feeds a policy the route subgoal in obs[41:44] (privileged: map A* path, true position)."""
+
+    def __init__(self, env, lookahead=LOOKAHEAD):
+        if env.unwrapped.config.scenario != "challenge":
+            raise ValueError("SubgoalObservation needs scenario challenge")
+        super().__init__(env)
+        self.tracker = SubgoalTracker(lookahead)
+
+    def substitute(self, obs, info):
+        base = self.env.unwrapped
+        leg = int(info["waypoints_reached"])
+        if leg >= len(base.paths):
+            return obs
+        return self.tracker.substitute(obs, base.paths[leg], base.goals[leg], leg, info["position"])[0]
+
+    def reset(self, **kwargs):
+        obs, info = self.env.reset(**kwargs)
+        self.tracker.reset()
+        return self.substitute(obs, info), info
+
+    def step(self, action):
+        obs, reward, terminated, truncated, info = self.env.step(action)
+        return self.substitute(obs, info), reward, terminated, truncated, info
+
+
+class SubgoalPolicyController(Controller):
+    uses_route = True
+    privileged = PRIVILEGED
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.name not in {"ppo+subgoal", "policy+subgoal"}:
+            raise ValueError("SubgoalPolicyController is the ppo+subgoal / policy+subgoal arm")
+        self.tracker = SubgoalTracker()
+        self.current_subgoal = self.substituted = None
+        self.leg = self.path = self.waypoint = self.position = None
+
+    def reset(self):
+        super().reset()
+        self.tracker.reset()
+        self.current_subgoal = None
+
+    def set_context(self, env, info):
+        self.leg = int(info["waypoints_reached"])
+        self.path = env.paths[self.leg]
+        self.waypoint = np.asarray(env.goals[self.leg], dtype=np.float64)
+        self.position = np.array(info["position"], dtype=np.float64, copy=True)
+
+    def act(self, obs):
+        self.substituted, self.current_subgoal = self.tracker.substitute(obs, self.path, self.waypoint, self.leg,
+                                                                         self.position)
         return super().act(self.substituted)
 
     def update(self, obs, action, info):

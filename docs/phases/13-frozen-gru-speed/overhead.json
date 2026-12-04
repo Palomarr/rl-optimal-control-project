@@ -1,0 +1,64 @@
+{
+  "gru_train": 1528.9779253489978,
+  "calibration": null,
+  "data_train": 4026.4944609919985,
+  "data_val": 874.5746143189972,
+  "transitions": 460564,
+  "total": 6430.0470006599935,
+  "not_counted": [],
+  "notes": "calibration unrecorded (Deviation); data_train uncapped (GRU used 150k of 200k flights-local/challenge)",
+  "crossings": {
+    "psim-s0": {
+      "censored": false,
+      "ckpt": "ckpt-t007",
+      "marginal_seconds": 420,
+      "total_seconds": 420.0,
+      "sim_transitions": 525040,
+      "total_transitions": 525040
+    },
+    "psim-s1": {
+      "censored": false,
+      "ckpt": "ckpt-t010",
+      "marginal_seconds": 600,
+      "total_seconds": 600.0,
+      "sim_transitions": 770064,
+      "total_transitions": 770064
+    },
+    "psim-s2": {
+      "censored": false,
+      "ckpt": "ckpt-t010",
+      "marginal_seconds": 600,
+      "total_seconds": 600.0,
+      "sim_transitions": 791936,
+      "total_transitions": 791936
+    },
+    "pwm-s0": {
+      "censored": true
+    },
+    "pwm-s1": {
+      "censored": true
+    },
+    "pwm-s2": {
+      "censored": true
+    },
+    "bwm-s0": {
+      "censored": true
+    },
+    "bwm-s1": {
+      "censored": false,
+      "ckpt": "ckpt-t003",
+      "marginal_seconds": 180,
+      "total_seconds": 6610.0470006599935,
+      "sim_transitions": 0,
+      "total_transitions": 460564
+    },
+    "bwm-s2": {
+      "censored": false,
+      "ckpt": "ckpt-t003",
+      "marginal_seconds": 180,
+      "total_seconds": 6610.0470006599935,
+      "sim_transitions": 0,
+      "total_transitions": 460564
+    }
+  }
+}
