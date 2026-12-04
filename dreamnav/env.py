@@ -65,6 +65,45 @@ class DreamNavEnv(gym.Env):
     def _state(self):
         return self.aviary._getDroneStateVector(0).copy()
 
+    def get_sim_state(self):
+        """Numpy copy of everything a replay from this point needs (phase 12r T6)."""
+        s = self._state()
+        return {"pos": s[0:3].copy(), "quat": s[3:7].copy(), "vel": s[10:13].copy(),
+                "ang_vel": s[13:16].copy(),
+                "last_rpy": np.array(self.pid.last_rpy, dtype=float).copy(),
+                "integral_rpy_e": np.array(self.pid.integral_rpy_e, dtype=float).copy(),
+                "integral_pos_e": np.array(self.pid.integral_pos_e, dtype=float).copy(),
+                "yaw_target": float(self.yaw_target), "goal_index": int(self.goal_index),
+                "steps": int(self.steps),
+                "previous_action": np.array(self.previous_action, dtype=np.float32).copy(),
+                "layout_id": int(self.layout_id), "done": bool(self.done)}
+
+    def set_sim_state(self, s, keep=None):
+        """Restore get_sim_state() output after reset(options={"layout_seed": s["layout_id"]}).
+
+        keep: key names to SKIP (test hook)."""
+        if self.layout_id != s["layout_id"]:
+            raise ValueError(f"layout {self.layout_id} != saved layout {s['layout_id']}; reset to it first")
+        skip = set(keep or ())
+        p.resetBasePositionAndOrientation(self.drone, s["pos"].tolist(), s["quat"].tolist(),
+                                          physicsClientId=self.client)
+        p.resetBaseVelocity(self.drone, s["vel"].tolist(), s["ang_vel"].tolist(),
+                            physicsClientId=self.client)
+        self.aviary._updateAndStoreKinematicInformation()
+        for k in ("last_rpy", "integral_rpy_e", "integral_pos_e"):
+            if k not in skip:
+                setattr(self.pid, k, s[k].copy())
+        if "yaw_target" not in skip:
+            self.yaw_target = float(s["yaw_target"])
+        if "goal_index" not in skip:
+            self.goal_index = int(s["goal_index"])
+        if "steps" not in skip:
+            self.steps = int(s["steps"])
+        if "previous_action" not in skip:
+            self.previous_action = s["previous_action"].astype(np.float32).copy()
+        if "done" not in skip:
+            self.done = bool(s["done"])
+
     def _box(self, center, half, color):
         collision = p.createCollisionShape(p.GEOM_BOX, halfExtents=half, physicsClientId=self.client)
         # visual=-1 can render collisions; use a tiny visual to hide walls.
