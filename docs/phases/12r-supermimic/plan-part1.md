@@ -22,7 +22,7 @@ Every module is compared against PyBullet *live*: tests run in the WSL venv, whe
 
 - Branch `yikai-supermimic`. Never push to `origin`; the fork remote is `yikai`. Commit messages are one line with no trailer (CLAUDE.md).
 - Run all tests in WSL: `MSYS_NO_PATHCONV=1 wsl -e bash -lc "bash '/mnt/c/Users/Palomar/Desktop/RL&OC/Project/rl-optimal-control-project/scripts/p12r/pytest.sh' <args>"`. Below this is written `P12R_PYTEST <args>`.
-- The pytest baseline is 743 passed, 0 failed. Green means 0 failed and passed = 743 + the tests added. GPU tests are skipped without CUDA, and the skip count is reported.
+- The pytest baseline is 743 passed, 0 failed (pre-merge). After the merge of main 331370e (0f21d8e) the baseline is **882 passed, 0 failed** (2026-12-04, 4m15s). Green means 0 failed and passed = 882 + the tests added from T7 on. GPU tests are skipped without CUDA, and the skip count is reported.
 - `DreamNavEnv` reward, observation and termination stay byte-identical on the T0 golden episode. The env gains only `get_sim_state` / `set_sim_state`.
 - `dreamnav/gpusim/` must not import pybullet or gym_pybullet_drones at module level, so that training on the HPC never needs the oracle. Oracle code lives in `dreamnav/gpusim/oracle.py` and `reference.py`, which only tests, the gate and Claude-run scripts import. T2 adds the guard test `test_gpusim_imports_without_pybullet`.
 - Simulator precision is pinned: every gpusim function computes in the `dtype` it is given; nothing reads `torch.get_default_dtype()`. Inside `gpusim_precision()` (T3) matmuls run with `torch.backends.cuda.matmul.fp32_precision = "ieee"` and `torch.backends.cudnn.conv.fp32_precision = "ieee"`, and nothing runs under autocast. The legacy `allow_tf32` flags are never read or written anywhere in gpusim: torch 2.15 raises when they are mixed with the new API (review probe4).
@@ -949,7 +949,7 @@ def test_layout_mismatch_raises():
 
 ### T16: Full gates, merge, handoff (Claude)
 
-- [ ] `P12R_PYTEST`: 0 failed; passed = 743 + the added tests; GPU skips reported.
+- [ ] `P12R_PYTEST`: 0 failed; passed = 882 + the tests added from T7 on; GPU skips reported.
 - [ ] Ruff on the new files; touched files stay at or below their baselines.
 - [ ] The regression guard `test_env_golden_episode_is_byte_identical` passes.
 - [ ] `part1-results.md` is complete: E1–E6 tables, the E2 fit, the E3 pilot, δ, fp32 tolerances, throughput, the mutation battery and the smokes.
