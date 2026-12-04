@@ -28,7 +28,7 @@ class RigidState:
                           torch.where(m, self.vel, other.vel), torch.where(m, self.ang_vel, other.ang_vel))
 
 
-# T4 replaces these defaults with the fitted ones.
+# Defaults frozen by T4: the only variant inside the strict E2 bound (part1-results.md §E2-fit).
 @dataclass(frozen=True)
 class Conventions:
     damping_norm: str = "vector"           # "vector" | "component"
