@@ -11,3 +11,6 @@
 - Run 20261204T141644-9608 (delegation 1): a faithful transcription of the block; 5/6 green. The failure is the plan's, not the delegate's: the plan names both an attribute `oracle.pid` (the DSLPIDControl whose coefficients the constants test reads) and a method `oracle.pid(...)`, so the instance attribute shadowed the method (TypeError).
 - Fixed by Claude, not re-delegated (plan defect): the method body moved unchanged into `_OraclePID(DSLPIDControl).__call__`, and `self.pid = _OraclePID(...)`, so `oracle.pid` is both. Everything else is Qwen's code as returned.
 - Mutants (a) KF·(1+1e-12), (b) PROP_POS[0]↔[1], (c) pid returns pre-call members: all red (scripts/p12r/t2_mutants.sh). Its first run left mutant (a) in the tree: the p08 header's `set -euo pipefail` killed the script at the first red pytest, before the restore. Caught, restored from the pre-mutation backup, the script now has `set +e` and an EXIT trap that restores.
+
+## T3 rigid-body step (2026-12-04)
+- Run 20261204T142513-975a (delegation 1): pass. 12/12 green first time, diff faithful to the block. Mutants (a) k2=0, (b) no gyro term, (c) yaw sign flip, (d) no rpm clip: all red (scripts/p12r/t3_mutants.sh). No takeover.
