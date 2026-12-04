@@ -140,6 +140,21 @@ def _main():
     replay.add_argument("--output", required=True)
     progress = sub.add_parser("goal-progress", help="Goal-progress metric gp for flight directories")
     progress.add_argument("directories", nargs="+")
+    speed_parser = sub.add_parser("train-speed", help="Phase 12: timed-checkpoint PPO (P-sim or P-wm)")
+    environment_args(speed_parser)
+    speed_parser.add_argument("--arm", choices=["p-sim", "p-wm"], required=True)
+    speed_parser.add_argument("--world", required=True)
+    speed_parser.add_argument("--data", nargs="+", default=[])
+    speed_parser.add_argument("--seed", type=int, default=0)
+    speed_parser.add_argument("--output", required=True)
+    speed_parser.add_argument("--no-subgoal", action="store_true")
+    speed_parser.add_argument("--budget-seconds", type=float, default=None)
+    speed_parser.add_argument("--budget-transitions", type=int, default=None)
+    speed_parser.add_argument("--n-envs", type=int, default=None)
+    speed_parser.add_argument("--n-steps", type=int, default=None)
+    speed_parser.add_argument("--device", default="cuda")
+    speed_parser.add_argument("--every", type=int, default=None)
+    speed_parser.add_argument("--grid", nargs="+", type=float, default=None)
     args = parser.parse_args()
     started = time.perf_counter()
     print("Loading PyTorch... Please wait; first startup can take longer.", file=sys.stderr, flush=True)
@@ -253,6 +268,14 @@ def _main():
                 for controller, entry in flight_gp(directory).items():
                     print(directory, controller, f"{entry['mean_gp']:.6f}", entry["episodes"], flush=True)
             return 0
+        elif args.command == "train-speed":
+            from .speed import GRID_MINUTES, train_speed
+            result = train_speed(args.arm, config, args.output, args.world, data=args.data, seed=args.seed,
+                                 subgoal=not args.no_subgoal, budget_seconds=args.budget_seconds,
+                                 budget_transitions=args.budget_transitions, n_envs=args.n_envs,
+                                 n_steps=args.n_steps, device=args.device,
+                                 grid_minutes=tuple(args.grid) if args.grid else GRID_MINUTES,
+                                 every=args.every, started=started)
         else:
             result = smoke_run(args.output)
         print(json.dumps(result, indent=2), flush=True)
