@@ -242,7 +242,7 @@ def _nowarn():
 
 - [ ] **Step 2:** `P12R_PYTEST tests/test_gpusim_rotations.py`. Expected: FAIL (`ModuleNotFoundError: dreamnav.gpusim`).
 - [ ] **Step 3:** implement `rotations.py`. `quat_to_matrix` ports `btMatrix3x3::setRotation`. `bullet_euler_from_quat` uses the explicit formula in the Interfaces block. `scipy_euler_xyz_from_matrix` ports `_rotation_xp._get_angles` for the intrinsic 'XYZ' sequence. Use only torch ops; no numpy.
-- [ ] **Step 4:** run the tests. Expected: 12 passed.
+- [x] **Step 4:** run the tests. Expected: 12 passed. **Done 2026-12-04: 15 passed (the T1 mutant battery added the `exact_gimbal_quats` stratum; see `scripts/p12r/takeovers.md`).**
 - [ ] **Mutants (Claude):** each of these must go red: (a) swap the yaw and roll outputs; (b) Bullet gimbal threshold 0.99999 → 0.999999 (caught by `near_threshold_quats`); (c) return w-first; (d) remove the scipy gimbal branch.
 - [ ] **Step 5:** commit `Phase 12r T1: gpusim rotation ports`.
 
