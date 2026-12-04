@@ -7,7 +7,7 @@ Branch `yikai-frozen-gru-speed`. Never push origin; the fork push is asked at me
 
 | Task | What | Owner | Status |
 |---|---|---|---|
-| T1 | `scripts/phase13_select.py` pure rules (select, near_best, course_se, arm means, paired compare, P8–P10) | Qwen, review + mutants Claude | todo |
+| T1 | `scripts/phase13_select.py` pure rules (select, near_best, course_se, arm means, paired compare, P8–P10) | Qwen, review + mutants Claude | done (killed 8/8) |
 | T2 | `scripts/phase13_score.py selection` (C-curve loader + selection builder); run on real C data; must equal spec §3.3 | Qwen, run Claude | todo |
 | T3 | Part 22 predictions + `selection.json` + phase 12 spec note, one commit; `_scripts/p13/PRED` | Claude | todo |
 | T4 | p13 tooling: `fly13.sh`, `fly13_batch.sh`, `span_gate.py`; known-good/bad; live smokes §6.1–6.2 | Claude | todo |
