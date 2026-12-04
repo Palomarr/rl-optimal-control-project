@@ -137,6 +137,8 @@ def _main():
     replay.add_argument("--device", default="cuda")
     replay.add_argument("--no-subgoal", action="store_true")
     replay.add_argument("--output", required=True)
+    progress = sub.add_parser("goal-progress", help="Goal-progress metric gp for flight directories")
+    progress.add_argument("directories", nargs="+")
     args = parser.parse_args()
     started = time.perf_counter()
     print("Loading PyTorch... Please wait; first startup can take longer.", file=sys.stderr, flush=True)
@@ -244,6 +246,12 @@ def _main():
             result.update(world=args.world, world_sha256=hashlib.sha256(Path(args.world).read_bytes()).hexdigest(),
                           windows_seconds=windows_seconds, seconds=time.perf_counter() - replay_started)
             save_json(args.output, result)
+        elif args.command == "goal-progress":
+            from .goal_progress import flight_gp
+            for directory in args.directories:
+                for controller, entry in flight_gp(directory).items():
+                    print(directory, controller, f"{entry['mean_gp']:.6f}", entry["episodes"], flush=True)
+            return 0
         else:
             result = smoke_run(args.output)
         print(json.dumps(result, indent=2), flush=True)

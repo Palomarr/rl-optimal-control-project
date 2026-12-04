@@ -69,7 +69,7 @@ Nothing was rejected.
 | T10 | (runs second) predictions.md Part 21 + span 1420000–1420149 registered (planned-ranges.json, seed-ranges.md, test) | Claude | done 2026-12-03: Part 21 appended by `S12/add_part21.py` (CRLF; verbatim pieces asserted vs spec 085cb02 / plan HEAD); span registered by `S12/register_ranges.py` (CRLF kept); `check_ranges.py data --retired data/flights` rc 0; red `KeyError: (1420000, 1420149)` → green; suite 744 (T0 + 1); ruff total 195, new test clean |
 | T1 | Recorded reward fixture + `dream.py` pure functions (reward, plausibility, batched subgoal) | test Claude / code Qwen | done 2026-12-03: fixture ee3a9e6 by `S12/make_fixture.py` (pilot layout 900501, 150 steps, 1 goal change, no collision; crash layout 900601, 29 steps, collision at the end); fixture rewards reproduced by the formula to 1.3e-9; Qwen attempt 1 wrong (`Tensor.clamp(0, tensor)` TypeError, 8/9 green), re-delegated once with a two-line block, attempt 2 correct; 9/9 green; mutants killed 4/4 (+ variant 2b, cast before `f`, also killed) via `S12/t1_mutants.sh`; suite 753 (744 + 9); ruff total 195, new files clean |
 | T2 | `StartWindows` + `DreamVecEnv` + SB3 contract + `dream_replay` + CLI `dream-replay`; smoke D0 on 200 windows | test Claude / code Qwen | done 2026-12-03: Qwen attempt 1 wrong (`self.seed = int(seed)` shadowed `VecEnv.seed`, both PPO tests `TypeError: 'int' object is not callable`, 14/16 green; also reseeded the start generator on every `reset()`), re-delegated once with a three-step block, attempt 2 correct; 16/16 green (CUDA case ran); Claude fixed two lint hits that came from its own block literals (C408 `dict(...)` in dream.py, I001 missing blank line after `import hashlib` in cli.py); mutants killed 8/8 (1–7 + 6b `prev` kept) via `S12/t2_mutants.sh`; suite 769 (753 + 16); ruff total 195, cli.py 4, new files clean; smoke D0-200 (seed 1, `~/p12-smoke/d0-200.json`): windows 200, dream_steps 5332 / logged_steps 7233, dream_crashes 5 / logged_crashes 46, crash/step dream 0.000938 vs logged 0.00636, implausible 53, arrivals 46, windows_seconds 93.7 (< 120), seconds 94.8; known-bad `--scenario sparse` exits 2 with "subgoal dreams need scenario challenge" |
-| T3 | `goal_progress.py` (gp) + CLI `goal-progress`; port check vs `metric_episodes.csv` | test Claude / code Qwen | todo |
+| T3 | `goal_progress.py` (gp) + CLI `goal-progress`; port check vs `metric_episodes.csv` | test Claude / code Qwen | done 2026-12-03: Qwen attempt 1 correct (proctor 20261203T190241-70c8 pass; one valid run despite a concurrent duplicate T3 agent, Deviation 12); 7/7 green; port check `S12/t3_port.sh` on a /tmp copy: phase05 PPO 75 eps mean 0.2328, A 75 eps mean 0.4499, max |gp − d| 0.0 (known-good rc 0), radius 0.31 known-bad 9 episodes off, max 7.8e-2 (rc 1); CLI `goal-progress` smoke prints `A mpc 0.449853 75` / `PPO ppo 0.232811 75`, writes goal_progress.json; mutants killed 2/3 via `S12/t3_mutants.sh`, m3 (drop `max(0, …)`) equivalent, Deviation 13; suite 776 (769 + 7); ruff goal_progress.py clean, cli.py 4 |
 | T4 | `SubgoalTracker`, `SubgoalObservation`, `SubgoalPolicyController`, `policy.py`, new controllers + CLI; smoke + goldens | test Claude / code Qwen | todo |
 | T5 | `speed.py`: frozen VecNormalize, `CheckpointClock`, `TimedCheckpoints`, `train_speed` + CLI `train-speed`; smokes P-wm 20k→flight, P-sim 16 subprocs 20k | test Claude / code Qwen | todo |
 | T6 | `env_throughput` + CLI `throughput`; smoke both envs | test Claude / code Qwen | todo |
@@ -2296,6 +2296,18 @@ All under `S12/`. Each script sources `header.inc` and refuses with distinct exi
     with setup excluded.
 11. **Scenario of logged episodes** comes from the directory's `manifest.json` when the npz has no
     `scenario` key (`data/flights-challenge`, `data/flights-local`).
+12. **T3 collision (not a Qwen failure).** A duplicate T3 agent ran concurrently in the same tree (~18:58–19:01)
+    and rewrote `S12/t3_block.md`, `t3_port.py`, `t3_port.sh`, `t3_mutants.sh` at 19:01; its own `qwen_run.sh` launch
+    was refused ("data/ or runs/ differs from HEAD", because the live run had parked them) and briefly overwrote
+    `t3_qwen.log`. The duplicate was killed. Checked afterwards: `tests/test_goal_progress.py` is byte-equal to
+    this plan's T3 test block and to `S12/t3.sha` (fixtures too); `plan.md` had no edits; the port/mutant scripts are
+    content-identical; the rewritten block agrees with the plan (it added only a skip for missing npz keys). The
+    diff that landed matches the original block line for line (its help string, `closest` variable, no key skip),
+    so the live run read the correct block. The run was kept, not re-delegated. data/ and runs/ were restored
+    equal to HEAD; `p12-parked` is empty.
+13. **T3 mutant 3 is equivalent.** `seg` contains `seg[0]`, so `closest ≤ d0` always holds and `max(0, d0 − closest)`
+    equals `d0 − closest`. No test can kill it, so it does not block T3 (the "surviving mutant blocks" rule
+    assumes a killable mutant). The clamp stays to match the reference.
 
 ## Notes for the reviewer
 
