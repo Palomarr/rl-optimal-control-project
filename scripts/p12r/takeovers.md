@@ -26,3 +26,12 @@
 - RULE (user): any GPU-sim vs PyBullet test on states from real flights replays from reset; restored states only where a synthetic state is unavoidable (T11 wall test), judged against this drift bound, not zero.
 - Tests rewritten: two restores replay bit-identically; restored vs uninterrupted within 10x the measured 4-step drift (pos 4.9e-3, vel 7.4e-2, ang vel 1.9); get-after-set returns the saved dict (atol 1e-12); dropping last_rpy diverges; layout mismatch raises. Test actions scaled x0.3: with uniform(-1,1) the attitude loop saturates (P_TOR 70000 vs the ±3200 torque clip) and masks last_rpy and the integrals (the dropped-last_rpy test gave exactly 0.0).
 - Mutants (a) skip `_updateAndStoreKinematicInformation`, (b) do not restore integral_rpy_e (caught only by get-after-set: I_TOR=(0,0,500) is too weak to show in the trajectory), (c) do not restore yaw_target: all red (scripts/p12r/t6_mutants.sh).
+
+## T7 gpusim lidar + clearance (2026-12-04)
+- Run 20261204T175517-0c45 (delegation 1): pass, verbatim transcription of the block (0 diff lines vs block code). No takeover of the delegated diff.
+- Claude test edits after delegation: penetration-coverage guard 30 -> >=20 (seed 11 gives 29); SLSQP reference made multi-start (10 best samples; one start stalled on a face pose, ref 20.40 mm vs true <=17.07 mm); new test_clearance_plane_tilted_drone (reference = min z over sampled cap rims) because mutant c (plane = z - radius) survived the block's tests. t7.sha re-recorded.
+- Plane = plane.urdf collision box, centre (0,0,-5) half (100,100,5); drone-plane collision is NOT disabled in BaseAviary.
+- FINDING: alternating projections are exact but slow on near-tangent poses: 64 iters max err 2.6e-4 (14/300 bad), 256 -> 1.1e-4, 1024 -> 4e-13. Claude edit in geometry.py: CLEARANCE_ITERS=1024 with a CLEARANCE_CHECK=32 early exit.
+- GPU timing (4090, N=4096, B=16, per clearance call, x6 per env step): fp32 64 it 10.8 ms; 1024 it 165 ms, 73.9 ms with early exit (~9k env-steps/s ceiling); fp64 1024+exit 134.5 ms; lidar 1.1 ms fp32 / 3.4 ms fp64.
+- USER DECISION (A, 2026-12-04): keep exact 1024 + early exit; if T15 throughput or the A1 10x pre-check fails, switch to certified-bounds contact (iterate per row only until the contact verdict is certain).
+- Mutants a, b, c, c2, d, e all red (scripts/p12r/t7_mutants.sh). Full suite 891 passed; ruff clean on T7 files (repo-wide count is pre-existing files only).
