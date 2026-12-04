@@ -10,7 +10,7 @@ Branch `yikai-frozen-gru-speed`. Never push origin; the fork push is asked at me
 | T1 | `scripts/phase13_select.py` pure rules (select, near_best, course_se, arm means, paired compare, P8–P10) | Qwen, review + mutants Claude | done (killed 8/8) |
 | T2 | `scripts/phase13_score.py selection` (C-curve loader + selection builder); run on real C data; must equal spec §3.3 | Qwen, run Claude | done (matches §3.3) |
 | T3 | Part 22 predictions + `selection.json` + phase 12 spec note, one commit; `_scripts/p13/PRED` | Claude | done (PRED 3b839f0) |
-| T4 | p13 tooling: `fly13.sh`, `fly13_batch.sh`, `span_gate.py`; known-good/bad; live smokes §6.1–6.2 | Claude | todo |
+| T4 | p13 tooling: `fly13.sh`, `fly13_batch.sh`, `span_gate.py`; known-good/bad; live smokes §6.1–6.2 | Claude | done (validation 15/15; smokes §6.1 3/3 rc0 + foo rc8, §6.2 rc6/rc0) |
 | T5 | `scripts/phase13_score.py score` (fresh loader, table, paired compares, P8–P10) + fixture tests | Qwen, review Claude | todo |
 | T6 | `scripts/phase13_d1.py` distance fns (Qwen) + driver (Claude); run → `runs/phase13/d1.json` | Qwen + Claude | todo |
 | T7 | Span gate; fresh flights: 9 finals + gru-B + gru-A | Claude | todo |
@@ -721,6 +721,9 @@ T1–T2 ~1.5 h, T3–T4 ~1.5 h, T5–T6 ~2.5 h, T7 ~1 h machine, T8 15 min, T9 ~
 ## Deviations
 (filled during execution; pre-known: spec §9 line refs are stale — `fly_batch.sh` rc-0-on-refusal is at L13–14
 and `pred.inc` is 11 lines; calibration time is unrecorded.)
+- T4: `span_gate.py` maps a manifest's `layout_offset` through its `split` (`SPLIT_OFFSET`, as `layout_seed`); 6 of 23
+  data manifests carry a range (e.g. `test-mpc-sparse` offset 420000 = ids 2420000+, not the fresh span). The plan's
+  wording assumed val ids; validated with known-bad val 419990+20 and known-good test 420000.
 
 ## Review fold (rev 2, adversarial plan review 2026-12-04)
 The reviewer reproduced the spec §3.3 table from `runs/phase12` read-only (all 9 picks, no tie decides any), 117
