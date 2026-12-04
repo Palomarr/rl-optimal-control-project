@@ -18,7 +18,7 @@ Branch `yikai-frozen-gru-speed`. Never push origin; the fork push is asked at me
 | T9 | 7 `-sel` fresh flights | Claude | done: batch rc 0, 7/7 check_flight OK (re-checked); gp bwm-sel .82/.84/.82, psim-s0-sel .98, pwm-sel .50/.68/.70 |
 | T10 | `phase13_score.py score` on real outputs → `runs/phase13/score13.json` (+ total accounting); live smoke §6.4 | Claude | done: §6.4 rc 0, no REFUSED; overhead total 6430.0 s (gru 1529.0 + data train 4026.5 + val 874.6; calibration null); P8 holds (−0.017), P9 holds (gru-B − bwm-sel S +0.178, se .038), P10 holds (C .109 ≥ .033); curves13 = 111 study points + 6 smoke (c/s0) |
 | T11 | Figures (≤ 5) + `results.md` with Deviations | Claude | done: fig1–5 (S13/figures.py, WSL), results.md (P0–P10, both accountings, Amendment A, D1 per d1_notes, env return, Deviations) |
-| T12 | Close-out: gates, goldens, Part 21/22 outcomes, phase 12 plan rows, merge to local main, memory | Claude | todo |
+| T12 | Close-out: gates, goldens, Part 21/22 outcomes, phase 12 plan rows, merge to local main, memory | Claude | done: 833 passed, ruff 195, goldens gru-B + ppo SAME vs p12 (SB3 2.9.2, gym 1.4.0, torch 2.15.0+cu132), outcomes e74faee, merged |
 
 ## Order and drop rule
 - Riskiest first: T1–T2 decide whether the pre-fixed selection table reproduces. **Any mismatch in T2 stops the
