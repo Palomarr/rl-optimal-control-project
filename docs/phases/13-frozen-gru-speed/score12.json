@@ -1,0 +1,319 @@
+{
+  "task": {
+    "task": "challenge+subgoal",
+    "gp": 0.5526697631467884,
+    "pass": true
+  },
+  "sparse": false,
+  "budget_seconds": 1665,
+  "P0": {
+    "gp": 0.5526697631467884,
+    "pass": true,
+    "task_json_agrees": true
+  },
+  "T": {
+    "T": 0.7679310814822844,
+    "applicable": true,
+    "last3_by_seed": {
+      "0": [
+        0.9886008135844184,
+        0.9627289928155162,
+        0.9284117491586319
+      ],
+      "1": [
+        0.8890636496734757,
+        0.9657073165579161,
+        0.9798236910648876
+      ],
+      "2": [
+        0.9838022994551587,
+        0.9766225064366545,
+        0.9856343240419437
+      ]
+    }
+  },
+  "crossings": {
+    "minute": {
+      "psim": {
+        "0": {
+          "minute": 7,
+          "censored": false,
+          "ckpt": "ckpt-t007",
+          "imagined_transitions": 0,
+          "sim_transitions": 525040
+        },
+        "1": {
+          "minute": 10,
+          "censored": false,
+          "ckpt": "ckpt-t010",
+          "imagined_transitions": 0,
+          "sim_transitions": 770064
+        },
+        "2": {
+          "minute": 10,
+          "censored": false,
+          "ckpt": "ckpt-t010",
+          "imagined_transitions": 0,
+          "sim_transitions": 791936
+        }
+      },
+      "pwm": {
+        "0": {
+          "minute": null,
+          "censored": true,
+          "ckpt": null,
+          "imagined_transitions": null,
+          "sim_transitions": null
+        },
+        "1": {
+          "minute": null,
+          "censored": true,
+          "ckpt": null,
+          "imagined_transitions": null,
+          "sim_transitions": null
+        },
+        "2": {
+          "minute": null,
+          "censored": true,
+          "ckpt": null,
+          "imagined_transitions": null,
+          "sim_transitions": null
+        }
+      },
+      "bwm": {
+        "0": {
+          "minute": null,
+          "censored": true,
+          "ckpt": null,
+          "imagined_transitions": null,
+          "sim_transitions": null
+        },
+        "1": {
+          "minute": 3,
+          "censored": false,
+          "ckpt": "ckpt-t003",
+          "imagined_transitions": 6504448,
+          "sim_transitions": 0
+        },
+        "2": {
+          "minute": 3,
+          "censored": false,
+          "ckpt": "ckpt-t003",
+          "imagined_transitions": 14516224,
+          "sim_transitions": 0
+        }
+      }
+    },
+    "minute_ex_setup": {
+      "psim": {
+        "0": {
+          "minute": 6.876057543833303,
+          "censored": false,
+          "ckpt": "ckpt-t007",
+          "imagined_transitions": 0,
+          "sim_transitions": 525040
+        },
+        "1": {
+          "minute": 9.90647153493337,
+          "censored": false,
+          "ckpt": "ckpt-t010",
+          "imagined_transitions": 0,
+          "sim_transitions": 770064
+        },
+        "2": {
+          "minute": 9.913176727916653,
+          "censored": false,
+          "ckpt": "ckpt-t010",
+          "imagined_transitions": 0,
+          "sim_transitions": 791936
+        }
+      },
+      "pwm": {
+        "0": {
+          "minute": null,
+          "censored": true,
+          "ckpt": null,
+          "imagined_transitions": null,
+          "sim_transitions": null
+        },
+        "1": {
+          "minute": null,
+          "censored": true,
+          "ckpt": null,
+          "imagined_transitions": null,
+          "sim_transitions": null
+        },
+        "2": {
+          "minute": null,
+          "censored": true,
+          "ckpt": null,
+          "imagined_transitions": null,
+          "sim_transitions": null
+        }
+      },
+      "bwm": {
+        "0": {
+          "minute": null,
+          "censored": true,
+          "ckpt": null,
+          "imagined_transitions": null,
+          "sim_transitions": null
+        },
+        "1": {
+          "minute": 0.8708760612000335,
+          "censored": false,
+          "ckpt": "ckpt-t003",
+          "imagined_transitions": 6504448,
+          "sim_transitions": 0
+        },
+        "2": {
+          "minute": 1.3501229452334276,
+          "censored": false,
+          "ckpt": "ckpt-t003",
+          "imagined_transitions": 14516224,
+          "sim_transitions": 0
+        }
+      }
+    }
+  },
+  "P2": {
+    "ratio": 2.775,
+    "over_budget": 3,
+    "holds": false,
+    "censored": {
+      "psim": 0,
+      "pwm": 3
+    }
+  },
+  "P2_ex_setup": {
+    "ratio": 2.801199186021448,
+    "over_budget": 3,
+    "holds": false,
+    "censored": {
+      "psim": 0,
+      "pwm": 3
+    }
+  },
+  "P7": {
+    "bwm": 10510336.0,
+    "pwm": null,
+    "holds": false,
+    "censored": {
+      "pwm": 3,
+      "bwm": 1
+    }
+  },
+  "P1": {
+    "challenge": {
+      "ratio": 89.40608564510616,
+      "verdict": "falsified"
+    },
+    "judged_on": "challenge"
+  },
+  "P5": {
+    "per_seed": {
+      "0": {
+        "update_over_wall": 0.8204263121136725,
+        "update_over_rollout_plus_update": 0.8900132968746443
+      },
+      "1": {
+        "update_over_wall": 0.8131413144905252,
+        "update_over_rollout_plus_update": 0.8901762956343928
+      },
+      "2": {
+        "update_over_wall": 0.8288830531187678,
+        "update_over_rollout_plus_update": 0.8889119883112885
+      }
+    },
+    "median": 0.8204263121136725,
+    "verdict": "holds"
+  },
+  "P6": {
+    "per_seed": {
+      "0": 0.12195121951219512,
+      "1": 0.07407407407407407,
+      "2": 0.09126984126984126
+    },
+    "median": 0.09126984126984126,
+    "verdict": "falsified"
+  },
+  "fresh": {
+    "bwm-s0": {
+      "episodes": 150,
+      "success": 0,
+      "collision": 91,
+      "gp": 0.13341872830221843
+    },
+    "bwm-s1": {
+      "episodes": 150,
+      "success": 0,
+      "collision": 31,
+      "gp": 0.12055784812218552
+    },
+    "bwm-s2": {
+      "episodes": 150,
+      "success": 0,
+      "collision": 28,
+      "gp": 0.12662033874943537
+    },
+    "gru-A": {
+      "episodes": 150,
+      "success": 13,
+      "collision": 137,
+      "gp": 0.37661784618662913
+    },
+    "gru-B": {
+      "episodes": 150,
+      "success": 127,
+      "collision": 22,
+      "gp": 0.9421512093788376
+    },
+    "psim-s0": {
+      "episodes": 150,
+      "success": 141,
+      "collision": 8,
+      "gp": 0.9703021919096784
+    },
+    "psim-s1": {
+      "episodes": 150,
+      "success": 135,
+      "collision": 9,
+      "gp": 0.9642622403787826
+    },
+    "psim-s2": {
+      "episodes": 150,
+      "success": 144,
+      "collision": 3,
+      "gp": 0.9873216857012581
+    },
+    "pwm-s0": {
+      "episodes": 150,
+      "success": 31,
+      "collision": 104,
+      "gp": 0.506201763059173
+    },
+    "pwm-s1": {
+      "episodes": 150,
+      "success": 46,
+      "collision": 86,
+      "gp": 0.6050100553719943
+    },
+    "pwm-s2": {
+      "episodes": 150,
+      "success": 78,
+      "collision": 45,
+      "gp": 0.7273459553510019
+    }
+  },
+  "P3": {
+    "psim_mean_success": 140,
+    "pwm_mean_success": 51.666666666666664,
+    "applies": true,
+    "verdict": "falsified"
+  },
+  "P4": {
+    "psim_mean_collisions": 6.666666666666667,
+    "pwm_mean_collisions": 78.33333333333333,
+    "verdict": "holds"
+  }
+}

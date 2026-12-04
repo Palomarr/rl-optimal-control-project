@@ -1,0 +1,1080 @@
+{
+  "runs": {
+    "psim-s0": [
+      {
+        "ckpt": "ckpt-final",
+        "in_curve": true,
+        "minute": 28.881070269016952,
+        "gp": 0.9284117491586319,
+        "sim_transitions": 2015232,
+        "return": 42.24508826471467,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n0200000",
+        "in_curve": false,
+        "minute": 2.9206696543500583,
+        "gp": 0.26551167199253883,
+        "sim_transitions": 200000,
+        "return": 1.3274274431730104,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n0400000",
+        "in_curve": false,
+        "minute": 5.385772929950083,
+        "gp": 0.5654678270073309,
+        "sim_transitions": 400000,
+        "return": 17.237700626460693,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n0600000",
+        "in_curve": false,
+        "minute": 8.005386291933489,
+        "gp": 0.8619185448463392,
+        "sim_transitions": 600000,
+        "return": 37.55109510336355,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n0800000",
+        "in_curve": false,
+        "minute": 10.931783722616819,
+        "gp": 0.9738022533248808,
+        "sim_transitions": 800000,
+        "return": 47.054081182208385,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n1000000",
+        "in_curve": false,
+        "minute": 13.924406506783514,
+        "gp": 0.9751264737833881,
+        "sim_transitions": 1000000,
+        "return": 46.75622363394178,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n1200000",
+        "in_curve": false,
+        "minute": 16.67656207883362,
+        "gp": 0.9847180351105774,
+        "sim_transitions": 1200000,
+        "return": 47.71563840841201,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n1400000",
+        "in_curve": false,
+        "minute": 19.661358234716925,
+        "gp": 0.9469199446470057,
+        "sim_transitions": 1400000,
+        "return": 44.75843706476675,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n1600000",
+        "in_curve": false,
+        "minute": 22.603569694233617,
+        "gp": 0.9590871127646102,
+        "sim_transitions": 1600000,
+        "return": 45.40433027150254,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n1800000",
+        "in_curve": false,
+        "minute": 25.597139867566998,
+        "gp": 0.9872329008201303,
+        "sim_transitions": 1800000,
+        "return": 47.44564218831621,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n2000000",
+        "in_curve": false,
+        "minute": 28.650885712433713,
+        "gp": 0.9330462213388617,
+        "sim_transitions": 2000000,
+        "return": 42.26322668848632,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t001",
+        "in_curve": true,
+        "minute": 1.0,
+        "gp": 0.14473544002968028,
+        "sim_transitions": 48160,
+        "return": -1.892483145398924,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t002",
+        "in_curve": true,
+        "minute": 2.0,
+        "gp": 0.17870956476667835,
+        "sim_transitions": 126048,
+        "return": -1.589057228397741,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t003",
+        "in_curve": true,
+        "minute": 3.0,
+        "gp": 0.26551167199253883,
+        "sim_transitions": 207792,
+        "return": 1.3274274431730104,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t005",
+        "in_curve": true,
+        "minute": 5.0,
+        "gp": 0.508927632542979,
+        "sim_transitions": 368560,
+        "return": 12.110546937317327,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t007",
+        "in_curve": true,
+        "minute": 7.0,
+        "gp": 0.7747794494565389,
+        "sim_transitions": 525040,
+        "return": 30.381495310366432,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t010",
+        "in_curve": true,
+        "minute": 10.0,
+        "gp": 0.9356331421538111,
+        "sim_transitions": 735536,
+        "return": 43.94389905652049,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t015",
+        "in_curve": true,
+        "minute": 15.0,
+        "gp": 0.9886008135844184,
+        "sim_transitions": 1080432,
+        "return": 48.50083067238935,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t020",
+        "in_curve": true,
+        "minute": 20.0,
+        "gp": 0.9627289928155162,
+        "sim_transitions": 1424112,
+        "return": 46.299219953736966,
+        "episodes": 50
+      }
+    ],
+    "psim-s1": [
+      {
+        "ckpt": "ckpt-final",
+        "in_curve": true,
+        "minute": 27.744677547050134,
+        "gp": 0.9798236910648876,
+        "sim_transitions": 2015232,
+        "return": 45.012853185125785,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n0200000",
+        "in_curve": false,
+        "minute": 2.9197321924498585,
+        "gp": 0.13407344753512385,
+        "sim_transitions": 200000,
+        "return": -14.105257147591145,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n0400000",
+        "in_curve": false,
+        "minute": 5.297410787950017,
+        "gp": 0.3047633299506057,
+        "sim_transitions": 400000,
+        "return": 2.164281993701808,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n0600000",
+        "in_curve": false,
+        "minute": 7.808884265816717,
+        "gp": 0.6752897323720589,
+        "sim_transitions": 600000,
+        "return": 24.07049071563787,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n0800000",
+        "in_curve": false,
+        "minute": 10.356126930950024,
+        "gp": 0.7955143550436345,
+        "sim_transitions": 800000,
+        "return": 33.202969337873284,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n1000000",
+        "in_curve": false,
+        "minute": 13.12925941751661,
+        "gp": 0.8614575005228521,
+        "sim_transitions": 1000000,
+        "return": 37.510574874774626,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n1200000",
+        "in_curve": false,
+        "minute": 15.972766560800059,
+        "gp": 0.886527898837492,
+        "sim_transitions": 1200000,
+        "return": 39.0556703535895,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n1400000",
+        "in_curve": false,
+        "minute": 18.85590834320004,
+        "gp": 0.9231811018862421,
+        "sim_transitions": 1400000,
+        "return": 41.65670350627749,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n1600000",
+        "in_curve": false,
+        "minute": 21.76737870136676,
+        "gp": 0.9441148952257703,
+        "sim_transitions": 1600000,
+        "return": 42.408658176950865,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n1800000",
+        "in_curve": false,
+        "minute": 24.635140900016754,
+        "gp": 0.9790810086310023,
+        "sim_transitions": 1800000,
+        "return": 44.654684047840846,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n2000000",
+        "in_curve": false,
+        "minute": 27.523177412416892,
+        "gp": 0.9563550063907461,
+        "sim_transitions": 2000000,
+        "return": 43.06378846463095,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t001",
+        "in_curve": true,
+        "minute": 1.0,
+        "gp": 0.11796013743976098,
+        "sim_transitions": 49168,
+        "return": -3.7378403665824793,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t002",
+        "in_curve": true,
+        "minute": 2.0,
+        "gp": 0.1255925889236316,
+        "sim_transitions": 128176,
+        "return": -11.582174689750007,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t003",
+        "in_curve": true,
+        "minute": 3.0,
+        "gp": 0.13407344753512385,
+        "sim_transitions": 208064,
+        "return": -14.105257147591145,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t005",
+        "in_curve": true,
+        "minute": 5.0,
+        "gp": 0.3379632456450452,
+        "sim_transitions": 375968,
+        "return": 4.7454484144315705,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t007",
+        "in_curve": true,
+        "minute": 7.0,
+        "gp": 0.5585742946846962,
+        "sim_transitions": 537328,
+        "return": 16.012584328791586,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t010",
+        "in_curve": true,
+        "minute": 10.0,
+        "gp": 0.8127181508327801,
+        "sim_transitions": 770064,
+        "return": 34.148535822136814,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t015",
+        "in_curve": true,
+        "minute": 15.0,
+        "gp": 0.8890636496734757,
+        "sim_transitions": 1131648,
+        "return": 39.476023564112346,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t020",
+        "in_curve": true,
+        "minute": 20.0,
+        "gp": 0.9657073165579161,
+        "sim_transitions": 1477936,
+        "return": 45.00440005290082,
+        "episodes": 50
+      }
+    ],
+    "psim-s2": [
+      {
+        "ckpt": "ckpt-final",
+        "in_curve": true,
+        "minute": 27.26057872730004,
+        "gp": 0.9856343240419437,
+        "sim_transitions": 2015232,
+        "return": 45.95578637176407,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n0200000",
+        "in_curve": false,
+        "minute": 2.8576685797333385,
+        "gp": 0.1527626209522689,
+        "sim_transitions": 200000,
+        "return": -21.844624683649965,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n0400000",
+        "in_curve": false,
+        "minute": 5.073841044833413,
+        "gp": 0.27584504047744496,
+        "sim_transitions": 400000,
+        "return": 0.8945625101781984,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n0600000",
+        "in_curve": false,
+        "minute": 7.471963538616667,
+        "gp": 0.6316562199790706,
+        "sim_transitions": 600000,
+        "return": 20.73908223679726,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n0800000",
+        "in_curve": false,
+        "minute": 10.101583105766743,
+        "gp": 0.8323830004918656,
+        "sim_transitions": 800000,
+        "return": 35.03594259160105,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n1000000",
+        "in_curve": false,
+        "minute": 12.806719990216637,
+        "gp": 0.9451476378003553,
+        "sim_transitions": 1000000,
+        "return": 42.916875336340624,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n1200000",
+        "in_curve": false,
+        "minute": 15.6334041088332,
+        "gp": 0.9807349679101313,
+        "sim_transitions": 1200000,
+        "return": 46.17095897858533,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n1400000",
+        "in_curve": false,
+        "minute": 18.494317959699888,
+        "gp": 0.9889876616943318,
+        "sim_transitions": 1400000,
+        "return": 47.11124414728856,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n1600000",
+        "in_curve": false,
+        "minute": 21.21204700436659,
+        "gp": 0.986240045391513,
+        "sim_transitions": 1600000,
+        "return": 45.93443654433614,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n1800000",
+        "in_curve": false,
+        "minute": 24.08824677566663,
+        "gp": 0.9710413076133694,
+        "sim_transitions": 1800000,
+        "return": 44.149719170258074,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n2000000",
+        "in_curve": false,
+        "minute": 27.028802008966643,
+        "gp": 0.9700942295247958,
+        "sim_transitions": 2000000,
+        "return": 43.917147431924896,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t001",
+        "in_curve": true,
+        "minute": 1.0,
+        "gp": 0.18319280373975466,
+        "sim_transitions": 48272,
+        "return": -2.1489930207542,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t002",
+        "in_curve": true,
+        "minute": 2.0,
+        "gp": 0.13343251865680836,
+        "sim_transitions": 123936,
+        "return": -16.321047720424154,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t003",
+        "in_curve": true,
+        "minute": 3.0,
+        "gp": 0.1660958794091603,
+        "sim_transitions": 213008,
+        "return": -19.431676780633012,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t005",
+        "in_curve": true,
+        "minute": 5.0,
+        "gp": 0.27584504047744496,
+        "sim_transitions": 393232,
+        "return": 0.8945625101781984,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t007",
+        "in_curve": true,
+        "minute": 7.0,
+        "gp": 0.5800329940955028,
+        "sim_transitions": 560528,
+        "return": 18.021763065908605,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t010",
+        "in_curve": true,
+        "minute": 10.0,
+        "gp": 0.8323830004918656,
+        "sim_transitions": 791936,
+        "return": 35.03594259160105,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t015",
+        "in_curve": true,
+        "minute": 15.0,
+        "gp": 0.9838022994551587,
+        "sim_transitions": 1157248,
+        "return": 45.89715281577419,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t020",
+        "in_curve": true,
+        "minute": 20.0,
+        "gp": 0.9766225064366545,
+        "sim_transitions": 1513456,
+        "return": 45.21629328600692,
+        "episodes": 50
+      }
+    ],
+    "pwm-s0": [
+      {
+        "ckpt": "ckpt-final",
+        "in_curve": true,
+        "minute": 27.765626166650083,
+        "gp": 0.5187085403969535,
+        "sim_transitions": 0,
+        "return": 1.351994674645922,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t001",
+        "in_curve": true,
+        "minute": 1.0,
+        "gp": 0.01309817385791455,
+        "sim_transitions": 0,
+        "return": -5.758444293936768,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t002",
+        "in_curve": true,
+        "minute": 2.0,
+        "gp": 0.01309817385791455,
+        "sim_transitions": 0,
+        "return": -5.758444293936768,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t003",
+        "in_curve": true,
+        "minute": 3.0,
+        "gp": 0.5340028853203583,
+        "sim_transitions": 0,
+        "return": 3.9111217527038793,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t005",
+        "in_curve": true,
+        "minute": 5.0,
+        "gp": 0.5888769672752386,
+        "sim_transitions": 0,
+        "return": 6.78403048523733,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t007",
+        "in_curve": true,
+        "minute": 7.0,
+        "gp": 0.5112869012712544,
+        "sim_transitions": 0,
+        "return": 3.7768219797151725,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t010",
+        "in_curve": true,
+        "minute": 10.0,
+        "gp": 0.6097126601781152,
+        "sim_transitions": 0,
+        "return": 12.932772015942069,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t015",
+        "in_curve": true,
+        "minute": 15.0,
+        "gp": 0.5252724995555574,
+        "sim_transitions": 0,
+        "return": 3.141022454128131,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t020",
+        "in_curve": true,
+        "minute": 20.0,
+        "gp": 0.49143927186503467,
+        "sim_transitions": 0,
+        "return": 0.1589845838144935,
+        "episodes": 50
+      }
+    ],
+    "pwm-s1": [
+      {
+        "ckpt": "ckpt-final",
+        "in_curve": true,
+        "minute": 27.764366153066778,
+        "gp": 0.6949060620499381,
+        "sim_transitions": 0,
+        "return": 11.37512840030545,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t001",
+        "in_curve": true,
+        "minute": 1.0,
+        "gp": 0.010460439285903938,
+        "sim_transitions": 0,
+        "return": -6.692646032565694,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t002",
+        "in_curve": true,
+        "minute": 2.0,
+        "gp": 0.010460439285903938,
+        "sim_transitions": 0,
+        "return": -6.692646032565694,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t003",
+        "in_curve": true,
+        "minute": 3.0,
+        "gp": 0.46031822339111506,
+        "sim_transitions": 0,
+        "return": 2.5130008227913287,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t005",
+        "in_curve": true,
+        "minute": 5.0,
+        "gp": 0.6298563200104867,
+        "sim_transitions": 0,
+        "return": 10.498636596192867,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t007",
+        "in_curve": true,
+        "minute": 7.0,
+        "gp": 0.7373977396560276,
+        "sim_transitions": 0,
+        "return": 19.528993604298318,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t010",
+        "in_curve": true,
+        "minute": 10.0,
+        "gp": 0.6621544704762539,
+        "sim_transitions": 0,
+        "return": 13.434448534999083,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t015",
+        "in_curve": true,
+        "minute": 15.0,
+        "gp": 0.6162922912160513,
+        "sim_transitions": 0,
+        "return": 10.013685582170455,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t020",
+        "in_curve": true,
+        "minute": 20.0,
+        "gp": 0.6289601874954682,
+        "sim_transitions": 0,
+        "return": 8.141603149213715,
+        "episodes": 50
+      }
+    ],
+    "pwm-s2": [
+      {
+        "ckpt": "ckpt-final",
+        "in_curve": true,
+        "minute": 27.772388644133024,
+        "gp": 0.7133238224555059,
+        "sim_transitions": 0,
+        "return": 19.69484604500268,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t001",
+        "in_curve": true,
+        "minute": 1.0,
+        "gp": 0.020050211423368765,
+        "sim_transitions": 0,
+        "return": -5.3303128108539735,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t002",
+        "in_curve": true,
+        "minute": 2.0,
+        "gp": 0.18364652653251878,
+        "sim_transitions": 0,
+        "return": -12.95276375030575,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t003",
+        "in_curve": true,
+        "minute": 3.0,
+        "gp": 0.544204837700007,
+        "sim_transitions": 0,
+        "return": 8.991927489137629,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t005",
+        "in_curve": true,
+        "minute": 5.0,
+        "gp": 0.7492330993692287,
+        "sim_transitions": 0,
+        "return": 25.49778497131449,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t007",
+        "in_curve": true,
+        "minute": 7.0,
+        "gp": 0.714111487640175,
+        "sim_transitions": 0,
+        "return": 21.305178611851872,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t010",
+        "in_curve": true,
+        "minute": 10.0,
+        "gp": 0.7526925212891905,
+        "sim_transitions": 0,
+        "return": 22.64599239348361,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t015",
+        "in_curve": true,
+        "minute": 15.0,
+        "gp": 0.6714099036229024,
+        "sim_transitions": 0,
+        "return": 18.058059724046032,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t020",
+        "in_curve": true,
+        "minute": 20.0,
+        "gp": 0.7275154102389613,
+        "sim_transitions": 0,
+        "return": 22.877839088592683,
+        "episodes": 50
+      }
+    ],
+    "bwm-s0": [
+      {
+        "ckpt": "ckpt-final",
+        "in_curve": true,
+        "minute": 27.75173165043331,
+        "gp": 0.15641427363704397,
+        "sim_transitions": 0,
+        "return": -19.285799278194578,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t001",
+        "in_curve": true,
+        "minute": 1.0,
+        "gp": 0.09922588981224538,
+        "sim_transitions": 0,
+        "return": -20.47597069282783,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t002",
+        "in_curve": true,
+        "minute": 2.0,
+        "gp": 0.09922588981224538,
+        "sim_transitions": 0,
+        "return": -20.47597069282783,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t003",
+        "in_curve": true,
+        "minute": 3.0,
+        "gp": 0.8064134248885912,
+        "sim_transitions": 0,
+        "return": 31.816603712795114,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t005",
+        "in_curve": true,
+        "minute": 5.0,
+        "gp": 0.7533629762334002,
+        "sim_transitions": 0,
+        "return": 30.481242293862486,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t007",
+        "in_curve": true,
+        "minute": 7.0,
+        "gp": 0.5717710355093693,
+        "sim_transitions": 0,
+        "return": 12.337863114241266,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t010",
+        "in_curve": true,
+        "minute": 10.0,
+        "gp": 0.3983483092137414,
+        "sim_transitions": 0,
+        "return": -1.0575206757387174,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t015",
+        "in_curve": true,
+        "minute": 15.0,
+        "gp": 0.27226612799461164,
+        "sim_transitions": 0,
+        "return": -11.440267771190639,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t020",
+        "in_curve": true,
+        "minute": 20.0,
+        "gp": 0.2278690840304204,
+        "sim_transitions": 0,
+        "return": -14.394602731182413,
+        "episodes": 50
+      }
+    ],
+    "bwm-s1": [
+      {
+        "ckpt": "ckpt-final",
+        "in_curve": true,
+        "minute": 27.751398973733135,
+        "gp": 0.12911388528558473,
+        "sim_transitions": 0,
+        "return": -20.740065215345304,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t001",
+        "in_curve": true,
+        "minute": 1.0,
+        "gp": 0.04340483626218476,
+        "sim_transitions": 0,
+        "return": -22.303369297359726,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t002",
+        "in_curve": true,
+        "minute": 2.0,
+        "gp": 0.04340483626218476,
+        "sim_transitions": 0,
+        "return": -22.303369297359726,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t003",
+        "in_curve": true,
+        "minute": 3.0,
+        "gp": 0.7906437474793293,
+        "sim_transitions": 0,
+        "return": 30.581071500926274,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t005",
+        "in_curve": true,
+        "minute": 5.0,
+        "gp": 0.8142415782051772,
+        "sim_transitions": 0,
+        "return": 29.198949164167185,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t007",
+        "in_curve": true,
+        "minute": 7.0,
+        "gp": 0.8558615313678026,
+        "sim_transitions": 0,
+        "return": 35.519141398838535,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t010",
+        "in_curve": true,
+        "minute": 10.0,
+        "gp": 0.8774486550504345,
+        "sim_transitions": 0,
+        "return": 35.778093109992845,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t015",
+        "in_curve": true,
+        "minute": 15.0,
+        "gp": 0.3311594096262712,
+        "sim_transitions": 0,
+        "return": -4.097362037533588,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t020",
+        "in_curve": true,
+        "minute": 20.0,
+        "gp": 0.21152736040210052,
+        "sim_transitions": 0,
+        "return": -14.255099705448226,
+        "episodes": 50
+      }
+    ],
+    "bwm-s2": [
+      {
+        "ckpt": "ckpt-final",
+        "in_curve": true,
+        "minute": 27.751067103899913,
+        "gp": 0.15870958630199714,
+        "sim_transitions": 0,
+        "return": -21.521537347582598,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t001",
+        "in_curve": true,
+        "minute": 1.0,
+        "gp": 0.03879434320033666,
+        "sim_transitions": 0,
+        "return": -24.405893245487587,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t002",
+        "in_curve": true,
+        "minute": 2.0,
+        "gp": 0.6804654312388743,
+        "sim_transitions": 0,
+        "return": 24.558966254711976,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t003",
+        "in_curve": true,
+        "minute": 3.0,
+        "gp": 0.8331269241826523,
+        "sim_transitions": 0,
+        "return": 32.895256198201864,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t005",
+        "in_curve": true,
+        "minute": 5.0,
+        "gp": 0.814053727975372,
+        "sim_transitions": 0,
+        "return": 31.81590573018589,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t007",
+        "in_curve": true,
+        "minute": 7.0,
+        "gp": 0.7315602164881123,
+        "sim_transitions": 0,
+        "return": 23.119236981148095,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t010",
+        "in_curve": true,
+        "minute": 10.0,
+        "gp": 0.14597409960328447,
+        "sim_transitions": 0,
+        "return": -15.334363944450367,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t015",
+        "in_curve": true,
+        "minute": 15.0,
+        "gp": 0.13377177685173058,
+        "sim_transitions": 0,
+        "return": -21.334879098687974,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t020",
+        "in_curve": true,
+        "minute": 20.0,
+        "gp": 0.13048509965277325,
+        "sim_transitions": 0,
+        "return": -21.2826068968505,
+        "episodes": 50
+      }
+    ]
+  },
+  "smoke_runs": {
+    "s0": [
+      {
+        "ckpt": "ckpt-final",
+        "in_curve": true,
+        "minute": 4.1973698891500435,
+        "gp": 0.5526697631467884,
+        "sim_transitions": 409600,
+        "return": 17.20553766551085,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n0200000",
+        "in_curve": false,
+        "minute": 2.2327597445500333,
+        "gp": 0.26551167199253883,
+        "sim_transitions": 200000,
+        "return": 1.3274274431730104,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-n0400000",
+        "in_curve": false,
+        "minute": 4.098821342000035,
+        "gp": 0.5654678270073309,
+        "sim_transitions": 400000,
+        "return": 17.237700626460693,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t001",
+        "in_curve": true,
+        "minute": 1.0,
+        "gp": 0.14732090363252182,
+        "sim_transitions": 69072,
+        "return": -1.3688912219627307,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t002",
+        "in_curve": true,
+        "minute": 2.0,
+        "gp": 0.2303918666238108,
+        "sim_transitions": 175104,
+        "return": 1.334654035611316,
+        "episodes": 50
+      },
+      {
+        "ckpt": "ckpt-t003",
+        "in_curve": true,
+        "minute": 3.0,
+        "gp": 0.3869698706974784,
+        "sim_transitions": 283232,
+        "return": 7.473534319448414,
+        "episodes": 50
+      }
+    ]
+  },
+  "source": "runs/phase12/c/<run>/<ckpt>/episodes.csv mean return"
+}
