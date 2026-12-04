@@ -14,7 +14,7 @@ Every module is compared against PyBullet *live*: tests run in the WSL venv, whe
 
 **Tech stack:** Python 3.12, torch 2.15 (+cu132), pybullet 3.2.7, gym-pybullet-drones 2.2.0, scipy 1.18.1, stable-baselines3 2.9.2, pytest. Everything runs in WSL `~/venvs/dreamnav`.
 
-**Revision:** rev 2. It folds in the adversarial plan review (C1–C3, M4–M11 and minor items 12–19). The E5 thresholds and G5 contact timing are **pending spec rev 5**: drafted, awaiting user approval.
+**Revision:** rev 2. It folds in the adversarial plan review (C1–C3, M4–M11 and minor items 12–19). The E5 thresholds and G5 contact timing follow spec rev 5 (user-approved 2026-12-04).
 
 **Spec:** `docs/phases/12r-supermimic/spec.md` (rev 4, 8b11049), sections §P1, §7 (Part 1 scope), §9 (Part 1 smokes) and §10.
 
@@ -30,8 +30,8 @@ Every module is compared against PyBullet *live*: tests run in the WSL venv, whe
 - Physics: dt = 1/240, gravity −9.8, 4 physics steps per 60 Hz control step, 6 control steps per 10 Hz env step, `max_steps` 600.
 - CF2X values come only from `dreamnav/gpusim/constants.py`. T2's test pins them to the live aviary.
 - Gate thresholds are spec §P1.3 values copied into `dreamnav/gpusim/gate.py` `THRESHOLDS`. Changing them requires a spec amendment, with one exception: T8 may adjust the E3 thresholds for a diagnosed benign reason (user decision 2026-12-04). T8 writes the final E3 values into this plan (§"Frozen E3 thresholds" under T8) and commits them **before T15 starts**. Once any gate data exists they never change, and the change and its reason are disclosed with the Part 1 results.
-- **E5 thresholds are pending a spec amendment (rev 5, drafted in the review report, not yet approved):** the 1e-5 per-channel bound applies to obs[32:44] only; the lidar channels obs[0:32] are judged by the E3 tiers; reward is checked as `|Δr − 0.1·Δc| ≤ REWARD_TOL = 1e-5`, where `c = max(0, 0.3 − min(obs[0:32]))` is the clearance penalty computed from each simulator's own lidar, and `Δ` means Bullet minus replica. The residual holds only the dynamics terms: progress is 5·Δd with |Δd| ≤ 2·1e-6, and smoothness, collision and success are identical given identical flags. Since |Δc| ≤ max-ray |Δrange|, the total |Δr| ≤ 1e-5 + 0.1·(E3 middle-tier bound, 5 cm) = 5.01e-3 on rays inside E3's tier. Tests in T11 and the gate in T13 use these values, marked `# pending spec rev 5`. If the user rejects the amendment, T15 stops before the gate run.
-- **Contact timing (G5, pending the same amendment):** the replica flags contact on the pose after physics substep 3 of each control iteration. That is the pose Bullet's `getContactPoints` reflects after `aviary.step` (review probe6: 1.211 mm penetration with 0 contacts after step 5). The bounds rule stays on the post-step pose. T8 re-probes this before T11 is delegated.
+- **E5 thresholds (spec rev 5, user-approved 2026-12-04):** the 1e-5 per-channel bound applies to obs[32:44] only; the lidar channels obs[0:32] are judged by the E3 tiers; reward is checked as `|Δr − 0.1·Δc| ≤ REWARD_TOL = 1e-5`, where `c = max(0, 0.3 − min(obs[0:32]))` is the clearance penalty computed from each simulator's own lidar, and `Δ` means Bullet minus replica. The residual holds only the dynamics terms: progress is 5·Δd with |Δd| ≤ 2·1e-6, and smoothness, collision and success are identical given identical flags. Since |Δc| ≤ max-ray |Δrange|, the total |Δr| ≤ 1e-5 + 0.1·(E3 middle-tier bound, 5 cm) = 5.01e-3 on rays inside E3's tier. Tests in T11 and the gate in T13 use these values, marked `# spec rev 5`.
+- **Contact timing (G5, spec rev 5):** the replica flags contact on the pose after physics substep 3 of each control iteration. That is the pose Bullet's `getContactPoints` reflects after `aviary.step` (review probe6: 1.211 mm penetration with 0 contacts after step 5). The bounds rule stays on the post-step pose. T8 re-probes this before T11 is delegated.
 - Registered id spans (train split, user-approved 2026-12-04), all literal in `dreamnav/gpusim/spans.py`:
   - **layout pool** 600000–619999;
   - **gate reference span** 700000–700199;
@@ -823,7 +823,7 @@ def test_layout_mismatch_raises():
       - yaw_target += a3·0.6/60, then wrapped with `(x+π) % (2π) − π`;
       - `compute_control`;
       - 4 × `physics_step`, keeping the pose after substep 3 (`pose3`);
-      - collision = `contact(pose3, DELTA)` **or** the bounds rule on the post-substep-4 pose: `|x| > 3.96 or |y| > W − .04 or z < .08 or z > 2.96`. The contact check uses the substep-3 pose because Bullet's `getContactPoints` after `aviary.step` reports the contacts computed before the last integration (review probe6; T8 re-confirms; pending spec rev 5 G5 wording);
+      - collision = `contact(pose3, DELTA)` **or** the bounds rule on the post-substep-4 pose: `|x| > 3.96 or |y| > W − .04 or z < .08 or z > 2.96`. The contact check uses the substep-3 pose because Bullet's `getContactPoints` after `aviary.step` reports the contacts computed before the last integration (review probe6; T8 re-confirms; spec rev 5 G5);
       - newly collided rows are frozen for the remaining iterations (the `where` masks on `RigidState` and `PIDState`, plus yaw_target);
     - after the loop: `model_next` obs with the old goal, progress, reached = d < 0.3 and not collision, goal_index += reached, success = goal_index == 3, the reward formula of L205–208 with `EnvConfig` weights, terminated, truncated at 600;
     - `policy_obs` = obs with [41:44] replaced via `batched_subgoal` when `subgoal`, using the tracker semantics of `SubgoalTracker` (the arc resets when the leg changes; leg ≥ 3 returns the raw obs);
@@ -834,7 +834,7 @@ def test_layout_mismatch_raises():
   - All work happens inside `gpusim_precision()`.
 
 - [ ] **Step 1: write the failing tests** (CPU, float64, small N; GPU variants marked `@pytest.mark.skipif(not torch.cuda.is_available())`).
-  - Shared helper `assert_e5_step(env_obs, sim_obs, env_r, sim_r)` in the test file (`# pending spec rev 5`):
+  - Shared helper `assert_e5_step(env_obs, sim_obs, env_r, sim_r)` in the test file (`# spec rev 5`):
     - `abs(Δobs[32:44]).max() < 1e-5`;
     - lidar `abs(Δobs[0:32]).max() < E3_TIER2` (0.05, or the T8-frozen value);
     - `abs(Δr − 0.1·Δc) <= 1e-5` with `c = max(0, 0.3 − obs[0:32].min())` per simulator.
@@ -885,7 +885,7 @@ def test_layout_mismatch_raises():
   - E2: strict, and the fallback dict;
   - E3: three tiers, copied from T8's "Frozen E3 thresholds" block;
   - E4: `agree = 0.995`, `band = 5e-4`;
-  - E5 (`# pending spec rev 5`): `pos = 1e-6`, `obs_state = 1e-5` (obs[32:44] only), `lidar` = the E3 tiers applied to obs[0:32] of the E5 samples, `reward_residual = 1e-5` (|Δr − 0.1·Δc|), `n_free = 1000`, `n_coll = 100`. Collision steps compare `collision`, `terminated`, `success` and `collision_iter` (the replica's) against `aviary_steps − 1` (the log's), exactly;
+  - E5 (`# spec rev 5`): `pos = 1e-6`, `obs_state = 1e-5` (obs[32:44] only), `lidar` = the E3 tiers applied to obs[0:32] of the E5 samples, `reward_residual = 1e-5` (|Δr − 0.1·Δc|), `n_free = 1000`, `n_coll = 100`. Collision steps compare `collision`, `terminated`, `success` and `collision_iter` (the replica's) against `aviary_steps − 1` (the log's), exactly;
   - E6: `outcome_agree = 48`, `gp = 0.02`, `pos10 = 0.01`, `frac10 = 0.95`.
 - `e1(log, strata) -> dict`, `e2(log, strata, conv) -> dict`, `e3(log) -> dict`, `e4(strata) -> dict`, `e5(log, strata) -> dict`, `e6(policies: dict[str, Callable], layout_ids) -> dict`. Each returns `{"metrics": {...}, "thresholds": {...}, "pass": bool}`. Each takes `dtype` and `device` arguments, so T15 can run fp64 and fp32.
 - `throughput(n_envs=4096, steps=1000, dtype, device) -> dict(transitions_per_s, peak_mem_gb, gpu_util_samples)`. `main` runs it for both float32 and float64 when `--throughput` is passed. It samples `nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits` once a second in a thread.
@@ -925,7 +925,7 @@ def test_layout_mismatch_raises():
 ### T15: Gate run, fp32 tolerances, mutation battery, live smokes (Claude)
 
 - [ ] **Reference flights:** `fly_and_log(ppo_policy_fn("runs/phase12/train/psim-s0/ckpt-final"), range(*GATE_SPAN), ...)`, saved to `runs/phase12r/gate-ref/log.npz`, plus all the strata (≥ 500 per stratum; ≥ 10k near-surface; ≥ 100 collision steps).
-- [ ] Confirm T8's "Frozen E3 thresholds" block is filled and committed. If it is empty, run the T8 pilot (span 700200–700299) now and commit the freeze **before** the next step. Confirm the user has approved spec rev 5 (E5/G5). If not, stop here.
+- [ ] Confirm T8's "Frozen E3 thresholds" block is filled and committed. If it is empty, run the T8 pilot (span 700200–700299) now and commit the freeze **before** the next step.
 - [ ] **fp64 gate:** `gate.sh --dtype float64`. All of E1–E5 must pass. Otherwise apply convention fixes; a fix is a Claude edit with its own test. If anything still fails, the stop rule applies (spec §P1.3).
 - [ ] **E6:** P-sim s0 final and `ckpt-n0200000` on C (1350000–1350049) in both simulators. If it fails, report to the user and let them decide.
 - [ ] **fp32 tolerances:** measure fp32-replica vs fp64-replica on a **calibration set** (the first half of each E-sample set, split by a fixed seed); the fp32 tolerance = 10× that difference. Record it in `part1-results.md`. Then run `gate.sh --dtype float32` on the **disjoint second half** only, so the tolerances are not judged on the data that set them. The outcome metrics (E4, E6, the E5 flags) are unchanged. That decides whether Part 2 uses fp32 or fp64 (disclosed).

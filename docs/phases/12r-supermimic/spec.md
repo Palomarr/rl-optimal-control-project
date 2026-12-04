@@ -1,4 +1,4 @@
-# Phase 12r — faithful SuperMimic reproduction (rev 4, user decisions folded)
+# Phase 12r — faithful SuperMimic reproduction (rev 5, E5 lidar/reward bounds, G5 contact pose)
 
 Branch `yikai-supermimic` off main b89277b. Replaces the stopped phase 12 (`yikai-dream-speed` 9b43f25, kept as a record, not merged). Old docs `docs/phases/12-dream-speed/` stay.
 
@@ -7,6 +7,8 @@ Branch `yikai-supermimic` off main b89277b. Replaces the stopped phase 12 (`yika
 - **Part 2 (§3–§6):** SuperMimic at the paper's own scale (4096 envs; Q1 resolved as "theirs"), plus a PPO baseline retrained in the GPU simulator. PyBullet stays the reference simulator: selection and final scoring are flown there.
 
 The old Q1 (CPU scale mapping) is withdrawn. Q2 is restated as a GPU-hour budget, and Q8 (the PPO retrain) is new.
+
+**Rev 5 change (user-approved 2026-12-04, after plan review).** The adversarial review of the Part 1 plan found two problems, and rev 5 fixes both. First, Bullet's `getContactPoints` after `aviary.step` reports contacts from the pose before the last substep's integration, so G5 now checks contact on the pose after substep 3 (probe6). Second, Bullet's rays are approximate, so E5's 1e-5 per-channel bound cannot hold on the lidar channels or on reward. E5 now judges the lidar by the E3 tiers and the reward by a residual tolerance derived from the clearance term. E5 also states how `collision_iter` maps to the reference log.
 
 **Rev 4 change (user decisions, 2026-12-04).** Rev 3 is approved and every question in §8 is resolved. The headline changes:
 - **Part 2 compute** moves to NYU HPC Cloud Bursting on A100 40 GB GPUs, under a budget of about 250 GPU-hours for all 9 runs (§P2.0). Part 1 still runs on the local 4090.
@@ -86,7 +88,7 @@ All tensors are batched over envs; layouts are padded box tensors with masks. Th
 | G2 | Motors | `_preprocessAction`, `_physics` | clip to [0, MAX_RPM], hold for 4 steps; 4 forces at the arm points along body z, plus the yaw torque; torque = Σ r × F + the z-torque | E2 |
 | G3 | Rigid body | btMultiBody, 1/240 s | Newton–Euler with gravity, the gyroscopic term and the measured quadratic damping; semi-implicit Euler. The damping form (vector norm vs per component; world vs body frame) and the quaternion update order are fitted against single Bullet steps | E2 |
 | G4 | PID | `DSLPIDControl.computeControl` | a port accurate within the E1 tolerance (CUDA libm differs from glibc by about an ulp, so bit-identical output is not the target). It covers: integral clips; Bullet's `getEulerFromQuaternion` (for `cur_rpy`) and `getMatrixFromQuaternion`; scipy 1.18.1's `from_matrix` / `as_euler('XYZ')` / `from_euler` / `as_quat`; the **unwrapped** Euler rate difference; torque and PWM clips; the mixer; PWM→RPM. The observation's Euler channels follow `BaseAviary._updateAndStoreKinematicInformation` (Bullet's conversion). The `w,x,y,z = target_quat` repack is a harmless no-op that the implementer must **not** "fix" | E1 |
-| G5 | Collision | `getContactPoints` after each control iteration | signed distance between the attitude-aware cylinder and every AABB (and the plane), checked after each control iteration; contact when distance < δ. δ is calibrated against Bullet by bisection to 0.1 mm. No contact response (see above) | E4, E5 |
+| G5 | Collision | `getContactPoints` after each control iteration | signed distance between the attitude-aware cylinder and every AABB (and the plane), checked once per control iteration, on the pose after physics substep 3, because Bullet's `getContactPoints` after `aviary.step` reports contacts computed before the last substep's integration (probe6). The bounds rule (G6) uses the pose after substep 4; contact when distance < δ. δ is calibrated against Bullet by bisection to 0.1 mm. No contact response (see above) | E4, E5 |
 | G6 | Bounds | `DreamNavEnv.step` | the same rule | E5 |
 | G7 | Lidar | `_observation` / `rayTestBatch` | slab ray–AABB test (and the plane), same rays, offset and range formula; the convention for an origin inside a box is measured | E3 |
 | G8 | Env step, reward, obs, termination | `DreamNavEnv.step` / `_observation` | the same formulas, the 6-iteration loop with early break, the subgoal tracker, truncation at 600 steps, same-step autoreset | E5, E6 |
@@ -118,8 +120,15 @@ A **state extractor and restorer** for PyBullet (pose, twist, `last_rpy`, `integ
   - E3 replaces rev 2's prediction 1.
 - **E4 Collision flag:** on 10k states with gaps in [−5 mm, +10 mm] to the nearest surface, plus the strata, the flags agree on ≥ 99.5 %, and every disagreement lies within ±0.5 mm of δ.
 - **E5 One env step:** from logged pre-step states with the logged actions (24 physics steps), in two groups.
-  - **Non-collision steps (1000):** |Δpos| < 1e-6 m, observation within 1e-5 per channel, and identical reward and done.
-  - **Collision steps (stratified, ≥ 100):** identical collision, done and reward flags, and the same first-collision control iteration. The post-contact state is not compared, because the replica has no contact response (disclosed).
+  - **Non-collision steps (1000):**
+    - |Δpos| < 1e-6 m;
+    - obs[32:44] (velocity, rpy, angular velocity, goal−pos) within 1e-5 per channel;
+    - the lidar channels obs[0:32] are judged by the frozen E3 tiers, because Bullet's rays are approximate (8 of 4,992 rays off by > 1e-5, worst 16.7 mm);
+    - reward: |Δr − 0.1·Δc| ≤ 1e-5, where c = max(0, 0.3 − min lidar) is each simulator's own clearance penalty;
+    - done is identical.
+
+    **Derivation of the reward bound.** Progress contributes 5·|Δd| ≤ 5·2·1e-6 = 1e-5. Smoothness is identical, because both simulators see the same float32 actions. The collision and success terms are identical, because their flags are checked exactly. That leaves 0.1·Δc as the only other difference, and |Δc| ≤ the largest single-ray |Δrange|. So |Δr| ≤ 1e-5 + 0.1·0.05 = 5.01e-3 within the E3 middle tier.
+  - **Collision steps (stratified, ≥ 100):** identical collision, done and reward flags, and the same first-collision control iteration. That iteration is compared as `collision_iter = aviary_steps − 1`, where `aviary_steps` ∈ 1..6 is the number of `aviary.step` calls in the logged env step. The post-contact state is not compared, because the replica has no contact response (disclosed).
 - **E6 Closed loop:** fly the P-sim s0 final policy and the early, weak P-sim s0 `ckpt-n0200000` on C (50 courses each) in both simulators. The thresholds below apply to each policy separately. The outcome (success, collision or timeout) agrees on ≥ 48 of 50 courses, |Δ mean gp| ≤ 0.02, and position error after 10 env steps is < 1 cm on ≥ 95 % of courses. C is already spent, so this uses it for validation only.
 - **Throughput probe:** transitions/s at 4096 envs in fp32 and fp64 on the local 4090, with no target. It records peak GPU memory, and GPU utilisation sampled once a second through `nvidia-smi`. It is a sanity check only: the iteration count is fixed by the Part 2 timing probe on the A100 (§P2.0).
 
