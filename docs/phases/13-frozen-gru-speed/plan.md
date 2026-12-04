@@ -15,7 +15,7 @@ Branch `yikai-frozen-gru-speed`. Never push origin; the fork push is asked at me
 | T6 | `scripts/phase13_d1.py` distance fns (Qwen) + driver (Claude); run → `runs/phase13/d1.json` | Qwen + Claude | done: 6 pass, mutants 4/4 killed; known-good held/fit maha 7.36/7.78 (5%), bad noisy 29.8 (4.0x); peak RSS 4.8 GB, GPU 0.12 GB; reading B-wm weakened (final>sel 3/3, rho +0.06/+0.23/-0.18), P-wm weakened |
 | T7 | Span gate; fresh flights: 9 finals + gru-B + gru-A | Claude | done: span gate clean (runs+data 297 files; WSL home dirs 12); batch rc 0, 11/11 check_flight OK (re-checked independently); gp psim .97/.96/.99, pwm .51/.61/.73, bwm .13/.12/.13, gru-B .94, gru-A .38 |
 | T8 | Re-hash pinned tooling; `score12.py`; commit `score12.json` copy | Claude | done: 5/5 pinned hashes equal spec §2; score12 rc 0, no REFUSED; selection recomputed from curves.csv = selection.json 9/9 |
-| T9 | 7 `-sel` fresh flights | Claude | todo |
+| T9 | 7 `-sel` fresh flights | Claude | in progress: batch launched J=4 (7 DRY routes checked) |
 | T10 | `phase13_score.py score` on real outputs → `runs/phase13/score13.json` (+ total accounting); live smoke §6.4 | Claude | todo |
 | T11 | Figures (≤ 5) + `results.md` with Deviations | Claude | todo |
 | T12 | Close-out: gates, goldens, Part 21/22 outcomes, phase 12 plan rows, merge to local main, memory | Claude | todo |
