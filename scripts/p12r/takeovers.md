@@ -14,3 +14,7 @@
 
 ## T3 rigid-body step (2026-12-04)
 - Run 20261204T142513-975a (delegation 1): pass. 12/12 green first time, diff faithful to the block. Mutants (a) k2=0, (b) no gyro term, (c) yaw sign flip, (d) no rpm clip: all red (scripts/p12r/t3_mutants.sh). No takeover.
+
+## T5 batched DSLPID port (2026-12-04)
+- Run 20261204T142850-8163 (delegation 1): a wrong diff. A faithful line-by-line transcription, but it multiplied the tuple constants directly (`C.P_COEFF_FOR * pos_e` → TypeError, tuple repetition) although the block said to convert tuples with `torch.tensor`; 5/6 red.
+- Run 20261204T143019-a4ed (delegation 2, block tightened with the literal tensor-conversion lines): pass. 6/6 green, diff faithful. Mutants (a) wrap rpy diff to [−π, π], (b) repack [x,y,z,w], (c) drop the [0:2] integral clip, (d) torque clip ±3000, (e) extrinsic 'xyz' euler: all red (scripts/p12r/t5_mutants.sh). `cur_ang_vel` confirmed unused in the installed DSLPIDControl.py. No takeover. Full suite 787 passed.
