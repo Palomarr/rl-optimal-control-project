@@ -82,9 +82,10 @@ def _main():
     evaluation = sub.add_parser("evaluate", help="Compare controllers on identical held-out courses")
     environment_args(evaluation)
     planner_args(evaluation)
-    evaluation.add_argument("--controllers", nargs="+", choices=["guided", "hover", "mpc", "mpc+rule", "mpc+subgoal", "mpc+veto", "mpc+lead-veto", "ppo"], default=["mpc", "ppo"])
+    evaluation.add_argument("--controllers", nargs="+", choices=["guided", "hover", "mpc", "mpc+rule", "mpc+subgoal", "mpc+veto", "mpc+lead-veto", "ppo", "ppo+subgoal", "policy", "policy+subgoal"], default=["mpc", "ppo"])
     evaluation.add_argument("--world", nargs="+")
     evaluation.add_argument("--ppo")
+    evaluation.add_argument("--policy")
     evaluation.add_argument("--output", default="runs/evaluation")
     evaluation.add_argument("--episodes", type=int, default=30)
     evaluation.add_argument("--seed", type=int, default=0)
@@ -180,7 +181,7 @@ def _main():
                               disagreement_weight=args.disagreement_weight,
                               rule_lead=args.rule_lead, rule_clearance=args.rule_clearance,
                               stop_table=args.stop_table, lead_threshold=args.lead_threshold, step_log=args.step_log,
-                              validity_stats=args.validity_stats)
+                              validity_stats=args.validity_stats, policy=args.policy)
         elif args.command == "demo":
             import pybullet as p
             from .env import DreamNavEnv
