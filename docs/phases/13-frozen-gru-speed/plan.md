@@ -13,7 +13,7 @@ Branch `yikai-frozen-gru-speed`. Never push origin; the fork push is asked at me
 | T4 | p13 tooling: `fly13.sh`, `fly13_batch.sh`, `span_gate.py`; known-good/bad; live smokes §6.1–6.2 | Claude | done (validation 15/15; smokes §6.1 3/3 rc0 + foo rc8, §6.2 rc6/rc0) |
 | T5 | `scripts/phase13_score.py score` (fresh loader, table, paired compares, P8–P10) + fixture tests | Qwen, review Claude | done (killed 3/3 + 1 equivalent, see Deviations) |
 | T6 | `scripts/phase13_d1.py` distance fns (Qwen) + driver (Claude); run → `runs/phase13/d1.json` | Qwen + Claude | done: 6 pass, mutants 4/4 killed; known-good held/fit maha 7.36/7.78 (5%), bad noisy 29.8 (4.0x); peak RSS 4.8 GB, GPU 0.12 GB; reading B-wm weakened (final>sel 3/3, rho +0.06/+0.23/-0.18), P-wm weakened |
-| T7 | Span gate; fresh flights: 9 finals + gru-B + gru-A | Claude | todo |
+| T7 | Span gate; fresh flights: 9 finals + gru-B + gru-A | Claude | in progress: span gate clean (runs+data 297 files, 6/23 manifests ranged; WSL home dirs 12 files); batch of 11 launched J=4 |
 | T8 | Re-hash pinned tooling; `score12.py`; commit `score12.json` copy | Claude | todo |
 | T9 | 7 `-sel` fresh flights | Claude | todo |
 | T10 | `phase13_score.py score` on real outputs → `runs/phase13/score13.json` (+ total accounting); live smoke §6.4 | Claude | todo |
@@ -727,6 +727,8 @@ and `pred.inc` is 11 lines; calibration time is unrecorded.)
   wording assumed val ids; validated with known-bad val 419990+20 and known-good test 420000.
 - T5: mutant "gru-B optional" (drop it from the required list) is equivalent, not a test gap: `paired[*][*].vs_gruB`
   and P9 load `fresh/gru-B` too, so a missing dir still raises FileNotFoundError -> rc 2. Recorded killed 3/3 + 1 equivalent.
+- T7: WSL span gate run as `span_gate.py ~/p12-*/ ~/p13-*/` (trailing `/`): the plan's `~/p12-*` also matches loose files
+  (`~/p12-fly-s0.out` etc.), which the gate rightly rejects as `MISSING ROOT` (exit 2). Directories only, clean.
 
 ## Review fold (rev 2, adversarial plan review 2026-12-04)
 The reviewer reproduced the spec §3.3 table from `runs/phase12` read-only (all 9 picks, no tie decides any), 117
