@@ -13,7 +13,7 @@ Branch `yikai-frozen-gru-speed`. Never push origin; the fork push is asked at me
 | T4 | p13 tooling: `fly13.sh`, `fly13_batch.sh`, `span_gate.py`; known-good/bad; live smokes §6.1–6.2 | Claude | done (validation 15/15; smokes §6.1 3/3 rc0 + foo rc8, §6.2 rc6/rc0) |
 | T5 | `scripts/phase13_score.py score` (fresh loader, table, paired compares, P8–P10) + fixture tests | Qwen, review Claude | done (killed 3/3 + 1 equivalent, see Deviations) |
 | T6 | `scripts/phase13_d1.py` distance fns (Qwen) + driver (Claude); run → `runs/phase13/d1.json` | Qwen + Claude | done: 6 pass, mutants 4/4 killed; known-good held/fit maha 7.36/7.78 (5%), bad noisy 29.8 (4.0x); peak RSS 4.8 GB, GPU 0.12 GB; reading B-wm weakened (final>sel 3/3, rho +0.06/+0.23/-0.18), P-wm weakened |
-| T7 | Span gate; fresh flights: 9 finals + gru-B + gru-A | Claude | in progress: span gate clean (runs+data 297 files, 6/23 manifests ranged; WSL home dirs 12 files); batch of 11 launched J=4 |
+| T7 | Span gate; fresh flights: 9 finals + gru-B + gru-A | Claude | done: span gate clean (runs+data 297 files; WSL home dirs 12); batch rc 0, 11/11 check_flight OK (re-checked independently); gp psim .97/.96/.99, pwm .51/.61/.73, bwm .13/.12/.13, gru-B .94, gru-A .38 |
 | T8 | Re-hash pinned tooling; `score12.py`; commit `score12.json` copy | Claude | todo |
 | T9 | 7 `-sel` fresh flights | Claude | todo |
 | T10 | `phase13_score.py score` on real outputs → `runs/phase13/score13.json` (+ total accounting); live smoke §6.4 | Claude | todo |
