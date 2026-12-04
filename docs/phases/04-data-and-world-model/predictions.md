@@ -1714,3 +1714,28 @@ reported as **"not testable (no P-wm seed reached the target)"**, with the liter
 
 Verdicts are computed by `scripts/phase13_select.py::p8/p9/p10` (T1 commit 8eaa8e2d207f326382fc18e04adeac1af5b7e25a) on `docs/phases/13-frozen-gru-speed/selection.json`.
 
+
+### Part 21 outcomes (added 2026-12-04, after all flights; the text above is unchanged)
+
+`docs/phases/13-frozen-gru-speed/results.md`, `score12.json` (pinned `score12.py`, hashes equal spec 13 §2).
+Measured in phase 13 (phase 12 T17/T18); fresh span 1420000–1420149.
+
+- P0: held — S0 gp 0.553 ≥ 5/25.
+- P1: **failed** — 175,997 / 1,969 transitions/s = 89.4× < 200×.
+- P2: **failed** — ratio 2.775 > 1/3; all 3 P-wm seeds > budget (27.75 min); P-sim crossed at 7 / 10 / 10 min.
+- P3: **failed** — P-wm fresh mean success 51.7 vs P-sim 140 − 15 (applies: P-sim ≥ 30/150).
+- P4: held — P-wm fresh mean collisions 78.3 ≥ P-sim 6.7.
+- P5: held — median update share 0.820 ≥ 0.5.
+- P6: **failed** — median implausible-exit rate 0.091 > 0.05.
+- P7: **not testable (no P-wm seed reached the target)**; literal `p7`: bwm 10,510,336 imagined, pwm null, holds False.
+- Training a policy inside the frozen GRU is faster than PyBullet once the GRU's cost is counted: **false** (B-wm crosses at 3 min marginal on 2/3 seeds, ≈ 110 min total with 107 min of GRU training + data collection).
+
+### Part 22 outcomes (added 2026-12-04, after all flights; the text above is unchanged)
+
+`docs/phases/13-frozen-gru-speed/results.md`, `score13.json` (`scripts/phase13_score.py`); 7 `-sel` flights after `score12.json` was committed (e2b82a8).
+
+- P8: held — median (fresh − C) gp of B-wm `sel` −0.017 (+0.009 / −0.036 / −0.017) ≥ −0.10; reported: P-sim −0.013, P-wm −0.061.
+- P9: held — gru-B − B-wm `sel` fresh success, paired, +0.178 (SE 0.038; 74 / 19 / 57) > 0.
+- P10: held — B-wm `sel` collision rate 0.109 ≥ P-sim `sel` 0.033.
+- D1 (report-only): **weakened** for B-wm (final > sel 3/3, whole-curve rho +0.06 / +0.23 / −0.18) and P-wm; P-wm drifts as far (10.7–13.3) without collapsing.
+
