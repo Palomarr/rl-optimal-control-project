@@ -697,7 +697,8 @@ batch; it skips passing outputs.
 - Env return (curves13.json) goes in `results.md` as a table (per run: return at sel and at final), source cited.
 - `results.md`: P0–P10 each with number and source file/key; P7 as "not testable (no P-wm seed reached the
   target)" + literal `p7` output; D0, P1; both accountings; Amendment A with sel beside finals; seed spread;
-  B-wm vs SuperMimic note (spec §3.1); D1 line; Deviations (pre-filled: spec line refs for fly_batch.sh L13–14 and
+  B-wm vs SuperMimic note (spec §3.1); D1 section per `d1_notes.md` (leads with the P-wm control; whole-curve
+  Spearman limitation beside the "weakened" verdict; exploratory post-peak rho labelled exploratory; reference-set caveat); Deviations (pre-filled: spec line refs for fly_batch.sh L13–14 and
   pred.inc 11 lines; calibration time unrecorded; D1 metric choice; plus anything from execution).
 - Commit `Phase 13 T11: results and figures`.
 
