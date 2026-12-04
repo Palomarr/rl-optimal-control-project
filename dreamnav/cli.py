@@ -155,6 +155,15 @@ def _main():
     speed_parser.add_argument("--device", default="cuda")
     speed_parser.add_argument("--every", type=int, default=None)
     speed_parser.add_argument("--grid", nargs="+", type=float, default=None)
+    throughput_parser = sub.add_parser("throughput", help="Phase 12: env-step throughput probe (P-sim or P-wm)")
+    environment_args(throughput_parser)
+    throughput_parser.add_argument("--arm", choices=["p-sim", "p-wm"], required=True)
+    throughput_parser.add_argument("--world", default=None)
+    throughput_parser.add_argument("--data", nargs="+", default=[])
+    throughput_parser.add_argument("--n-envs", type=int, default=None)
+    throughput_parser.add_argument("--device", default="cuda")
+    throughput_parser.add_argument("--no-subgoal", action="store_true")
+    throughput_parser.add_argument("--output", required=True)
     args = parser.parse_args()
     started = time.perf_counter()
     print("Loading PyTorch... Please wait; first startup can take longer.", file=sys.stderr, flush=True)
@@ -276,6 +285,39 @@ def _main():
                                  n_steps=args.n_steps, device=args.device,
                                  grid_minutes=tuple(args.grid) if args.grid else GRID_MINUTES,
                                  every=args.every, started=started)
+        elif args.command == "throughput":
+            import functools
+
+            from .speed import env_throughput, load_info, make_sim_env
+            subgoal = not args.no_subgoal
+            if subgoal and config.scenario != "challenge":
+                raise ValueError("subgoal throughput needs scenario challenge")
+            if args.arm == "p-wm" and not (args.world and args.data):
+                raise ValueError("p-wm throughput needs --world and --data")
+            torch.set_num_threads(8)
+            setup_started = time.perf_counter()
+            if args.arm == "p-sim":
+                from stable_baselines3.common.vec_env import SubprocVecEnv
+                n_envs = args.n_envs or 16
+                venv = SubprocVecEnv([functools.partial(make_sim_env, config, 0, i, subgoal) for i in range(n_envs)],
+                                     start_method="forkserver")
+                sync = None
+            else:
+                from .dream import DreamVecEnv, StartWindows
+                from .model import checkpoint_calibration, load_world_model
+                n_envs = args.n_envs or 1024
+                world, checkpoint = load_world_model(args.world, args.device)
+                venv = DreamVecEnv(world, StartWindows(args.data, subgoal), config, n_envs,
+                                   checkpoint_calibration(checkpoint)[:2], subgoal, 100, 0, args.device)
+                sync = torch.cuda.synchronize if args.device.startswith("cuda") else None
+            setup_seconds = time.perf_counter() - setup_started
+            try:
+                result = env_throughput(venv, sync=sync)
+            finally:
+                venv.close()
+            result.update(arm=args.arm, scenario=config.scenario, subgoal=subgoal, device=args.device,
+                          world=args.world, setup_seconds=setup_seconds, load=load_info())
+            save_json(args.output, result)
         else:
             result = smoke_run(args.output)
         print(json.dumps(result, indent=2), flush=True)

@@ -239,3 +239,21 @@ def train_speed(arm, config, output, world, data=(), seed=0, subgoal=True, budge
         return save("ckpt-final")
     finally:
         venv.close()
+
+
+def env_throughput(venv, steps=1000, warmup=50, seed=0, sync=None, clock=time.perf_counter):
+    """Random uniform actions in [-1, 1]; `warmup` untimed steps, then `steps` timed steps."""
+    rng = np.random.default_rng(seed)
+    n = venv.num_envs
+    venv.reset()
+    for _ in range(warmup):
+        venv.step(rng.uniform(-1.0, 1.0, (n, 4)).astype(np.float32))
+    if sync is not None:
+        sync()
+    begin = clock()
+    for _ in range(steps):
+        venv.step(rng.uniform(-1.0, 1.0, (n, 4)).astype(np.float32))
+    if sync is not None:
+        sync()
+    seconds = clock() - begin
+    return {"transitions_per_second": steps * n / seconds, "steps": steps, "num_envs": n, "seconds": seconds}
