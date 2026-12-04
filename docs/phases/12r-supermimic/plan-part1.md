@@ -462,7 +462,7 @@ def test_precision_context_restores_flags():
     - **unwrapped** `rpy_rates_e = target_rpy_rates − (cur_rpy − last_rpy)/dt`;
     - the torque clip ±3200, the mixer, the PWM clip [MIN_PWM, MAX_PWM], and `PWM2RPM_SCALE·pwm + PWM2RPM_CONST`.
   - `pid.py` does not import numpy or pybullet.
-  - There is no `ang_vel` argument: `DreamNavEnv` passes `state[13:16]`, but DSLPID's attitude loop uses only `(cur_rpy − last_rpy)/dt`. The E1 test still passes a nonzero-free `np.zeros(3)` to the oracle; Claude's review confirms against `DSLPIDControl.py` that `cur_ang_vel` is unused.
+  - There is no `ang_vel` argument: `DreamNavEnv` passes `state[13:16]`, but DSLPID's attitude loop uses only `(cur_rpy − last_rpy)/dt`. The E1 test passes `np.zeros(3)` to the oracle; Claude's review confirms against `DSLPIDControl.py` that `cur_ang_vel` is unused.
 
 - [ ] **Step 1: write the failing tests.** `tests/test_gpusim_pid.py` compares against `BulletOracle.pid` on sampled inputs. Each stratum has ≥ 500 samples, seed fixed per stratum.
 
