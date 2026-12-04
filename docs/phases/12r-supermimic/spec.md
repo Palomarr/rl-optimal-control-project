@@ -1,4 +1,4 @@
-# Phase 12r — faithful SuperMimic reproduction (rev 3, after adversarial review)
+# Phase 12r — faithful SuperMimic reproduction (rev 4, user decisions folded)
 
 Branch `yikai-supermimic` off main b89277b. Replaces the stopped phase 12 (`yikai-dream-speed` 9b43f25, kept as a record, not merged). Old docs `docs/phases/12-dream-speed/` stay.
 
@@ -7,6 +7,16 @@ Branch `yikai-supermimic` off main b89277b. Replaces the stopped phase 12 (`yika
 - **Part 2 (§3–§6):** SuperMimic at the paper's own scale (4096 envs; Q1 resolved as "theirs"), plus a PPO baseline retrained in the GPU simulator. PyBullet stays the reference simulator: selection and final scoring are flown there.
 
 The old Q1 (CPU scale mapping) is withdrawn. Q2 is restated as a GPU-hour budget, and Q8 (the PPO retrain) is new.
+
+**Rev 4 change (user decisions, 2026-12-04).** Rev 3 is approved and every question in §8 is resolved. The headline changes:
+- **Part 2 compute** moves to NYU HPC Cloud Bursting on A100 40 GB GPUs, under a budget of about 250 GPU-hours for all 9 runs (§P2.0). Part 1 still runs on the local 4090.
+- **Q7:** the rsl_rl normaliser is pinned exactly (W2).
+- **Q4:** the route-progress reset sampler is in scope (R4, G9).
+- **Q3, Q5, Q6 and Q8** take the recommended options.
+
+**Deadlines:**
+- **Presentation (~2026-12-11):** Part 1 results plus early Part 2 learning curves, labelled preliminary.
+- **Report (~2026-12-18):** the full results.
 
 ## 1. Why this phase exists
 
@@ -26,7 +36,7 @@ The only things allowed to change are the simulator (our torch replica of PyBull
 - **Paper:** arXiv 2610.28480v3 (the PDF is in the project root).
 - **Code:** `github.com/HybridRobotics/supermimic` at main `5fb92297ab4f` (2026-11-21), read as text through `gh api`; nothing was cloned or run. Paths below are relative to `src/supermimic/`.
 - **Their env config:** `HybridRobotics/mjlab_research` (HEAD 379c55e), `tasks/tracking/tracking_env_cfg.py`.
-- **Not yet read:** rsl-rl-lib 5.5.2 `EmpiricalNormalization`, which needs permission (Q7).
+- **rsl_rl:** `leggedrobotics/rsl_rl` tag v5.5.2, `rsl_rl/modules/normalization.py` `EmpiricalNormalization`. It was read as text through `gh api` on 2026-12-04 (Q7) and is pinned in W2.
 - **Rule:** where the paper and the code disagree, **the code is reproduced** and the disagreement is listed in §3.2.
 - **Review:** the adversarial review of rev 1 raised 22 findings: 3 critical, 12 major and 7 minor. All of them are folded in below.
 - **Review of rev 3:** a second adversarial review of the GPU-simulator route raised 24 findings: 3 critical, 11 major and 10 minor. It ran its own read-only PyBullet experiments on contact response, ray-cast error and torque frames. All 24 are folded in below.
@@ -62,7 +72,7 @@ The only things allowed to change are the simulator (our torch replica of PyBull
 
 ### P1.2 What the GPU simulator implements (`dreamnav/gpusim/`)
 
-All tensors are batched over envs; layouts are padded box tensors with masks. The dtype is a parameter: the gate runs in fp64 and fp32, and training uses fp32 only if fp32 passes the gate (otherwise fp64, disclosed; fp64 runs at about 1/64 of fp32 speed on a 4090).
+All tensors are batched over envs; layouts are padded box tensors with masks. The dtype is a parameter: the gate runs in fp64 and fp32, and training uses fp32 only if fp32 passes the gate (otherwise fp64, disclosed). fp64 runs at about 1/64 of fp32 speed on the local 4090, but at about 1/2 on the A100 used for Part 2 training.
 
 **Precision is pinned inside the simulator.** It does not inherit global flags: no TF32 (local matmul precision 'highest', or elementwise math), and it always runs outside autocast. Part 2 turns on TF32 and bf16 autocast for the learners (paper Fig. 5: "the world model runs at the TF32 precision used in SuperMimic's training"), so a test runs E3 and E5 under the exact global flags and autocast state of the training process.
 
@@ -80,7 +90,7 @@ All tensors are batched over envs; layouts are padded box tensors with masks. Th
 | G6 | Bounds | `DreamNavEnv.step` | the same rule | E5 |
 | G7 | Lidar | `_observation` / `rayTestBatch` | slab ray–AABB test (and the plane), same rays, offset and range formula; the convention for an origin inside a box is measured | E3 |
 | G8 | Env step, reward, obs, termination | `DreamNavEnv.step` / `_observation` | the same formulas, the 6-iteration loop with early break, the subgoal tracker, truncation at 600 steps, same-step autoreset | E5, E6 |
-| G9 | Reset | `DreamNavEnv.reset` | a uniform draw from the pre-generated layout pool (above), the same start pose, PID reset. The Q4 sampler, if chosen, lives here | E6 |
+| G9 | Reset | `DreamNavEnv.reset` | a uniform draw from the pre-generated layout pool (above), the same start pose, PID reset. Part 1 builds only the course-start reset that the gate checks; the R4 route-progress sampler (Q4 a) is added here in Part 2 | E6 |
 
 A **state extractor and restorer** for PyBullet (pose, twist, `last_rpy`, `integral_rpy_e`, `integral_pos_e`, yaw_target) is built in Part 1, because the gate restores GPU-simulator states into PyBullet. W3's round-trip test belongs here: restore an extracted state into a fresh aviary and PID, replay the logged actions, and check that the trajectories match; dropping `last_rpy` must diverge (the known-bad case).
 
@@ -111,13 +121,32 @@ A **state extractor and restorer** for PyBullet (pose, twist, `last_rpy`, `integ
   - **Non-collision steps (1000):** |Δpos| < 1e-6 m, observation within 1e-5 per channel, and identical reward and done.
   - **Collision steps (stratified, ≥ 100):** identical collision, done and reward flags, and the same first-collision control iteration. The post-contact state is not compared, because the replica has no contact response (disclosed).
 - **E6 Closed loop:** fly the P-sim s0 final policy and the early, weak P-sim s0 `ckpt-n0200000` on C (50 courses each) in both simulators. The thresholds below apply to each policy separately. The outcome (success, collision or timeout) agrees on ≥ 48 of 50 courses, |Δ mean gp| ≤ 0.02, and position error after 10 env steps is < 1 cm on ≥ 95 % of courses. C is already spent, so this uses it for validation only.
-- **Throughput probe:** transitions/s at 4096 envs in fp32 and fp64, with no target. It feeds the Q2 projection.
+- **Throughput probe:** transitions/s at 4096 envs in fp32 and fp64 on the local 4090, with no target. It records peak GPU memory, and GPU utilisation sampled once a second through `nvidia-smi`. It is a sanity check only: the iteration count is fixed by the Part 2 timing probe on the A100 (§P2.0).
 
 **Stop rules:**
 - If any of E1–E5 still fails after convention fixes, the phase stops for a re-spec.
 - If E6 fails, the result is reported and you decide.
 
 The Part 1 gate passes only when E1–E6 pass. Part 1 then merges, and Part 2's plan starts.
+
+### P2.0 Part 2 compute environment (rev 4, Q2)
+
+- **Where Part 2 runs:** on NYU HPC Cloud Bursting only. The course rule forbids using the Torch cluster for coursework.
+  - Access is through Open OnDemand at https://ood.burst.hpc.nyu.edu, with the NYU VPN.
+  - Slurm account `rob_gy_6323-2026fa`.
+  - GPU partitions: `c12m85-a100-1` (1 × A100 40 GB) and `c24m170-a100-2` (2 × A100 40 GB).
+  - CPU partition: `n2c48m24`.
+- **Budget:** the user's own 300 GPU-hours; teammates' hours are not pooled.
+  - All 9 runs use one common iteration count. It is fixed from the slower S arm's Part 2 timing probe on the A100, so that all 9 runs together use at most about 250 GPU-hours, leaving about 50 h in reserve for probes, the smoke runs and one rerun.
+  - If that count is below 320k iterations, the cap is disclosed (K3).
+  - PyBullet flights and evaluation run on the CPU partition and do not count against GPU-hours.
+- **Idle shutdown:** GCP instances whose GPU utilisation stays low over the previous 20 minutes are shut down automatically. Therefore:
+  1. PyBullet selection and final evaluation run on the CPU partition or locally, never inside a GPU job.
+  2. Every training run saves its full state (world model, actor, critic, optimisers, normalisers, replay buffer, simulator state, RNG states and the `Ratio` counter) and resumes from it (§9 Part 2 item 3). GPU-sim scoring of saves runs inside the training job, so the GPU stays busy.
+  3. The Part 2 timing probe also records GPU utilisation and peak memory. The 4.096M-row replay buffer and the 2048³ MLP must fit in 40 GB.
+- **Environment:** Apptainer/Singularity with a conda ext3 overlay, built from `/share/apps/overlay-fs-ext3` and an image from `/share/apps/images`. Package versions are pinned to the local WSL venv (gym-pybullet-drones 2.2.0, pybullet 3.2.7, torch 2.15). Jobs run with `--nv`.
+- **Operation:** Claude drives the user's normal logged-in Chrome profile, on `ood.burst.hpc.nyu.edu` only, with no downloads, and confirms with the user before each batch of jobs. Results come back through git commits and job logs, never browser downloads.
+- **Part 1** runs entirely on the local RTX 4090.
 
 **Part 2 launch gate.** Part 1 checks only policies trained in PyBullet, and BPTT is good at exploiting simulator errors (as phase 12 showed). So before the full runs launch, the 3000-iteration S-mlp smoke run (§9) must pass the prediction-5 test on C: |Δgp| ≤ 0.05 between PyBullet and the GPU simulator for its last checkpoint. If it fails, the result is reported and you decide.
 
@@ -135,7 +164,7 @@ The status column uses three values:
 | # | Item | SuperMimic (code citation) | Ours | Status |
 |---|---|---|---|---|
 | L1 | Iteration | One sim control step of all envs, then train if `Ratio` fires (`runners/supermimic_runner.py` `run()` L599–627, `step()` L519–567). Training blocks collection | Same; one 10 Hz navigation step of all envs | identical |
-| L2 | Env count | 4096 (`scripts/train.py` L28), MuJoCo Warp on one GPU | 4096 envs of the Part 1 torch simulator on one GPU (local RTX 4090, 49 GB) | identical (sim: Part 1) |
+| L2 | Env count | 4096 (`scripts/train.py` L28), MuJoCo Warp on one GPU | 4096 envs of the Part 1 torch simulator on one GPU (an A100 40 GB on HPC Cloud Bursting, §P2.0) | identical (sim: Part 1) |
 | L3 | Collection actor | Deterministic fp32 actor, **no action noise** (runner L535, L541) | Same | identical |
 | L4 | Replay | Circular FIFO, 1000 steps per env (`replay_buffer.py` `insert` L43–52; runner L56). Stores state, **raw** action, prev_action, motion_time, terminated, truncated, sim_ctx (runner L336, L351) | Same FIFO, 1000 steps per env × 4096 = 4.096M rows. Stores the pre-step sim state (rep, xyz, yaw, `last_rpy`, yaw_target, integral_rpy_e), the raw action, prev_action, the goal context (layout_id, goal_index, subgoal arc), terminated and truncated. The GPU simulator autoresets in the same step, as SB3 does: the row after a done is the post-reset state, and a test pins this | identical |
 | L5 | Training cadence | `Ratio(num_envs/num_batches/batch/horizon·replay_ratio)`, replay_ratio = 16 (runner L66, L583–589; `Ratio` L205–221). Gives 0.4 rounds per iteration at 4096 envs. Paper Tab. A.5 states "update-to-data ratio 0.4" per iteration; at 4096 envs the code and the paper agree | Same | identical |
@@ -146,9 +175,9 @@ The status column uses three values:
 
 | # | Item | SuperMimic (code citation) | Ours | Status |
 |---|---|---|---|---|
-| W0 | Sim context / DR | The dynamics input is `cat([state_norm, action_norm, sim_ctx])` (models L76–79, L95). The critic and the replay also carry sim_ctx. DR events: foot_friction, base_com, encoder_bias (`tasks/env_cfgs.py` L187–191; paper §3.2, Tab. A.3) | Q6 | **Q6** |
+| W0 | Sim context / DR | The dynamics input is `cat([state_norm, action_norm, sim_ctx])` (models L76–79, L95). The critic and the replay also carry sim_ctx. DR events: foot_friction, base_com, encoder_bias (`tasks/env_cfgs.py` L187–191; paper §3.2, Tab. A.3) | Empty context and no DR (Q6 a). DreamNav has no DR, and P-sim trained without it | TASK (Q6 a) |
 | W1 | Network | `build_mlp(rep+act+ctx, (2048,2048,2048), out)`; each block is Linear → LayerNorm → GELU; bf16 autocast (`models.py` `Dynamics` L46–101, `build_mlp` L31–43) | Same | identical |
-| W2 | Input normalisation | rsl_rl `EmpiricalNormalization` (rsl-rl-lib 5.5.2, `uv.lock` L1641) on the state and on the processed action `a·scale+offset`, updated from every collected sim step, frozen otherwise (`wm_learner.update_normalization` L78–99; models L73–84) | A port of the same class. The exact formula (eps, cumulative mean, `until`, eval no-op) is not verified yet (Q7). Action proc analogue: scale [.8, .8, .4, .6], offset 0 (the env's action scaling) | identical pending Q7 |
+| W2 | Input normalisation | rsl_rl `EmpiricalNormalization` (rsl-rl-lib 5.5.2, `uv.lock` L1641) on the state and on the processed action `a·scale+offset`, updated from every collected sim step, frozen otherwise (`wm_learner.update_normalization` L78–99; models L73–84) | A port of the same class, pinned from v5.5.2 (Q7). Buffers start at mean 0, var 1, std 1, count 0. `forward(x) = (x − mean)/(std + eps)` with eps = 1e-2, added to std rather than inside the sqrt. `update(x)` is a no-op unless in training mode, and `until = None`. On a batch of n rows: var_x = var(x, unbiased=False), mean_x = mean(x); count += n; rate = n/count; δ = mean_x − mean; mean += rate·δ; var += rate·(var_x − var + δ·(mean_x − mean_new)), where mean_new is the mean just updated; std = sqrt(var). The multi-GPU all-reduce branch is not ported (one GPU). Action proc analogue: scale [.8, .8, .4, .6], offset 0 (the env's action scaling) | identical |
 | W3 | State | gencoord `[z, g_b, v_b, w_b, qj, vj]` (`representations.py` `GenCoordRepresentation`), with root xy and yaw carried as pose | Markov drone state `[z, g_b(3), v_b(3), w_b(3), wrap(yaw_target−yaw), integral_rpy_e[2], (rpy−last_rpy)(3)]`, with xy and yaw carried as pose. The difference (rpy−last_rpy) is stored **unwrapped**, as the PID uses it, so the model can see the saturated yaw torque when yaw crosses ±π. See the PID note below the table. The round-trip test lives in Part 1 (§P1.2) (T1) | TASK |
 | W4 | Prediction | Residual at acceleration level `[Δv_b, Δw_b, Δvj]`. The pose is integrated semi-implicitly with c = (dec+1)/(2·dec), where dec = 4 physics substeps per policy step (runner L142; representations L87–88, L489–538). z and g_b are re-derived from the pose | `[Δv_b, Δw_b, Δintegral_rpy_e[2], Δ(rpy−last_rpy)]`. The pose (xyz and quaternion; PyBullet uses xyzw, theirs wxyz) is integrated with c = 25/48 (dec = 24 substeps at 240 Hz per 10 Hz step). The PID retargets every 4 substeps, so this is the literal analogue rather than an exact one. Controller channels are direct residuals, with no c. `yaw_target` is closed-form: += a3·0.6/60 six times, then wrapped, as in `DreamNavEnv.step`; it is not learned. Plan check: integrate logged v and w with c ∈ {25/48, 1/2, 1} and report the pose residual for each (T1) | TASK |
 | W5 | Loss | Autoregressive rollout over k = 8 frames (7 predicted steps) from `state[:,0]` with the logged actions. Scored groups: root_pos .01, root_ori .02 (the 9-d rotation matrix × √0.5, representations L147–154), joint_pos .1, joint_vel 3.14. **There is no direct term on v_b, w_b, z or g_b** (L462–466, L553–562). Loss = Σ(group_mse·w·width)/Σ width (wm_learner L145–191) | The same rollout and the same width-weighted formula. root_pos .01 and root_ori .02 are identical. The controller channels take the joint groups' role: integral_rpy_e[2] (nominal 1.0 rad·s) and rpy−last_rpy (nominal 0.01 rad) (T2) | identical + TASK (T2) |
@@ -169,11 +198,11 @@ PID note for W3, from the DSLPIDControl source:
 | P1 | Network | `MultiEncoderAE`: the goal encoder is (2048,1024,512,256)→32 with tanh; the decoder is (2048,1024,512,256) on [z, obs], with no output squash; LN and GELU throughout. The latent-BC aux loss (weight .1) is 0 with one task (`models.py` L104–251, L218–220; runner L67–69) | Same, with one task | identical |
 | P1b | Action clip | None. `JointPositionActionCfg(scale=.5)` sets no clip, and the dynamics and replay use the raw action (tracking_env_cfg L127–132; runner L351) | Our env clips the action in `DreamNavEnv.step` and computes its smoothness term on the clipped action. So: the replay and the dynamics take the raw action, while the reward and the simulator use clip(a) | TASK (T8) |
 | P2 | Actor obs | Code default `actor_obs="rep_state"`, history 1, no noise (runner L58, L61) | History 1, no noise. The obs is our 44-d env observation (32 lidar rays, v, euler, ω, subgoal−pos), computed analytically from the state and the layout. Lidar has to be included because the state alone is blind to obstacles | TASK (T3) |
-| P2b | Actor normalisers | `obs_normalizer` plus one `goal_normalizers` entry per task, updated every collected sim step and never from imagined obs (models L148–151, L196, L202, L242–250; runner L373–375, L384, L569–572) | Same (formula per Q7) | identical pending Q7 |
+| P2b | Actor normalisers | `obs_normalizer` plus one `goal_normalizers` entry per task, updated every collected sim step and never from imagined obs (models L148–151, L196, L202, L242–250; runner L373–375, L384, L569–572) | Same (the W2 formula) | identical |
 | P3 | Goal / reference advance | 10 reference frames at stride 5. The reference clip advances one frame per step, clamped (world_model_env L153–161) | The goal input is the phase-12 subgoal vector, which **replaces** obs[41:44] as in the old `SubgoalObservation`. In imagination: when d < 0.3, goal_index += 1 and the subgoal arc resets (hard and gradient-free, as in env.py). The arc is monotone, as in `SubgoalTracker`. The 5·reached bonus carries no gradient | TASK (T9) |
 | P4 | Distribution | Deterministic, no entropy term | Same | identical |
 | P5 | Imagination | The start, including prev_action, is detached (L75). Each step runs a=π(obs) → dynamics → analytic reward and soft termination → analytic obs. BPTT runs through everything, including through `last_actions` into the action-rate term (L102, not detached). Actor and dynamics run in bf16 autocast during imagination; the actor runs in fp32 during collection (L106–107 vs runner L535). World-model weights are frozen with `requires_grad_(False)` and eval mode (`policy_learner._train_batch` L99–126; `world_model_env.step` L84–112) | Same | identical |
-| P6 | Horizon, starts | H = 32, B = 4096; starts are `buffer.sample(1, B)` (uniform env, then uniform frame) (`world_model_env.sample_start` L186–194, `reset` L67–82) | Same. S-gru adds a history (Q3) | identical |
+| P6 | Horizon, starts | H = 32, B = 4096; starts are `buffer.sample(1, B)` (uniform env, then uniform frame) (`world_model_env.sample_start` L186–194, `reset` L67–82) | Same. S-gru also burns in the 5 replay frames before the start, teacher-forced, through their `sample_causal` path with history 6 (Q3 a) | identical |
 | P7 | Return | Σ γ^t·S_t·r_t, where S is multiplied by (1−p_t) after each step, plus γ^H·S_H·clamp(V(s_H), max=v_max). Critic weights are frozen; the gradient flows through V's input (L111–116, `_bootstrap` L165–171) | Same | identical |
 | P8 | γ | 0.99 (`ActorCriticPolicyLearnerCfg` L35) | Same | identical |
 | P9 | Optimiser | Muon on the weights of every Linear in each `nn.Sequential` except the first and last Linear. Adam on everything else (first and last Linear, all biases, LN). Actor Adam betas (0.9, 0.95), lr 2e-4. Clip by norm 1.0 over all params, then by value 0.1 (`learner_utils` L22–28; `_optimize_step` L39–58, L118–120). The world model and critic use the same split rule | Same rule. In S-gru the GRU weights sit outside any `nn.Sequential`, so they go to Adam | identical |
@@ -195,7 +224,7 @@ PID note for W3, from the DSLPIDControl source:
 | R1 | Reward | Analytic tracking reward × dt (`utils/tracking_reward.py` L41–86) | Our env reward computed analytically: 5·progress − 20·collision − 0.03‖Δclip(a)‖² − 0.1·max(0, .3 − min lidar) − .01 + 5·reached, with no dt factor. The collision indicator is replaced by p_coll | TASK (T4) |
 | R2 | Termination | A rule: `sigmoid((max(h/0.25, tilt/0.8) − 1)/0.05)`, scored on the post-step state against the pre-step reference (`_compute_term_prob` L132–151; runner L62) | A rule with the same form and softness 0.05; full definition below the table. **Disclosed:** the env checks collision after each of the 6 control substeps; the analytic check sees only the post-step state | TASK (T4, T5) |
 | R3 | Imagined resets | None within H | Same | identical |
-| R4 | Sim reset sampler | Return-based sampler over 1 s motion-time bins (paper App. D.1): explore .5, keep .1, softmax(−25·V/v_max), γ .99, horizon 20, memory 256, plus pose/velocity/joint reset noise (`runners/reset_sampling.py` L17–34, L147–153; tracking_env_cfg L144–153) | Q4. With v_max = 560 and V around 65, the softmax's effective gain is about 3, so the sampler would be nearly uniform | **Q4** |
+| R4 | Sim reset sampler | Return-based sampler over 1 s motion-time bins (paper App. D.1): explore .5, keep .1, softmax(−25·V/v_max), γ .99, horizon 20, memory 256, plus pose/velocity/joint reset noise (`runners/reset_sampling.py` L17–34, L147–153; tracking_env_cfg L144–153) | Analogue (Q4 a): route-progress bins of 1 s of nominal flight. Training episodes reset along the layout path, with goal_index and arc set to match, zero velocity, level attitude and the PID state reset. The return score uses their formula and constants. Evaluation still starts at the course start. It applies to S-mlp, S-gru and P-gpu alike. **Disclosed:** with v_max = 560 and V around 65, the softmax's effective gain is about 3, so the sampler is nearly uniform. It changes the training start distribution relative to P-sim, but not relative to P-gpu | TASK (Q4 a) |
 | R5 | Episode | 10 s at 50 Hz | 600 steps at 10 Hz (our env) | TASK |
 
 R2 definition, ours:
@@ -211,7 +240,7 @@ R2 definition, ours:
 |---|---|---|---|---|
 | K1 | Checkpoint | Save the world model, actor and critic every 1000 iterations, starting at 0 (runner L59–60, L650–677) | Same rule (1000 iterations = 4.096M transitions). Every save is scored in the GPU simulator; only a subset is flown in PyBullet (§5). Scoring is evaluation, not training | identical |
 | K2 | Seeds | No seed field; the paper says training is "very stable" | 3 seeds per arm | (ours) |
-| K3 | Length | 320k iterations in the paper (1e6 in the code) = 1.31B sim transitions, ~128k actor updates | 320k iterations if it fits the Q2 budget; otherwise the Q2 cap, disclosed | scale (Q2) |
+| K3 | Length | 320k iterations in the paper (1e6 in the code) = 1.31B sim transitions, ~128k actor updates | One common iteration count for all 9 runs, set from the A100 timing probe within the §P2.0 budget: 320k iterations if it fits, otherwise the cap, disclosed | scale (Q2) |
 | K4 | Speed tricks | CUDA graphs, torch.compile, `small_matmul` | torch.compile **is** reproduced (the paper's 3 h and 9.8 h timings used it). It is validated by a tolerance-based test: loss and gradients with and without compile agree within a tolerance stated in the plan, over N batches stated in the plan. CUDA graphs are optional. bf16 autocast (P5, W1) is reproduced. The simulator keeps its pinned precision (§P1.2) | identical (graphs: optional) |
 
 ### 3.2 Paper vs code: where the code is followed
@@ -224,13 +253,24 @@ R2 definition, ours:
 - **The value clamp is in the code only.**
 - **Actor obs.** The code default is rep_state with history 1; the paper uses noisy proprioception with a 10-frame history.
 - **Update-to-data ratio.** The paper states 0.4 per iteration; the code derives it from replay_ratio 16 and num_envs. These are equal at 4096 envs, which we now run, so there is no conflict.
-- **Sim context and DR.** These are in both the paper and the code; our env has none (Q6).
+- **Sim context and DR.** These are in both the paper and the code; our env has none, and none is added (Q6 a).
 
 ## 4. Arms
 
 - **S-mlp (faithful):** the full §3 method with the W1 MLP.
-- **S-gru (TA variant):** identical except for W1. The dynamics network is a GRU core with the same input and output contract (Q3). Every other row of the table stays unchanged.
-- **P-gpu (baseline, retrained):** SB3 PPO with the P-sim network and hyperparameters, trained in the GPU simulator at 4096 envs (Q8 sets the rollout remap and the budget). It uses the same reset sampler (Q4) and the same layout pool as the S arms, so S vs P differs only in the learner.
+- **S-gru (TA variant):** identical except for W1. The dynamics network is a GRU core with the same input and output contract (Q3 a):
+  - our GRUWorldModel core sizes: encoder 128→64, GRU 128;
+  - the same state, action, residual and loss contract as S-mlp;
+  - GRU weights on Adam (P9);
+  - training windows start from a zero hidden state;
+  - imagination burns in the 5 previous replay frames, teacher-forced (P6).
+
+  Every other row of the table stays unchanged.
+- **P-gpu (baseline, retrained):** SB3 PPO with the P-sim network, trained in the GPU simulator at 4096 envs. It uses the same reset sampler (R4) and the same layout pool as the S arms, so S vs P differs only in the learner.
+  - **Hyperparameters (Q8 a, density-preserving remap):** n_steps 24 × 4096 envs = 98,304 transitions per rollout; batch 512; 10 epochs; lr 3e-4; pi/vf [256, 256]. That gives 1,920 gradient steps per rollout, the same per-transition density as P-sim.
+  - **Unchanged from P-sim:** γ, GAE λ and clip.
+  - **Disclosed:** the GAE window is shorter.
+  - **Budget:** the same number of sim transitions as an S run.
   - **Observation normaliser:** online (SB3 `VecNormalize`, norm_obs only), updated from P-gpu's own rollouts. Disclosed as a change from P-sim, whose frozen normaliser came from the offline GRU checkpoint's PyBullet data, outside its transition budget (`9b43f25:dreamnav/speed.py`).
   - **`project.pdf` §8 fairness** ("same drone physics, … simulator timestep, and test missions for every controller") holds fully for the final evaluation, which is flown in PyBullet. For training it holds only up to the Part 1 equivalence gate and prediction 5.
 - **P-sim (reference only):** the phase-12 PyBullet PPO checkpoints (`runs/phase12/train/psim-s{0,1,2}`, 2M transitions, gp .93/.98/.99 on C), re-flown on the fresh span. They are not a controlled baseline; they show where the old pipeline stood.
@@ -288,8 +328,9 @@ R2 definition, ours:
 - the policy learner (MultiEncoderAE, BPTT, critic, GAE, clamp);
 - the Muon+Adam split builder with two-stage clipping;
 - the runner with the `Ratio` cadence and K1 checkpoints;
-- the Q4 reset option (if chosen), implemented in the GPU simulator;
-- the P-gpu retrain (Q8);
+- the R4 route-progress reset sampler (Q4 a), implemented in the GPU simulator;
+- the P-gpu retrain (Q8 a);
+- the Cloud Bursting setup: the overlay environment, Slurm scripts, checkpoint and resume, and CPU-partition evaluation jobs (§P2.0);
 - the evaluation-only early actor snapshots;
 - a controller that flies a saved actor in the real env;
 - the flights and scoring.
@@ -307,7 +348,7 @@ The torch analytic layer (lidar, clearance, reward, termination, subgoal advance
 - learned heads;
 - action noise and the cosine schedule (not in the code);
 - variant arms beyond S-gru;
-- the HPC: the local 4090 is the default; the HPC A100s are used only if Q2 says so (their 20-minute low-GPU-use shutdown suits blocking GPU training, but each job needs a Singularity setup);
+- the NYU Torch cluster (the course rule forbids it; Part 2 uses Cloud Bursting, §P2.0); the local 4090 for full Part 2 runs (too slow: about 30–60 h per S run);
 - drag, ground effect and downwash (PyBullet runs in PYB mode, which has none).
 
 **Disclosed narrowings:**
@@ -320,58 +361,27 @@ The torch analytic layer (lidar, clearance, reward, termination, subgoal advance
 - Bullet's ray cast is approximate near edges, so E3 has two tiers;
 - the analytic collision check in imagination sees only the post-step state;
 - the clamp never binds (T7);
-- if Q2 caps the length below 320k iterations, fewer actor updates than the paper.
+- if the §P2.0 budget caps the length below 320k iterations, fewer actor updates than the paper;
+- the training hardware is an A100 40 GB, not the paper's H100;
+- P-gpu's GAE window is shorter (n_steps 24, Q8 a).
 
-## 8. Questions for the user (consolidated)
+## 8. Questions for the user (all resolved 2026-12-04)
 
-- **Q1. Resolved 2026-12-04:** their scale, 4096 envs in the GPU simulator (rev 3).
-- **Q2. Budget per S run.** The paper's length is 320k iterations, i.e. about 128k training rounds (10 world-model batches of 2048×8, 1 actor update of 4096×32, the critic fit). Its cost on our hardware is unknown until Part 1's throughput probe and a Part 2 timing probe of 100 rounds. Both are measured before any full run, and the projected hours per run are reported to you then, together with the total budget: 9 runs, GPU-sim scoring and PyBullet flights.
-  - **Prior projection, unmeasured:**
-    - the paper's 1-H100 run, with torch.compile and CUDA graphs, spans about 9.5–10 h for 320k iterations (App. F, Fig. A.1);
-    - a 4090 has about 3.3× less memory bandwidth and about 6× less bf16 compute, so the reviewer's estimate is about 30–60 h per S run;
-    - a 16 h cap would therefore likely bind, at about 25–50 % of the paper's length.
-  - **Rules for every option:**
-    - one iteration count is common to all S runs (both arms, all seeds), fixed from the slower arm's probe;
-    - evaluation and flights are excluded from the cap;
-    - one run per GPU at a time, so wall-clock is clean.
-  - Pick one now:
-    - **(a) recommended:** cap each S run at 16 h on the local 4090 (≈ 6 × 16 = 96 h serial, plus P-gpu). If the projection is ≤ 16 h, run the full 320k. Disclose any cap.
-    - **(b):** always run the full 320k, whatever it costs.
-    - **(c):** run S seeds in parallel on the HPC A100s (300 GPU-hours each; Singularity setup first).
-  - Please also tell me any deadline (the report and slides) that the budget has to fit.
-- **Q3. S-gru design.**
-  - **(a) recommended:** our GRUWorldModel core sizes (encoder 128→64, GRU 128) on the same state, action, residual and loss contract. The GRU weights go on Adam (P9).
-    - Training windows start from a zero hidden state.
-    - In imagination, the 5 replay frames before the start are burned in teacher-forced, using their `sample_causal` path with history 6.
-  - **(b):** the existing observation-level GRU (predicts the 44-d obs and a collision logit). This breaks the shared contract, so the comparison would not be controlled.
-- **Q4. Return-based sim reset sampler (R4).** It is part of their method.
-  - Applies to every arm trained in the GPU simulator (S-mlp, S-gru, P-gpu), so the controlled comparison is unaffected either way.
-  - **(a):** an analogue with route-progress bins of 1 s of nominal flight. Training episodes reset along the layout path, with goal_index and arc set to match, zero velocity, level attitude and PID state reset. The return score uses their formula. Evaluation still starts at the course start. **Disclosed:** with v_max = 560 the sampler is nearly uniform. It changes the training start distribution relative to the old P-sim reference, not relative to P-gpu.
-  - **(b):** omit it and disclose the omission.
-  - I lean towards (a) for faithfulness, but it is your call.
-- **Q5. Approve the task rows T1–T9 as written in §3.1.**
-  - T1: the Markov state and integration.
-  - T2: the controller-channel nominals.
-  - T3: analytic lidar in the actor obs.
-  - T4: soft bounds/contact collision.
-  - T5: soft success.
-  - T6: lidar in the critic input.
-  - T7: v_max = 560. Alternatives: 60 without the arrival bonus, or a literal weight sum of (5+5)/0.01 = 1000. None of the three binds on realistic returns.
-  - T8: raw actions to the model, clipped actions to the reward and the sim.
-  - T9: hard waypoint and subgoal advance.
-- **Q6. Sim context / DR (W0).**
-  - **(a) recommended:** an empty context. DreamNav has no DR, and P-sim trained without it.
-  - **(b):** add a DR analogue (mass, KF, lidar bias) with the context in the input. This changes the task relative to P-sim; P-gpu would train with the same DR.
-- **Q8. P-gpu (the PPO retrain in the GPU simulator).** P-sim used SB3 PPO at 16 envs with n_steps 1024, batch 512, 10 epochs, lr 3e-4 and pi/vf [256, 256] (`9b43f25:dreamnav/speed.py` L148–190). At 4096 envs, n_steps 1024 would mean 4.2M transitions per rollout.
-  - **(a) recommended: a remap that keeps the update density.**
-    - Settings: n_steps 24 × 4096 envs = 98,304 transitions per rollout, batch 512, 10 epochs, lr 3e-4. That is 1,920 gradient steps per rollout, the same as P-sim's 320 per 16,384 transitions.
-    - Unchanged from P-sim: gradient steps per transition, batch size, lr, epochs, network, γ, GAE λ and clip.
-    - Only n_steps changes (1024 → 24). Disclosed: the GAE window is shorter.
-    - The observation normaliser is online (§4).
-  - **(b): the paper's PPO-Sim recipe.** Paper p.6: "BeyondMimic's PPO hyperparameters and 8192 parallel environments per GPU". That means rsl_rl settings with an adaptive-KL lr. It needs permission to read their config as text through `gh api`.
-  - The rev-3 draft's option of 4 minibatches × 5 epochs was dropped: it gave about 80× fewer gradient steps per transition than P-sim at a 48× larger batch and the same lr, which would handicap P-gpu in the headline comparison.
-  - **Budget:** the same number of sim transitions as an S run.
-- **Q7. Permission** to read `leggedrobotics/rsl_rl` `rsl_rl/modules/normalization.py` at tag 5.5.2 as text through `gh api` (no install), to pin the exact EmpiricalNormalization formula.
+- **Rev 3:** approved.
+- **Q1:** their scale, 4096 envs in the GPU simulator (rev 3).
+- **Q2 (budget):** Part 2 runs on HPC Cloud Bursting A100s (§P2.0), using the user's own 300 GPU-hours with no pooling.
+  - All 9 runs use one common iteration count, fixed from the slower S arm's A100 timing probe.
+  - The total stays at or under about 250 GPU-hours, with about 50 h kept in reserve.
+  - Evaluation and flights run on the CPU partition and are excluded from the GPU-hour count.
+  - One run per GPU, so wall-clock times are clean.
+  - Any cap below 320k iterations is disclosed.
+- **Q3 (a):** S-gru uses our GRUWorldModel core sizes on the shared contract (§4).
+- **Q4 (a):** the route-progress reset sampler is in scope (R4).
+- **Q5:** T1–T9 are approved as written in §3.1, with v_max = 560 (T7).
+- **Q6 (a):** empty sim context, no DR (W0).
+- **Q7:** the rsl_rl v5.5.2 `normalization.py` was read; the formula is pinned in W2.
+- **Q8 (a):** the density-preserving PPO remap (§4).
+- **Cloud Bursting access:** Claude drives the user's normal Chrome profile, on `ood.burst.hpc.nyu.edu` only, with no downloads, and confirms before each job batch.
 
 ## 9. Draft live-smoke checklist
 
@@ -383,7 +393,7 @@ The torch analytic layer (lidar, clearance, reward, termination, subgoal advance
 5. **Lidar pilot.** The E3 pilot runs on the env's ray distribution, the gross miss is diagnosed, and the frozen thresholds are recorded.
 
 **Part 2**
-1. **Short run.** S-mlp runs for 3000 iterations (12.3M transitions, about 1,200 rounds) end to end: checkpoints at 0, 1000, 2000 and 3000 iterations, early snapshots every 100 iterations, autoreset rows correct, losses and gradient norms finite. The 100-round timing probe for Q2 is taken here, and so is the Part 2 launch gate (§P1.3).
+1. **Short run.** S-mlp runs for 3000 iterations (12.3M transitions, about 1,200 rounds) end to end: checkpoints at 0, 1000, 2000 and 3000 iterations, early snapshots every 100 iterations, autoreset rows correct, losses and gradient norms finite. It runs on a Cloud Bursting A100. The 100-round timing probe (§P2.0), with GPU utilisation and peak memory, is taken here, and so is the Part 2 launch gate (§P1.3).
 2. **Real flight.** A saved actor flies one real course in PyBullet through the new controller, and its gp matches the scorer.
 3. **Resume.** A run killed after a checkpoint resumes from the latest save.
 4. **S-gru.** The same smoke as item 1.
@@ -393,4 +403,4 @@ The torch analytic layer (lidar, clearance, reward, termination, subgoal advance
 - Full pytest in WSL (`_scripts/p12r/pytest.sh`). The baseline on this branch is 743 passed, 0 failed (measured 2026-12-04 with the phase-12 script). Green means 0 failed and the count equals the baseline plus the tests added. GPU tests are skipped if CUDA is not available, and the skip count is reported.
 - Part 1 additionally requires the E1–E6 gate (§P1.3).
 - Ruff must be clean on new files; touched files must not exceed their baselines.
-- Regression guard: the `DreamNavEnv` reward, observation and termination stay byte-identical on a fixed seeded episode, compared before and after the phase. The env gains only the state extract/restore methods. The Q4 reset option lives in the GPU simulator, not in `DreamNavEnv`.
+- Regression guard: the `DreamNavEnv` reward, observation and termination stay byte-identical on a fixed seeded episode, compared before and after the phase. The env gains only the state extract/restore methods. The R4 reset sampler lives in the GPU simulator, not in `DreamNavEnv`.
