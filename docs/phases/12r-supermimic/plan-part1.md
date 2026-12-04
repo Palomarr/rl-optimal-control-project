@@ -924,6 +924,14 @@ def test_layout_mismatch_raises():
 
 ### T15: Gate run, fp32 tolerances, mutation battery, live smokes (Claude)
 
+> **Amendment rev 3 (user, 2026-12-04; applies to T11, T12, T13, T15; status: recorded, to be written into the task bodies on resume).**
+> - **Replay rule.** Any GPU-sim vs PyBullet comparison on states from real flights replays from reset (exact). Restored states (`set_sim_state`/`from_env_state`) are used only where a synthetic state is unavoidable (T11 wall-entry, near-surface strata) and are judged against the measured PyBullet restore-drift bound (T6), never against zero.
+> - **Why no long-horizon trajectory gate.** The closed loop amplifies a 5e-3 error to about 0.1 m in 16 steps (physics, not a bug), so multi-step trajectory agreement is reported, never gated.
+> - **Gate 1, one step from exactly replayed states.** Tight, per channel, with tolerances in physical units (Bryson-style) written down and committed **before** measuring. Catches wrong physics.
+> - **Gate 2, short horizon (~8 env steps).** Bound = the measured growth of PyBullet's own restore drift over the same horizon (from T6 data), not zero. Catches errors that show up only over a few steps.
+> - **Gate 3, outcomes rather than trajectories.** A fixed controller, the scripted A* pilot (`dreamnav/data.py` `PathPilot`), flies the same fixed course set in both simulators. Success, collision and timeout rates must agree within their confidence intervals (CI method and course count fixed before running). This joins E6 (the PPO policies).
+> - **Recorded consequence.** If the GPU sim becomes the simulator for the 12r arms (as in SuperMimic), then all arms train **and** are evaluated in it, and PyBullet is a reference only. Gate 3 is then what justifies comparing results across the two simulators, and the Part 1 results must say so.
+
 - [ ] **Reference flights:** `fly_and_log(ppo_policy_fn("runs/phase12/train/psim-s0/ckpt-final"), range(*GATE_SPAN), ...)`, saved to `runs/phase12r/gate-ref/log.npz`, plus all the strata (≥ 500 per stratum; ≥ 10k near-surface; ≥ 100 collision steps).
 - [ ] Confirm T8's "Frozen E3 thresholds" block is filled and committed. If it is empty, run the T8 pilot (span 700200–700299) now and commit the freeze **before** the next step.
 - [ ] **fp64 gate:** `gate.sh --dtype float64`. All of E1–E5 must pass. Otherwise apply convention fixes; a fix is a Claude edit with its own test. If anything still fails, the stop rule applies (spec §P1.3).
