@@ -73,9 +73,35 @@ All arms are then judged on real PyBullet flights on one shared fresh course set
     meaning.
   - **Training regime:** H 16 vs 32; no online refit; the GRU is frozen and trained offline on data from other
     controllers.
-- **Candidate mechanism, not tested here.** B-wm's peak-then-collapse (§2) fits exploitation through h. Phase 13
-  does not test it. `results.md` states it as a hypothesis, and phase 12r Part 2's S-mlp vs S-gru arms are the
-  direct test (set-aside ledger).
+- **Candidate mechanism.** B-wm's peak-then-collapse (§2) fits exploitation through h. Diagnostic D1 (§3.7) tests
+  it on a correlational basis; phase 12r Part 2's S-mlp vs S-gru arms remain the causal test.
+
+### 3.7 Diagnostic D1: hidden-state drift (user, 2026-12-04; report-only, no flights, no training)
+- **Real reference:**
+  - Run the frozen GRU teacher-forced over the logged flights of D0's 2,000 challenge windows (same seed), and
+    collect every h_t after the 5-step burn-in.
+  - Fit mean μ and covariance Σ on a random half (the fit half; Σ ridge 1e-4·I). The other half is held out.
+- **Imagined states:**
+  - For every `ckpt-t*` and `ckpt-final` of bwm-s{0,1,2}, and of pwm-s{0,1,2} as a control (PPO through the same
+    GRU, no gradient through h), roll the checkpoint's policy in `DreamVecEnv` for 16 steps.
+  - Use a fixed set of 1,024 start windows drawn from the held-out half, the same windows for every checkpoint.
+  - Collect h at each step.
+- **Metrics per checkpoint:**
+  - median and 90th-percentile Mahalanobis distance of imagined h to (μ, Σ);
+  - median Euclidean distance to the nearest held-out real h, normalised by the median nearest-neighbour distance
+    among held-out real h.
+  - The same metrics on held-out real h give the in-distribution reference level.
+- **Pre-declared reading (report-only, no verdict in the P list):**
+  - **Support:** for each B-wm seed, the distance at the collapsed `ckpt-final` exceeds the distance at `sel`, and
+    the Spearman correlation between distance and C gp over that seed's curve points is negative. This must hold
+    in ≥ 2 of 3 seeds.
+  - **Weakened:** this holds in ≤ 1 seed.
+  - P-wm is the contrast: if P-wm drifts just as far without collapsing, drift alone does not explain the collapse.
+- **Output:** `runs/phase13/d1.json`, one line in `results.md`, and the curve drawn on figure 4 (B-wm curves) as a
+  second axis, so the figure count stays at 5.
+- **Implementation:** `scripts/phase13_d1.py`, with pure distance functions TDD'd: Mahalanobis on a hand-computed
+  2-d fixture, a nearest-neighbour fixture, and normalisation. Known-good: held-out real h scores near the
+  reference level. Known-bad: Gaussian noise added to real h scores higher.
 - The phase 12 spec stays as the pre-registration record. A dated note at its top withdraws the "SuperMimic-style"
   label and points here.
 
@@ -90,8 +116,10 @@ Computed by the pinned `score12.py` and by `scripts/phase12_rules.py`:
 
 Confirmation flights fly **each run's `ckpt-final`**.
 
-**Reporting P7.** T = 0.8 × median(0.960, 0.945, 0.982) = 0.768, and all three P-wm seeds are censored (P-wm max
-0.753). P7 is therefore reported as "False by rule; untestable (all P-wm seeds censored)". The rule is not edited.
+**Reporting P7 (user, 2026-12-04).** T = 0.8 × median(0.960, 0.945, 0.982) = 0.768, and all three P-wm seeds are
+censored (P-wm max 0.753). P7's condition (a P-wm crossing to compare against) therefore never arises. P7 is
+reported as **"not testable (no P-wm seed reached the target)"**, with the literal output of
+`phase12_rules.p7` (`holds: False`) printed beside it. The rule is not edited.
 
 **Total-accounting wall-clock (added).** Next to marginal wall-clock to crossing, report total = marginal + 1529 s
 of GRU training + calibration time (from its run record). Data-collection wall-clock is added if recorded;
@@ -219,8 +247,12 @@ P0–P7 (Part 21) stand.
 
 ## 8. Set-aside ledger
 - Online refit and the GPU simulator: phase 12r, paused.
-- Whether exploitation through the GRU hidden state causes B-wm's collapse (state-output MLP vs GRU): phase 12r
-  Part 2 (S-mlp vs S-gru).
+- The causal test of whether exploitation through the GRU hidden state causes B-wm's collapse (state-output MLP vs
+  GRU): phase 12r Part 2 (S-mlp vs S-gru). Phase 13 gives only D1's correlational reading.
+
+## Approval
+Approved by the user 2026-12-04, with two changes folded in above: P7 is reported as "not testable" (§3.2), and
+diagnostic D1 is added (§3.7).
 - Re-running training on the current machine state: the user chose salvage.
 - Early stopping or uncertainty penalties inside B-wm: a remedy, not part of this measurement.
 - Multi-leg dreams, imagined-regime recalibration, learned reward and termination heads.
