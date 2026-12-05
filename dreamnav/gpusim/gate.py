@@ -642,6 +642,7 @@ def e6(policies: dict, layout_ids, dtype=torch.float64, device="cpu", config=Non
     config = config or EnvConfig(scenario="challenge")
     run_bullet = run_bullet or (lambda pol, ids: fly_bullet(pol, ids, config))
     run_gpusim = run_gpusim or (lambda pol, ids: fly_gpusim(pol, ids, config, dtype, device))
+    info = {}
     T = THRESHOLDS["E6"]
     metrics, thresholds, checks = {}, {}, {}
     for name, policy in policies.items():
@@ -654,11 +655,15 @@ def e6(policies: dict, layout_ids, dtype=torch.float64, device="cpu", config=Non
         metrics.update({f"{name}.outcome_agree": agree, f"{name}.gp": dgp, f"{name}.frac10": frac10})
         thresholds.update({f"{name}.outcome_agree": T["outcome_agree"], f"{name}.gp": T["gp"],
                            f"{name}.frac10": T["frac10"]})
-        checks.update({f"{name}.outcome_agree": agree >= T["outcome_agree"], f"{name}.gp": dgp <= T["gp"],
-                       f"{name}.frac10": frac10 >= T["frac10"]})
+        # spec A10: outcome agreement and |delta mean gp| are reported against their rev 5 limits but do not gate
+        # (Bullet nudged by one float32 ulp fails them against itself); the 10-step position check gates
+        info.update({f"{name}.outcome_agree": bool(agree >= T["outcome_agree"]), f"{name}.gp": bool(dgp <= T["gp"])})
+        checks.update({f"{name}.frac10": frac10 >= T["frac10"]})
         metrics[f"{name}.counts_bullet"] = counts([x["outcome"] for x in b])
         metrics[f"{name}.counts_gpusim"] = counts([y["outcome"] for y in g])
-    return _result(metrics, thresholds, checks, all(checks.values()))
+    res = _result(metrics, thresholds, checks, all(checks.values()))
+    res["info"] = info
+    return res
 
 
 # ------------------------------------------------------------------ Gate 3
@@ -824,6 +829,9 @@ def report_lines(results: dict) -> list[str]:
         for key, ok in res["checks"].items():
             lines.append(f"{gate}.{key} {_fmt(res['metrics'][key])} {_fmt(res['thresholds'][key])} "
                          f"{'PASS' if ok else 'FAIL'}")
+        for key, ok in res.get("info", {}).items():
+            lines.append(f"{gate}.{key} {_fmt(res['metrics'][key])} {_fmt(res['thresholds'][key])} "
+                         f"INFO({'PASS' if ok else 'FAIL'})")
     return lines
 
 

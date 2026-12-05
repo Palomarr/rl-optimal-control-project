@@ -328,13 +328,29 @@ def test_e6_outcome_counting():
     assert m["A.counts_gpusim"] == {"success": 1, "collision": 0, "timeout": 2}
     assert abs(m["A.gp"] - 0.01) < 1e-12
     assert m["A.frac10"] == 2 / 3
-    assert c["A.gp"] is True
+    info = r["info"]
+    assert info["A.gp"] is True
     assert c["A.frac10"] is False
-    assert c["A.outcome_agree"] is False
+    assert info["A.outcome_agree"] is False
     assert m["B.outcome_agree"] == 3
     assert abs(m["B.gp"] - 0.15) < 1e-12
-    assert c["B.gp"] is False
+    assert info["B.gp"] is False
+    assert set(c) == {"A.frac10", "B.frac10"}  # A10: outcome/gp are reported, not gated
     assert r["pass"] is False
+
+
+def test_e6_a10_outcome_and_gp_do_not_gate():
+    ids = list(range(50))
+    pol = SimpleNamespace(bullet=[course("collision", 0.3, [0, 0, 1])] * 50,
+                          gpusim=[course("success", 1.0, [0.005, 0, 1])] * 50)
+    r = gate.e6({"P": pol}, ids, run_bullet=lambda p, i: p.bullet, run_gpusim=lambda p, i: p.gpusim)
+    assert r["info"] == {"P.outcome_agree": False, "P.gp": False}
+    assert r["checks"] == {"P.frac10": True}
+    assert r["pass"] is True
+    lines = gate.report_lines({"E6": r})
+    assert "E6.P.frac10 1 0.95 PASS" in lines
+    assert "E6.P.outcome_agree 0 48 INFO(FAIL)" in lines
+    assert "E6.P.gp 0.7 0.02 INFO(FAIL)" in lines
 
 
 def test_e6_passes_on_matching_courses():
@@ -342,7 +358,8 @@ def test_e6_passes_on_matching_courses():
     pol = SimpleNamespace(bullet=[course("success", 0.9, [0, 0, 1])] * 50,
                           gpusim=[course("success", 0.91, [0.005, 0, 1])] * 50)
     r = gate.e6({"P": pol}, ids, run_bullet=lambda p, i: p.bullet, run_gpusim=lambda p, i: p.gpusim)
-    assert r["checks"] == {"P.outcome_agree": True, "P.gp": True, "P.frac10": True}
+    assert r["checks"] == {"P.frac10": True}
+    assert r["info"] == {"P.outcome_agree": True, "P.gp": True}
     assert r["pass"] is True
 
 
