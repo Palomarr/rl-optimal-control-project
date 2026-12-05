@@ -26,3 +26,15 @@ mut e $G '        if k not in into:
 mut f $G '    if TAP is not None:
         TAP[name]' '    if True:
         TAP[name]'
+# g: minimum counts not scaled to the half (8bcd83e); A12: h truncation excused; i later horizons keep the ended row;
+# j: band test ignores E4's band; k: excused-row limit ignored; l: pos read after the autoreset
+mut g $G '    if SPLIT is None:
+        return n
+    return n // 2' '    if True:
+        return n
+    return n // 2'
+mut h $G '                        off_end.append(float("inf"))' '                        off_end.append(0.0)'
+mut i $G '            alive &= ~ended' '            pass'
+mut j $G '    excused = off_end <= band' '    excused = off_end <= 1.0'
+mut k $G '"replica_done.excused": n_exc <= limit,' '"replica_done.excused": True,'
+mut l $G 'got = {"pos": _np(info["position"])' 'got = {"pos": _np(sim.rigid.pos)'
