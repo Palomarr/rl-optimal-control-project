@@ -91,7 +91,8 @@
 - **For T13:** `gate.THRESHOLDS["E3"]` copies these values; `e3` needs the layout boxes to run the tangency check.
 
 ## T15 fp64 gate (in progress, 2026-12-04)
-- `runs/phase12r/gate/float64.log`: E1 PASS (7.6e-11); E2 strict PASS; E3 PASS (tier1 .9968, tier2 .99977, gross 2.1e-4, nontangent 0); E4 PASS (agree .9936, n 10 000; re-run at 40 000 owed); E5H PASS (all h1-h8 under the restore-drift bound); GATE3 PASS (success/collision/timeout CIs contain 0); E6 pending.
+- `runs/phase12r/gate/float64.log`: E1 PASS (7.6e-11); E2 strict PASS; E3 PASS (tier1 .9968, tier2 .99977, gross 2.1e-4, nontangent 0); E4 PASS (agree .9936, n 10 000; re-run at 40 000 owed); E5H PASS (all h1-h8 under the restore-drift bound); GATE3 PASS (success/collision/timeout CIs contain 0); E6 **FAIL** (below).
 - First E5 run FAILED (reward residual 1.06e-3; 1 collision-group row = 2 flags + 1 collision_iter). Diagnosed (`scripts/p12r/diag/`): spec sign erratum in the residual, and one ceiling near-miss (stratum row 29, clearance 0.003967 vs δ 0.0039). Both handled by spec **A9** (user 2026-12-04, made after the result was seen): d084a7e, c8bdc1b, 912a465.
 - E5 re-run with A9 (`float64-e5-amended.log`): **PASS**. Reward residual 2.37e-6; pos 1.5e-11; obs_state 1.2e-7; done 0; lidar tiers pass; coll unexcused 0, excused 1 (limit 5.09), excused band 6.7e-5 (limit 5e-4), n 509.
+- E6 (same run; GpuSim stepping code unchanged since, the later sim.py diff only exposes contact clearance in info): final policy outcome agree 48/50 PASS (limit 48), **|Δ mean gp| 0.02136 FAIL (limit 0.02)**, frac10 1.0 PASS; Bullet 44 success / 3 collision / 3 timeout vs GpuSim 46 / 1 / 3. ckpt-n0200000: agree 50/50, Δgp 0.0031, frac10 1.0, all PASS. Per spec §P1.3 the E6 failure is reported to the user, who decides.
 - Known weak spot: the ceiling contact cutoff (155 E4 samples). C-trigger in A9 applies to the E4 40k re-run.
