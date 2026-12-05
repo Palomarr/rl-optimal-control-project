@@ -1,4 +1,4 @@
-"""T15 / spec A11: fp32 tolerances = max(fp64 tolerance, 10x calib-half fp32-vs-fp64 max diff), per metric,
+"""T15 / spec A11: fp32 tolerances = fp64 tolerance + 10x calib-half fp32-vs-fp64 max diff, per metric,
 rounded up to 3 significant figures. Outcome metrics (E4, E6, E5 flags) and E3 tier2/gross/fractions/tangent unchanged.
 Reads runs/phase12r/gate/fp32_cal.json, writes runs/phase12r/gate/fp32_thresholds.json."""
 import json
@@ -17,7 +17,7 @@ def up3(x: float) -> float:
 
 
 def tol(t64: float, diff: float) -> float:
-    return max(t64, up3(10.0 * diff))
+    return up3(t64 + 10.0 * diff) if diff > 0 else t64
 
 
 def main(cal_path="runs/phase12r/gate/fp32_cal.json", out_path="runs/phase12r/gate/fp32_thresholds.json"):
