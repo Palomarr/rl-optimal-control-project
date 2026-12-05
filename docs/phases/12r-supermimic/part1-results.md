@@ -146,3 +146,4 @@
 - Step time (4090, 4096 envs, `step_profile.py`): **fp32 149.5 ms (27 396 transitions/s), fp64 162.2 ms (25 256/s)**, vs 739 ms fp32 at A13's baseline and 4 546/s at the T15 scale smoke (6.0x); one-off compile 3.8 s.
 - Gates re-run (`runs/phase12r/gate/{float64,float32}.{json,log}`; T15 copies in `gate/pre-a14/`): **both pass**; 98/100 metrics bit-identical to T15 per dtype, only E4 moved (fp64 agree 0.9942, fp32 0.9950; both up). Suite 998 passed; ruff 319 = HEAD.
 - Execution: Claude, not Qwen (takeovers.md).
+- **A1 re-measure, 4090 (report-only, A8/A14; `a1_precheck.py --hidden 2048 --compile`, `runs/phase12r/a1/a14-4090-h2048-compile.json`, commit c097dd3):** sim 29 060 transitions/s (repeats 29.1 / 27.6 / 28.2 s; T11b 4 198/s, 6.9x), model 7.46e6/s (0.108 / 0.110 / 0.110 s), **ratio 257 >= 10**. First call (compile, not in the rate): sim 2.6 s, model 1.6 s. The A100 decision re-measure (`hpc/a1_a100.sbatch`) is still owed.
