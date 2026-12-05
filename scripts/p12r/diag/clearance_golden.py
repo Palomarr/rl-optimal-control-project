@@ -105,7 +105,11 @@ for k in CLEAR:
     mx = float(diff.max())
     near = int(((b - geometry.DELTA).abs() <= TOL[dt]).sum()) if k != "cl0" else 0
     ok = mx <= TOL[dt] and not math.isnan(mx)
-    print(f"  {k:24s} max |diff| {mx:.3e} (tol {TOL[dt]:.0e}) near-DELTA {near}  {'ok' if ok else 'FAIL'}")
+    sep = (b >= 0) & (a >= 0)
+    mx_sep = float(diff[sep].max()) if bool(sep.any()) else 0.0
+    n_pen = int(((diff > TOL[dt]) & ~sep).sum())
+    print(f"  {k:24s} max |diff| {mx:.3e} (tol {TOL[dt]:.0e}) near-DELTA {near}  {'ok' if ok else 'FAIL'}"
+          f"  [separated max {mx_sep:.3e}; over-tol with a penetrating side {n_pen}]")
     if not ok:
         fail.append(k)
 for k in DISCRETE:
