@@ -104,14 +104,48 @@ for k in CLEAR:
     diff = torch.where(both_inf, torch.zeros_like(a), (a - b).abs())
     mx = float(diff.max())
     near = int(((b - geometry.DELTA).abs() <= TOL[dt]).sum()) if k != "cl0" else 0
-    ok = mx <= TOL[dt] and not math.isnan(mx)
     sep = (b >= 0) & (a >= 0)
     mx_sep = float(diff[sep].max()) if bool(sep.any()) else 0.0
     n_pen = int(((diff > TOL[dt]) & ~sep).sum())
-    print(f"  {k:24s} max |diff| {mx:.3e} (tol {TOL[dt]:.0e}) near-DELTA {near}  {'ok' if ok else 'FAIL'}"
+    print(f"  {k:24s} max |diff| {mx:.3e} (tol {TOL[dt]:.0e}) near-DELTA {near}"
           f"  [separated max {mx_sep:.3e}; over-tol with a penetrating side {n_pen}]")
+    # A14 penetration fix: the golden (pre-change) code reported a small non-negative value instead of -depth when
+    # the projection of a penetrating pair ended above 1e-9 apart. An over-tol entry is accepted only with exactly
+    # that signature: golden in [0, DELTA) (so the contact flag cannot change) and new < 0.
+    over = diff > TOL[dt]
+    fixed = over & (b >= 0) & (b < geometry.DELTA) & (a < 0)
+    if dt == torch.float32:
+        # fp32 golden values below DELTA are themselves wrong (A14), so below DELTA fp32 is judged against fp64 on
+        # the same poses (CROSS_TOL check after this loop); here only entries with both sides >= DELTA must match.
+        fixed = over & (b < geometry.DELTA) & (a < geometry.DELTA)
+    other = over & ~fixed
+    mx_other = float(diff[~fixed].max()) if bool((~fixed).any()) else 0.0
+    ok = not bool(other.any()) and not math.isnan(mx)
+    print(f"  {k:24s} max |diff| outside A14 fixes {mx_other:.3e} (tol {TOL[dt]:.0e}); A14 fixes {int(fixed.sum())}"
+          f" (golden max {float(b[fixed].max()) if bool(fixed.any()) else 0.0:.2e}, new max"
+          f" {float(a[fixed].max()) if bool(fixed.any()) else 0.0:.2e}); other over-tol {int(other.sum())}"
+          f"  {'ok' if ok else 'FAIL'}")
     if not ok:
         fail.append(k)
+CROSS_TOL = 1e-5  # A14, set after seeing results: fp32 vs fp64 on the same poses (~20 ulp at 4 m); observed 2.2e-6
+if dt == torch.float32:
+    dt_keep = dt
+    dt = torch.float64
+    li, pos, q = poses()
+    lid = li.to(dev)
+    for name, shrink in (("cl0", 0.0), ("clS", geometry.CONTACT_SHRINK)):
+        t = geometry.clearance(pos.to(dev, dt), q.to(dev, dt), pool.box_c.to(dt)[lid], pool.box_h.to(dt)[lid],
+                               pool.box_mask[lid], shrink=shrink).cpu()
+        a = res[name].double()
+        e = (a - t).abs()
+        nflag = int(((a < geometry.DELTA) != (t < geometry.DELTA)).sum())
+        ok = float(e.max()) <= CROSS_TOL and nflag == 0
+        print(f"  {name} fp32 vs fp64 same poses: max {float(e.max()):.2e} (tol {CROSS_TOL:.0e}), below DELTA max"
+              f" {float(e[t < geometry.DELTA].max()):.2e}, n>2e-6 {int((e > 2e-6).sum())}, flag mismatches {nflag}"
+              f"  {'ok' if ok else 'FAIL'}")
+        if not ok:
+            fail.append(name + "_vs_fp64")
+    dt = dt_keep
 for k in DISCRETE:
     same = torch.equal(res["roll_" + k], gold["roll_" + k])
     n = int((res["roll_" + k] != gold["roll_" + k]).sum())

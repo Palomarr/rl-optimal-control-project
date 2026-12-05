@@ -22,16 +22,19 @@ run() {  # run <tag> <args...>
   echo "A1 $tag $out" >&2   # stderr = same Slurm log; stdout returns the JSON
   printf '%s' "$out"
 }
+# Spec A14 (A8 made symmetric): both sides compiled with the same settings; A1_FLAGS="" measures neither compiled.
+A1_FLAGS=${A1_FLAGS---compile}
+echo "A1 flags '$A1_FLAGS'"
 echo "A1 commit $(git -C "$REPO" rev-parse HEAD)"
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader | sed 's/^/A1 gpu /'
-r2048=$(run h2048 --hidden 2048)
-run selfcheck_model256 --hidden 256 --skip-sim >/dev/null
-run selfcheck_sim64 --hidden 256 --n-envs 64 >/dev/null
+r2048=$(run h2048 --hidden 2048 $A1_FLAGS)
+run selfcheck_model256 --hidden 256 --skip-sim $A1_FLAGS >/dev/null
+run selfcheck_sim64 --hidden 256 --n-envs 64 $A1_FLAGS >/dev/null
 ratio=$(printf '%s' "$r2048" | python3 -c 'import sys,json; print(json.load(sys.stdin)["ratio"])' 2>/dev/null || echo nan)
 if python3 -c "import sys; sys.exit(0 if float('$ratio') >= 10 else 1)" 2>/dev/null; then
   echo "A1 decision 2048 ratio=$ratio >= 10: PASS, continue to T12 with W1 2048^3"
 else
   echo "A1 2048 ratio=$ratio < 10 (or unparsed): measuring the registered A6 256^3 fallback"
-  run h256 --hidden 256 >/dev/null
+  run h256 --hidden 256 $A1_FLAGS >/dev/null
 fi
 echo "A1 done"

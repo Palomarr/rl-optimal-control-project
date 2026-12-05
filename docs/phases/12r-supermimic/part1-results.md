@@ -137,3 +137,12 @@
 - Full suite (`scripts/p12r/pytest.sh`, `runs/phase12r/t16/pytest.log`): 990 passed (882 at the T7 base + 108 added from T7 on), 0 failed, 0 skipped (RTX 4090 present), wall time ~4.5 min. Regression guard `test_env_golden_episode_is_byte_identical` PASS.
 - Ruff 0.17.2: repo 314 = main baseline; the Part 1 new files are clean (f7db917).
 - **Part 1 complete: the fp64 and fp32 gates pass and all five live smokes pass. Part 2 (training) needs its own plan and approval; no OOD jobs run yet.**
+
+## A13/A14 clearance speed-up (2026-12-05)
+
+- Spec A13 (option A dropped) and A14 (option B adopted, A8 made symmetric, fp32 penetration bug fixed); full record in spec A14.
+- `geometry.clearance`: A13 culling + per-pair stop over CLEARANCE_CHECK windows, each 32-iteration window one `torch.compile(dynamic=True)` call on CUDA. Penetration rule: −depth when `dist <= 1e-9` **or** a cylinder sample lies strictly inside the box. Regression test `tests/test_gpusim_clearance_cull.py` (PENETRATING golden poses, fails on the old rule).
+- Golden equivalence (`scripts/p12r/diag/clearance_golden.py`): fp64 within 1e-9 except the fix signature (8 / 14 / 14 entries); fp32 within 2e-6 at or above δ, within CROSS_TOL 1e-5 of fp64 below δ (max 2.2e-6). Rollout flags, obs, reward and state bit-identical to the golden in both dtypes.
+- Step time (4090, 4096 envs, `step_profile.py`): **fp32 149.5 ms (27 396 transitions/s), fp64 162.2 ms (25 256/s)**, vs 739 ms fp32 at A13's baseline and 4 546/s at the T15 scale smoke (6.0x); one-off compile 3.8 s.
+- Gates re-run (`runs/phase12r/gate/{float64,float32}.{json,log}`; T15 copies in `gate/pre-a14/`): **both pass**; 98/100 metrics bit-identical to T15 per dtype, only E4 moved (fp64 agree 0.9942, fp32 0.9950; both up). Suite 998 passed; ruff 319 = HEAD.
+- Execution: Claude, not Qwen (takeovers.md).
