@@ -23,8 +23,8 @@ bash mf.sh -b -p /ext3/miniforge3 && rm mf.sh
 source /ext3/miniforge3/etc/profile.d/conda.sh
 conda create -y -q -n p12r python=3.12
 conda activate p12r
-# pins = local WSL venv (2026-12-04); torch wheel built for CUDA 13.x
-pip install -q --index-url https://download.pytorch.org/whl/cu130 torch==2.15.0
+# pins = local WSL venv (2026-12-04); torch 2.15.0+cu132 = local WSL wheel
+pip install -q --index-url https://download.pytorch.org/whl/cu132 torch==2.15.0
 pip install -q numpy==2.5.5 scipy==1.18.1 gymnasium==1.4.0 pybullet==3.2.7 gym-pybullet-drones==2.2.0 pytest==9.2.0
 cat > /ext3/env.sh <<EOF
 source /ext3/miniforge3/etc/profile.d/conda.sh
