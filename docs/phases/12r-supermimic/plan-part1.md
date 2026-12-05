@@ -781,7 +781,7 @@ def test_layout_mismatch_raises():
 **Files:** create `dreamnav/gpusim/spans.py`, `dreamnav/gpusim/layout_pool.py`, `tests/test_gpusim_layout_pool.py`
 
 **Interfaces (produces).**
-- `spans.py`: `POOL_SPAN = (600000, 620000)`, `GATE_SPAN = (700000, 700200)`, `PILOT_SPAN = (700200, 700300)`, `FIXTURE_SPAN = (700500, 700511)`, `ROUTE_GOLDEN_ID = 900501`. Spans are half-open train ids.
+- `spans.py`: `POOL_SPAN = (600000, 620000)`, `GATE_SPAN = (700000, 700200)`, `PILOT_SPAN = (700200, 700300)`, `FIXTURE_SPAN = (700500, 700511)`, `GATE3_SPAN = (700300, 700500)` (`# rev 3`: the Gate 3 PathPilot course set, 200 courses, never used elsewhere), `ROUTE_GOLDEN_ID = 900501`. Spans are half-open train ids.
 - `@dataclass class LayoutPool`, all tensors on CPU float64 unless stated:
   - `ids: Tensor[P] int64`, `W: Tensor[P]`, `start: Tensor[P,3]`, `goals: Tensor[P,3,3]`;
   - `box_c: Tensor[P,B,3]`, `box_h: Tensor[P,B,3]`, `box_mask: Tensor[P,B] bool` (B = 16: the room boxes first, from `room_boxes`, then the layout boxes; unused slots masked);
@@ -840,11 +840,11 @@ def test_layout_mismatch_raises():
     - lidar `abs(Δobs[0:32]).max() < E3_TIER2` (0.05, or the T8-frozen value);
     - `abs(Δr − 0.1·Δc) <= 1e-5` with `c = max(0, 0.3 − obs[0:32].min())` per simulator.
   - `test_sim_matches_env_one_episode`: pool = `build_pool([700510])`. `DreamNavEnv` and `GpuSim(n_envs=1)` from the same start, with the same 40 random actions (seed 5). Per step: |Δpos| < 1e-6, `assert_e5_step`, identical terminated and truncated. This is the E5 bound on a single episode, used here as a smoke; the gate is T15.
-  - `test_sim_wall_entry_matches_env`: parametrised over speed 0.5 and 1.5 m/s. Use `DreamNavEnv.set_sim_state` and `GpuSim.from_env_state` to place a level drone 0.15 m from a room wall with velocity toward it, then step with action (1, 0, 0, 0) in the wall's heading until done. The collision env step and `collision_iter` (env side: from counting `aviary.step` calls with a wrapper) must be identical.
+  - `test_sim_wall_entry_matches_env`: parametrised over speed 0.5 and 1.5 m/s. Use `DreamNavEnv.set_sim_state` and `GpuSim.from_env_state` to place a level drone 0.15 m from a room wall with velocity toward it, then step with action (1, 0, 0, 0) in the wall's heading until done. The collision env step and `collision_iter` (env side: from counting `aviary.step` calls with a wrapper) must be identical. `# rev 3`: this is a restored state (`set_sim_state` is not exact, T6), so per-step |Δpos| is judged against the T6 restore-drift bound (10× the measured drift: 4.9e-3 m for ≤ 4 steps), never against 1e-6; if the flags differ, Claude checks whether the gap at the flagged iteration lies within that bound of δ before calling it a defect.
   - `test_sim_bit_equal_under_training_precision` (CUDA only): run 20 steps of `GpuSim(float32, N=64)` twice from the same `set_state`. The first run uses default global flags; the second runs with `torch.backends.cuda.matmul.fp32_precision = "tf32"` and `cudnn.conv.fp32_precision = "tf32"` set globally and inside `torch.autocast("cuda", dtype=torch.bfloat16)`, the training process's state. obs, reward and `geometry.lidar_ranges` outputs are `torch.equal`. Known-bad half: `geometry.lidar_ranges` called directly under that autocast **without** `gpusim_precision()` differs from the pinned result, which proves the test can see the difference. (This covers spec §P1.2 "a test runs E3 and E5 under the exact global flags and autocast state of the training process".)
   - `test_sim_masked_break_freezes_collided_env`: 2 rows. Row 0 is placed 1 mm from a wall, flying into it; row 1 is in free space. After one step, row 0's position equals its position at `collision_iter`, re-simulated separately with only `collision_iter + 1` control iterations; row 1 equals a solo run of row 1.
   - `test_sim_yaw_wrap_matches_env`: an episode with a3 = +1 constant for 60 steps (yaw crosses π), vs `DreamNavEnv`, with |Δpos| < 1e-6 and `assert_e5_step`.
-  - `test_sim_success_step_matches_env`: set the state 0.05 m from the last goal, moving toward it. Reward, success and `policy_obs == obs` match the env with `SubgoalObservation`.
+  - `test_sim_success_step_matches_env`: set the state 0.05 m from the last goal, moving toward it. Reward, success and `policy_obs == obs` match the env with `SubgoalObservation`. `# rev 3`: restored state, so obs[32:44] is judged against the T6 drift bound (pos 4.9e-3, vel 7.4e-2) and not 1e-5; success and terminated must be identical.
   - `test_sim_autoreset_row`: force a collision. `terminated` is True, `terminal_obs` equals the collided obs, the returned obs equals a fresh reset obs for the new layout index, the PID state is zero, tracker leg 0, arc 0.
   - `test_sim_state_dict_resumes_identically`: step 10, `get_state`, step 10 more (A). Then a fresh sim with `set_state`, stepped 10 (B). A == B exactly, autoreset draws included.
   - `test_sim_policy_obs_matches_subgoal_wrapper`: 40 steps vs `SubgoalObservation(DreamNavEnv)`; `policy_obs[32:44]` within 1e-5, lidar by `assert_e5_step`'s lidar rule.
@@ -868,7 +868,7 @@ def test_layout_mismatch_raises():
 - `ppo_policy_fn(checkpoint_dir) -> Callable[[np.ndarray], np.ndarray]`: loads `ppo.zip` and `vecnormalize.pkl` and normalises obs as `clip((obs−mean)/sqrt(var+eps), ±clip_obs)` with the stored `obs_rms`, `epsilon` and `clip_obs`. Deterministic `predict`.
 
 - [ ] **Step 1: tests.**
-  - `test_log_replays_through_restore`: log 1 layout with a fixed random policy, restore step k's state into a fresh env, replay; equal within 1e-9.
+  - `test_log_replays_from_reset` (`# rev 3`, replaces the restore-based replay, which T6 showed cannot be exact): log 1 layout with a fixed random policy; a fresh env reset on the same layout and stepped with the logged actions reproduces every logged `get_sim_state()` array bit-identically (`np.array_equal`). Known-bad: replaying with the action at step 3 perturbed by 1e-3 differs from step 4 on.
   - `test_collision_iter_is_recorded`: a **forced crash**, meaning a level drone placed 0.05 m from a room wall at 1.0 m/s toward it, then flown with action (1, 0, 0, 0) along the wall's heading. On the done step, `info["collision"]` is True and `aviary_steps` < 6. On the previous steps `aviary_steps == 6`.
   - `test_log_records_tracker_state`: the logged `leg`/`arc` equal the wrapper's `tracker.leg`/`tracker.arc` after each step.
   - `test_near_surface_gaps_are_in_range`: the gap computed with `geometry.clearance` lies in [−5 mm, 10 mm] for all samples.
@@ -889,6 +889,9 @@ def test_layout_mismatch_raises():
   - E5 (`# spec rev 5`): `pos = 1e-6`, `obs_state = 1e-5` (obs[32:44] only), `lidar` = the E3 tiers applied to obs[0:32] of the E5 samples, `reward_residual = 1e-5` (|Δr − 0.1·Δc|), `n_free = 1000`, `n_coll = 100`. Collision steps compare `collision`, `terminated`, `success` and `collision_iter` (the replica's) against `aviary_steps − 1` (the log's), exactly;
   - E6: `outcome_agree = 48`, `gp = 0.02`, `pos10 = 0.01`, `frac10 = 0.95`.
 - `e1(log, strata) -> dict`, `e2(log, strata, conv) -> dict`, `e3(log) -> dict`, `e4(strata) -> dict`, `e5(log, strata) -> dict`, `e6(policies: dict[str, Callable], layout_ids) -> dict`. Each returns `{"metrics": {...}, "thresholds": {...}, "pass": bool}`. Each takes `dtype` and `device` arguments, so T15 can run fp64 and fp32.
+- `# rev 3` **Gate 1** is `e5`: one replica step from a logged state (`from_env_state` loads the dict exactly) against the next logged state of the uninterrupted PyBullet flight; the PyBullet side never restores. Its tolerances are the physical-unit values in `THRESHOLDS["E5"]`, committed before T15 measures anything.
+- `# rev 3` **Gate 2:** `e5h(log, horizon=8, dtype, device) -> dict`: from each logged state k (k such that the episode does not end before k+horizon), step the replica with the logged actions k..k+h−1 and compare pos, vel, ang_vel and rpy at every h = 1..horizon with log k+h. Metric per h: the max |Δ| per channel. Pass iff every channel at every h ≤ `THRESHOLDS["E5H"][channel][h]`. `THRESHOLDS["E5H"]` is `None` in this task and is filled in T15 from the PyBullet restore-drift curve **before** Gate 2 runs; `e5h` raises `ValueError` while it is `None`.
+- `# rev 3` **Gate 3:** `gate3(layout_ids, dtype, device) -> dict`: `dreamnav.data.PathPilot` flies every course in `layout_ids` (Part 1: `range(*GATE3_SPAN)`, 200 courses) once in `DreamNavEnv` and once in `GpuSim(n_envs=1)` through a shim exposing `paths`, `goals`, `goal_index`, `config` and `_state()` from the GpuSim row (paths from the pool row, unpadded). Per simulator it counts success / collision / timeout; per outcome it computes the Newcombe hybrid-score 95 % CI (method 10, the unpaired form, applied conservatively to the same-course pairs) for the difference of the two rates. Pass iff all three CIs contain 0. It also reports the number of courses whose outcome differs. CI method and course count are fixed here, before any run.
 - `throughput(n_envs=4096, steps=1000, dtype, device) -> dict(transitions_per_s, peak_mem_gb, gpu_util_samples)`. `main` runs it for both float32 and float64 when `--throughput` is passed. It samples `nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits` once a second in a thread.
 - `main(argv)`: `python -m dreamnav.gpusim.gate --log runs/phase12r/gate-ref/log.npz --out runs/phase12r/gate/<dtype>.json --dtype float64|float32`. It prints one line per metric, `name value threshold PASS/FAIL`.
 
@@ -899,6 +902,10 @@ def test_layout_mismatch_raises():
   - `test_e5_collision_iter_mapping`: a synthetic log row with `aviary_steps = 4` and a replica `collision_iter = 3` counts as a match. With `collision_iter = 4` it does not, and a non-collision row (`aviary_steps = 6`, `collision_iter = −1`) matches.
   - `test_throughput_runs_both_dtypes`: `throughput(n_envs=8, steps=3, dtype=d, device="cpu")` for d in float32 and float64 returns positive `transitions_per_s`. GPU utilisation is an empty list when `nvidia-smi` is absent.
   - `test_main_prints_threshold_lines`: `capsys`; every metric line contains its threshold.
+  - `test_e5h_refuses_without_bound` (`# rev 3`): `e5h` raises `ValueError` while `THRESHOLDS["E5H"]` is `None`.
+  - `test_e5h_flags_a_planted_drift` (`# rev 3`): with a bound monkeypatched in, a synthetic log whose state k+2 is shifted by 10× the h=2 pos bound fails, and the unshifted log passes.
+  - `test_newcombe_ci_known_values` (`# rev 3`): the CI for 56/70 vs 48/80 equals Newcombe (1998) Table II's (0.0524, 0.3339) to 4 decimals; 10/100 vs 10/100 contains 0.
+  - `test_gate3_counts_outcomes` (`# rev 3`): with both simulators faked by a stub returning known outcomes on 3 courses, the counts and the differing-course count are correct.
 - [ ] **Steps 2–5:** red, implement, green, commit `Phase 12r T13: gate harness and throughput probe`.
 - [ ] **Mutants (Claude):** each must go red: (a) E4 agreement computed over only the non-contact samples; (b) E6 compares gp means with `>` in place of `<=`.
 
@@ -925,7 +932,7 @@ def test_layout_mismatch_raises():
 
 ### T15: Gate run, fp32 tolerances, mutation battery, live smokes (Claude)
 
-> **Amendment rev 3 (user, 2026-12-04; applies to T11, T12, T13, T15; status: recorded, to be written into the task bodies on resume).**
+> **Amendment rev 3 (user, 2026-12-04; applies to T11, T12, T13, T15; status: written into the T10, T11, T12, T13 and T15 bodies on 2026-12-04, marked `# rev 3`).**
 > - **Replay rule.** Any GPU-sim vs PyBullet comparison on states from real flights replays from reset (exact). Restored states (`set_sim_state`/`from_env_state`) are used only where a synthetic state is unavoidable (T11 wall-entry, near-surface strata) and are judged against the measured PyBullet restore-drift bound (T6), never against zero.
 > - **Why no long-horizon trajectory gate.** The closed loop amplifies a 5e-3 error to about 0.1 m in 16 steps (physics, not a bug), so multi-step trajectory agreement is reported, never gated.
 > - **Gate 1, one step from exactly replayed states.** Tight, per channel, with tolerances in physical units (Bryson-style) written down and committed **before** measuring. Catches wrong physics.
@@ -935,9 +942,11 @@ def test_layout_mismatch_raises():
 
 - [ ] **Reference flights:** `fly_and_log(ppo_policy_fn("runs/phase12/train/psim-s0/ckpt-final"), range(*GATE_SPAN), ...)`, saved to `runs/phase12r/gate-ref/log.npz`, plus all the strata (≥ 500 per stratum; ≥ 10k near-surface; ≥ 100 collision steps).
 - [ ] Confirm T8's "Frozen E3 thresholds" block is filled and committed. If it is empty, run the T8 pilot (span 700200–700299) now and commit the freeze **before** the next step.
-- [ ] **fp64 gate:** `gate.sh --dtype float64`. All of E1–E5 must pass. Otherwise apply convention fixes; a fix is a Claude edit with its own test. If anything still fails, the stop rule applies (spec §P1.3).
+- [ ] **Gate 2 bound (`# rev 3`, before Gate 2 runs):** run `scripts/p12r/t6_drift.py` on 20 states drawn (seed 0) from the reference log, h = 1..8; per channel and h, the bound = the max of this run and the T6 values. Write it into `THRESHOLDS["E5H"]` and `part1-results.md`, and commit before running `e5h`.
+- [ ] **fp64 gate:** `gate.sh --dtype float64`. Gate 1 = E5 (plus E1–E4), Gate 2 = `e5h`, Gate 3 = `gate3` on `GATE3_SPAN` (`# rev 3`). Trajectory agreement beyond 8 steps is reported, never gated (closed-loop amplification). All of E1–E5 must pass. Otherwise apply convention fixes; a fix is a Claude edit with its own test. If anything still fails, the stop rule applies (spec §P1.3).
 - [ ] **E6:** P-sim s0 final and `ckpt-n0200000` on C (1350000–1350049) in both simulators. If it fails, report to the user and let them decide.
 - [ ] **fp32 tolerances:** measure fp32-replica vs fp64-replica on a **calibration set** (the first half of each E-sample set, split by a fixed seed); the fp32 tolerance = 10× that difference. Record it in `part1-results.md`. Then run `gate.sh --dtype float32` on the **disjoint second half** only, so the tolerances are not judged on the data that set them. The outcome metrics (E4, E6, the E5 flags) are unchanged. That decides whether Part 2 uses fp32 or fp64 (disclosed).
+- [ ] **Recorded consequence (`# rev 3`):** `part1-results.md` states that if the GPU sim becomes the 12r arms' simulator, all arms train and are evaluated in it, PyBullet is a reference only, and Gate 3 (+ E6) is what justifies comparing results across the two simulators.
 - [ ] **Mutation battery:** all per-task mutants re-run against the full suite. Each must turn ≥ 1 test red. Record them in `part1-results.md`.
 - [ ] **Live smokes (spec §9 Part 1):**
   1. **Equivalence run:** `gate.sh` end to end, printing every metric beside its threshold.
