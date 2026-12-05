@@ -42,3 +42,7 @@
 
 ## T9 subgoal + gp copy (2026-12-04)
 - Not delegated: 9b43f25 is already an ancestor, so the task collapsed to one verbatim 64-line extract (git show | sed, diff-verified) and Claude's own tests; a delegate retyping it would only add risk. Recorded here as a takeover by scope, not after a failed delegation.
+
+## T11 GpuSim batched env step (2026-12-04)
+- Delegated; runs 1–2 were infra failures (0 turns): the block file was saved as cp1252 (one em dash), bestofn.py crashed on utf-8 decode before any agent ran. Converted to UTF-8; run 3 produced a verbatim file. Not counted as re-delegations.
+- Claude edit outside the block: `dreamnav/gpusim/dynamics.py` force_quat (1e732fd), from the PyBullet force-frame finding (part1-results §T11).

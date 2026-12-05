@@ -43,3 +43,10 @@
 - **USER DECISION (2026-12-04, before any gate data):** E4 agreement threshold 99.5 % → 99.0 %, ±0.5 mm band rule kept (spec E4 bullet amended).
 - Tests: `tests/test_gpusim_contact.py` (calibration ≥ 99.0 % + band, known-bad δ+2 mm; shrink moves the face gap by exactly the shrink). Mutant `CONTACT_SHRINK=0` goes red.
 - **Owed:** lidar pilot + E3 threshold freeze (needs T12 `fly_and_log`; run after T12, before T15).
+
+## T11 GpuSim batched env step (2026-12-04)
+
+- `dreamnav/gpusim/sim.py` delegated (Qwen run 3, 20261204T193739-5cf2); byte-identical to the block code. `tests/test_gpusim_sim.py` 14 passed on the 4090 (incl. CUDA test). Mutants a, a2, a3, b–h all red (`scripts/p12r/t11_mutants.sh`); ruff clean on new files.
+- **Finding (1e732fd, Claude edit to `dynamics.py`):** PyBullet applies the propeller forces with the PREVIOUS physics substep's orientation (`getLinkState(drone, 4)[1]`). Modelled as `force_quat`; replica now agrees to 1e-10 over 40 substeps. The T6 restore drift was this effect.
+- **Judgement calls in the red tests:** the one-episode equivalence test re-syncs from PyBullet every step (free-running 1e-6 is impossible: trajectories diverge 5–8×/step, chaos); wall-entry params (0.5 m/s, 0.15 m) and (1.5 m/s, 0.16 m); reward rule compares |(r+0.1c)_env − (r+0.1c)_sim| (sign fixed); extra tests `collision_blocks_reached`, `action_cast_and_clip`, `force_frame`.
+- **Owed:** T12 reference logger must log `force_quat`; the Gate-2 bound taken from the T6 drift is re-measured in T15.
