@@ -61,7 +61,8 @@ def test_thresholds_are_the_frozen_values():
     assert T["E5"] == {"pos": 1e-6, "obs_state": 1e-5, "lidar": T["E3"], "reward_residual": 1e-5, "n_free": 1000,
                        "n_coll": 100}  # spec rev 5
     assert T["E5"]["lidar"] is T["E3"]
-    assert T["E5H"] is None
+    assert set(T["E5H"]) == {"pos", "vel", "ang_vel", "rpy"}  # T15: filled from the restore-drift curve
+    assert all(len(v) == 9 and v[0] == 0.0 and min(v[1:]) > 0 for v in T["E5H"].values())
     assert T["E6"] == {"outcome_agree": 48, "gp": 0.02, "pos10": 0.01, "frac10": 0.95}
 
 
@@ -262,8 +263,8 @@ def test_e5_adds_the_collision_stratum(flight, pool):
 
 
 # ------------------------------------------------------------------ Gate 2
-def test_e5h_refuses_without_bound(flight):
-    assert gate.THRESHOLDS["E5H"] is None
+def test_e5h_refuses_without_bound(flight, monkeypatch):
+    monkeypatch.setitem(gate.THRESHOLDS, "E5H", None)
     with pytest.raises(ValueError):
         gate.e5h(flight, horizon=8)
 

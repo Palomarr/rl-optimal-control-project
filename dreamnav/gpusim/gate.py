@@ -37,7 +37,7 @@ from dreamnav.gpusim.layout_pool import _one, build_pool
 from dreamnav.gpusim.pid import PIDState, compute_control
 from dreamnav.gpusim.rotations import bullet_euler_from_quat, quat_to_matrix
 from dreamnav.gpusim.sim import GpuSim
-from dreamnav.gpusim.spans import POOL_SPAN
+from dreamnav.gpusim.spans import GATE3_SPAN, POOL_SPAN
 from dreamnav.gpusim.strata import PID_KINDS, strata_states
 
 # Frozen by T8 (plan-part1.md "Frozen E3 thresholds", 2026-12-05): (|drange| bound m, required ray fraction) per tier;
@@ -53,7 +53,12 @@ THRESHOLDS = {
     # spec rev 5: obs_state is obs[32:44] only; the lidar obs[0:32] is judged by the E3 tiers; reward by |dr - 0.1 dc|
     "E5": {"pos": 1e-6, "obs_state": 1e-5, "lidar": E3_TIERS, "reward_residual": 1e-5, "n_free": 1000,
            "n_coll": 100},
-    "E5H": None,  # rev 3: filled in T15 from the PyBullet restore-drift curve before Gate 2 runs
+    # rev 3, T15: PyBullet's own restore drift per h = 0..8, max of 20 reference-log states and the T6 cases,
+    # rounded up to 3 significant figures (scripts/p12r/e5h_bound.py, runs/phase12r/gate/e5h_bound.json)
+    "E5H": {"pos": (0.0, 5.52e-05, 0.000121, 0.000216, 0.000706, 0.0021, 0.00386, 0.00778, 0.0148),
+            "vel": (0.0, 0.000618, 0.000834, 0.00319, 0.0119, 0.0164, 0.0409, 0.0675, 0.125),
+            "ang_vel": (0.0, 0.025, 0.0871, 0.23, 0.512, 0.7, 0.989, 0.924, 1.17),
+            "rpy": (0.0, 0.000476, 0.00165, 0.00804, 0.0132, 0.0262, 0.0365, 0.0637, 0.0567)},
     "E6": {"outcome_agree": 48, "gp": 0.02, "pos10": 0.01, "frac10": 0.95},
 }
 E2_CHANNELS = ("pos", "vel", "ang_vel", "quat_angle")
@@ -787,6 +792,16 @@ def _json(x):
     return x
 
 
+E6_SPAN = (1350000, 1350050)  # plan T15: course set C
+E6_CKPTS = {"final": "runs/phase12/train/psim-s0/ckpt-final", "n0200000": "runs/phase12/train/psim-s0/ckpt-n0200000"}
+
+
+def e6_policies() -> dict:
+    from dreamnav.gpusim.reference import ppo_policy_fn
+
+    return {name: ppo_policy_fn(path) for name, path in E6_CKPTS.items()}
+
+
 def main(argv=None):
     from dreamnav.gpusim.reference import load_log
 
@@ -812,7 +827,10 @@ def main(argv=None):
             strata[kind] = strata_states(kind, n, a.seed + i, pool)
     run = {"e1": lambda: e1(log, strata, dtype, a.device), "e2": lambda: e2(log, strata, dtype=dtype, device=a.device),
            "e3": lambda: e3(log, dtype=dtype, device=a.device), "e4": lambda: e4(strata, dtype=dtype, device=a.device),
-           "e5": lambda: e5(log, strata, dtype, a.device)}
+           "e5": lambda: e5(log, strata, dtype, a.device),
+           "e5h": lambda: e5h(log, dtype=dtype, device=a.device),
+           "gate3": lambda: gate3(range(*GATE3_SPAN), dtype=dtype, device=a.device),
+           "e6": lambda: e6(e6_policies(), range(*E6_SPAN), dtype=dtype, device=a.device)}
     results = {}
     for g in gates:
         results[g.upper()] = run[g]()
