@@ -38,12 +38,27 @@ class Conventions:
     position_uses: str = "new_vel"         # "new_vel" | "old_vel"
 
 
-def motor_wrench(quat, rpm):
-    """Return (force_world [N,3], torque_body [N,3]) from propeller RPMs [N,4]."""
+def motor_wrench(quat, rpm, force_quat=None):
+    """Return (force_world [N,3], torque_body [N,3]) from propeller RPMs [N,4].
+
+    force_quat (phase 12r T11): the orientation PyBullet uses to turn the LINK_FRAME prop forces and yaw torque
+    into the world frame, i.e. the links' cached world transform, which is the pose at the START of the previous
+    physics substep (it equals quat right after a reset or resetBasePositionAndOrientation). None means quat.
+    """
     x = quat
     rpm = rpm.clamp(0, C.MAX_RPM)
     f = C.KF * rpm ** 2  # [N,4] thrust per prop, along body +z
     fz = f.sum(-1)
+    if force_quat is not None:
+        R = quat_to_matrix(quat)
+        R_force = quat_to_matrix(force_quat)
+        M = R.transpose(-1, -2) @ R_force  # force frame expressed in the current body frame
+        d = M[..., :, 2]  # body-frame direction of the prop forces, [N,3]
+        P = torch.tensor(C.PROP_POS, dtype=x.dtype, device=x.device)  # [4,3]
+        tz = (torch.tensor(C.YAW_TORQUE_SIGN, dtype=x.dtype, device=x.device) * C.KM * rpm ** 2).sum(-1)
+        force_world = R_force[..., :, 2] * fz[..., None]
+        torque_body = torch.cross(f @ P, d, dim=-1) + d * tz[..., None]
+        return force_world, torque_body
     force_body = torch.stack([torch.zeros_like(fz), torch.zeros_like(fz), fz], dim=-1)
     R = quat_to_matrix(quat)
     force_world = (R @ force_body[..., None])[..., 0]
@@ -71,14 +86,14 @@ def _damping(u, k1, k2, conv, R):
     return d
 
 
-def physics_step(s: RigidState, rpm, conv: Conventions = Conventions()) -> RigidState:
-    """Advance the rigid state by one fixed physics step (C.PHYS_DT)."""
+def physics_step(s: RigidState, rpm, conv: Conventions = Conventions(), force_quat=None) -> RigidState:
+    """Advance the rigid state by one fixed physics step (C.PHYS_DT). force_quat: see motor_wrench."""
     dt = C.PHYS_DT
     x = s.pos
     R = quat_to_matrix(s.quat)
     J = torch.tensor(C.J, dtype=x.dtype, device=x.device)  # diagonal inertia, [3]
 
-    force_world, torque_body = motor_wrench(s.quat, rpm)
+    force_world, torque_body = motor_wrench(s.quat, rpm, force_quat)
 
     # linear (world frame)
     a = (force_world / C.M
