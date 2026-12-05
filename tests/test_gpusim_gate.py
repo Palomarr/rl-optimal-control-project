@@ -338,9 +338,9 @@ def test_e5h_reads_pre_reset_position_and_excuses_a_boundary_end(flight, monkeyp
     r = gate.e5h(flight, horizon=8)
     assert r["pass"] is True
     m = r["metrics"]
-    assert (m["replica_done.n"], m["replica_done.excused"], m["replica_done.unexcused"]) == (1, 1, 0)
-    assert "replica_done.n" not in r["checks"]
-    assert 9e-5 < m["replica_done.band"] < 1.1e-4
+    assert (m["ends.replica_only"], m["ends.excused"], m["ends.unexcused"]) == (1, 1, 0)
+    assert "ends.replica_only" not in r["checks"]
+    assert 9e-5 < m["ends.band"] < 1.1e-4
     assert m["pos.h3"] < e5h_bound["pos"] and m["vel.h3"] < e5h_bound["vel"] and m["pos.h8"] < e5h_bound["pos"]
 
 
@@ -348,7 +348,7 @@ def test_e5h_fails_an_end_far_from_the_boundary(flight, monkeypatch, e5h_bound):
     monkeypatch.setattr(gate, "GpuSim", _ends_row_zero(goal_distance=CFG.goal_radius - 0.01))
     r = gate.e5h(flight, horizon=8)
     assert r["pass"] is False
-    assert r["checks"]["replica_done.unexcused"] is False
+    assert r["checks"]["ends.unexcused"] is False
     assert r["metrics"]["pos.h3"] < e5h_bound["pos"]
 
 
@@ -356,15 +356,94 @@ def test_e5h_never_excuses_a_replica_only_truncation(flight, monkeypatch, e5h_bo
     monkeypatch.setattr(gate, "GpuSim", _ends_row_zero(truncate=True))
     r = gate.e5h(flight, horizon=8)
     assert r["pass"] is False
-    assert r["metrics"]["replica_done.unexcused"] == 1
+    assert r["metrics"]["ends.unexcused"] == 1
 
 
 def test_e5h_fails_excused_ends_above_one_percent(flight, monkeypatch, e5h_bound):
     monkeypatch.setitem(gate.E5H_ENDS, "frac", 0.01)
     monkeypatch.setattr(gate, "GpuSim", _ends_row_zero(goal_distance=CFG.goal_radius + 1e-4))
     r = gate.e5h(flight, horizon=8)
-    assert r["metrics"]["replica_done.unexcused"] == 0
-    assert r["checks"]["replica_done.excused"] is False and r["pass"] is False
+    assert r["metrics"]["ends.unexcused"] == 0
+    assert r["checks"]["ends.excused"] is False and r["pass"] is False
+
+
+def _bullet_ends_at(flight, d, cause):
+    """flight cut after row d, with Bullet's log saying the episode ended there by `cause` (the replica, stepping
+    the same actions, keeps flying: a Bullet-only end at h_b for every e5h_end window)."""
+    log = {k: v[:d + 1].copy() for k, v in flight.items()}
+    log["terminated"][d] = cause in ("collision", "success")
+    log["truncated"][d] = cause == "truncation"
+    log["collision"][d] = cause == "collision"
+    log["success"][d] = cause == "success"
+    return log
+
+
+def _replica_reads(clearance=None, goal_distance=None):
+    """GpuSim whose info reports every row's contact clearance (all control iterations) or goal distance as given."""
+    class Reads(gate.GpuSim):
+        def step(self, action):
+            obs, pobs, reward, term, trunc, info = super().step(action)
+            if clearance is not None:
+                info["contact_clearance"] = torch.full_like(info["contact_clearance"], clearance)
+            if goal_distance is not None:
+                info["model_next_obs"][:, 41:44] = torch.as_tensor([goal_distance, 0.0, 0.0])
+            return obs, pobs, reward, term, trunc, info
+    return Reads
+
+
+D = 60  # cut row: 53 e5h starts (k <= 52) and 8 e5h_end starts (h_b = 1..8); 0.14 * 53 < 8 <= 0.14 * 61
+
+
+@pytest.mark.parametrize("cause,reads", [("collision", {"clearance": DELTA + 1e-4}),
+                                         ("success", {"goal_distance": CFG.goal_radius - 1e-4})])
+def test_e5h_excuses_a_bullet_only_end_near_the_boundary(flight, monkeypatch, e5h_bound, cause, reads):
+    """A12 mirror case: Bullet ends at h_b, the replica does not; excused within E4's band of the boundary read on
+    the replica, and the excused count is judged against 1 % of BOTH sample sets pooled."""
+    monkeypatch.setitem(gate.E5H_ENDS, "frac", 0.14)
+    monkeypatch.setattr(gate, "GpuSim", _replica_reads(**reads))
+    r = gate.e5h(_bullet_ends_at(flight, D, cause), horizon=8)
+    m = r["metrics"]
+    assert (m["n"], m["n_end"]) == (D + 1 - 8, 8)
+    assert (m["ends.bullet_only"], m["ends.replica_only"], m["ends.excused"], m["ends.unexcused"]) == (8, 0, 8, 0)
+    assert 9e-5 < m["ends.band"] < 1.1e-4
+    assert r["thresholds"]["ends.excused"] == 8
+    assert r["pass"] is True
+
+
+@pytest.mark.parametrize("cause,reads", [("collision", {"clearance": DELTA + 0.01}),
+                                         ("success", {"goal_distance": CFG.goal_radius + 0.01}),
+                                         ("truncation", {"clearance": DELTA})])
+def test_e5h_fails_a_bullet_only_end_off_the_boundary(flight, monkeypatch, e5h_bound, cause, reads):
+    monkeypatch.setitem(gate.E5H_ENDS, "frac", 0.14)
+    monkeypatch.setattr(gate, "GpuSim", _replica_reads(**reads))
+    r = gate.e5h(_bullet_ends_at(flight, D, cause), horizon=8)
+    assert r["metrics"]["ends.unexcused"] == 8
+    assert r["checks"]["ends.unexcused"] is False and r["pass"] is False
+
+
+def test_e5h_end_windows_agree_on_the_logged_crash(flight, monkeypatch, e5h_bound):
+    """The fixture's Bullet crash at its last row: 8 e5h_end windows, each replica ending with the same cause."""
+    r = gate.e5h(flight, horizon=8)
+    m = r["metrics"]
+    assert m["n_end"] == 8
+    assert (m["ends.bullet_only"], m["ends.replica_only"]) == (0, 0)
+    assert r["pass"] is True
+
+
+def test_e5h_a_different_end_cause_is_never_excused(flight, monkeypatch, e5h_bound):
+    log = {k: v.copy() for k, v in flight.items()}
+    d = len(log["pos"]) - 1
+    log["collision"][d], log["success"][d] = False, True  # Bullet says success where the replica collides
+    r = gate.e5h(log, horizon=8)
+    assert r["metrics"]["ends.unexcused"] == 8 and r["pass"] is False
+
+
+def test_e5h_end_set_is_split_on_its_own_tag(flight, monkeypatch, e5h_bound):
+    ns = {}
+    for half in ("calib", "test"):
+        monkeypatch.setattr(gate, "SPLIT", half)
+        ns[half] = gate.e5h(flight, horizon=8)["metrics"]["n_end"]
+    assert ns == {"calib": 4, "test": 4}
 
 
 # ------------------------------------------------------------------ E6
@@ -610,3 +689,22 @@ def test_half_required_count_matches_half_size(monkeypatch):
         monkeypatch.setattr(gate, "SPLIT", half)
         assert gate._half_n(n) == want
         assert gate._half_n(n) == len(gate._half(n, "any"))
+
+
+def test_e5h_compares_pos_at_a_bullet_success_end(flight, monkeypatch, e5h_bound):
+    """Only a Bullet COLLISION row skips the h_b comparison (spec P1.2); a success row's terminal pos is compared."""
+    monkeypatch.setitem(gate.E5H_ENDS, "frac", 0.14)
+    monkeypatch.setattr(gate, "GpuSim", _replica_reads(goal_distance=CFG.goal_radius - 1e-4))
+    log = _bullet_ends_at(flight, D, "success")
+    log["next_pos"][D] += [10 * e5h_bound["pos"], 0.0, 0.0]
+    r = gate.e5h(log, horizon=8)
+    assert r["metrics"]["pos.h1"] >= 9 * e5h_bound["pos"] and r["pass"] is False
+
+
+def test_e5h_end_windows_stay_inside_their_episode(flight, e5h_bound):
+    """A 3-row second episode adds only h_b = 1..3 windows: none reaches back into episode 0."""
+    tail = {k: v[-3:].copy() for k, v in flight.items()}
+    tail["episode"][:] = flight["episode"][-1] + 1
+    log = {k: np.concatenate([flight[k], tail[k]]) for k in flight}
+    r = gate.e5h(log, horizon=8)
+    assert (r["metrics"]["n"], r["metrics"]["n_end"]) == (len(flight["pos"]) - 8, 8 + 3)

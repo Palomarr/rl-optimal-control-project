@@ -33,8 +33,28 @@ mut g $G '    if SPLIT is None:
     return n // 2' '    if True:
         return n
     return n // 2'
-mut h $G '                        off_end.append(float("inf"))' '                        off_end.append(0.0)'
-mut i $G '            alive &= ~ended' '            pass'
+mut h $G '                    else:
+                        off_end.append(float("inf"))
+            alive' '                    else:
+                        off_end.append(0.0)
+            alive'
+mut i $G '            alive &= ~ended & ~bullet_end' '            alive &= ~bullet_end'
 mut j $G '    excused = off_end <= band' '    excused = off_end <= 1.0'
-mut k $G '"replica_done.excused": n_exc <= limit,' '"replica_done.excused": True,'
+mut k $G '"ends.excused": n_exc <= limit,' '"ends.excused": True,'
 mut l $G 'got = {"pos": _np(info["position"])' 'got = {"pos": _np(sim.rigid.pos)'
+# A12 mirror case: m Bullet-only end ignored; n e5h_end not split; o limit not pooled over both sets; p a different
+# end cause agreed; q Bullet collision row's terminal pos compared (spec P1.2); r Bullet-only truncation excused
+mut m $G '                        n_bullet_only += 1
+                        if b == "collision":' '                        continue
+                        if b == "collision":'
+mut n $G '    end_starts = [end_starts[i] for i in _half(len(end_starts), "e5h_end")]' '    end_starts = end_starts'
+mut o $G 'E5H_ENDS["frac"] * (n_reg + n_end)' 'E5H_ENDS["frac"] * n_reg'
+mut p $G '!= b:' '== "never":'
+mut q $G '[r])[alive & ~bcoll])' '[r])[alive])'
+mut r $G '                        else:
+                            off_end.append(float("inf"))
+                        continue' '                        else:
+                            off_end.append(0.0)
+                        continue'
+# s: every Bullet end row skips the h_b comparison, success included (only a collision may)
+mut s $G 'bcoll = bullet_end & np.asarray(log["collision"], dtype=bool)[r]' 'bcoll = bullet_end'
