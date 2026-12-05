@@ -1,9 +1,9 @@
 import numpy as np
+import pybullet as p
 import pytest
 from gym_pybullet_drones.control.DSLPIDControl import DSLPIDControl
 from gym_pybullet_drones.envs.CtrlAviary import CtrlAviary
 from gym_pybullet_drones.utils.enums import DroneModel
-import pybullet as p
 
 from dreamnav.gpusim import constants as C
 from dreamnav.gpusim.oracle import BulletOracle
@@ -42,9 +42,9 @@ def test_gpusim_imports_without_pybullet():
             "import importlib, pkgutil, dreamnav.gpusim as g\n"
             "for m in pkgutil.iter_modules(g.__path__):\n"
             "    if m.name not in {'oracle', 'reference'}: importlib.import_module('dreamnav.gpusim.' + m.name)\n")
-    assert subprocess.run([sys.executable, "-c", code], capture_output=True).returncode == 0
+    assert subprocess.run([sys.executable, "-c", code], capture_output=True, check=False).returncode == 0
     bad = code + "import dreamnav.gpusim.oracle\n"  # known-bad: the oracle needs pybullet, so this must fail
-    assert subprocess.run([sys.executable, "-c", bad], capture_output=True).returncode != 0
+    assert subprocess.run([sys.executable, "-c", bad], capture_output=True, check=False).returncode != 0
 
 
 def test_physics_step_equals_aviary_step_from_hover():
@@ -67,12 +67,12 @@ def test_pid_matches_fresh_dslpid_call(oracle):
     pid = DSLPIDControl(drone_model=DroneModel.CF2X)
     pid.reset()
     pid.last_rpy = np.array([0.01, -0.02, 3.1]); pid.integral_rpy_e = np.array([0.1, -0.2, 30.0])
-    args = dict(pos=np.array([0.1, 0.2, 1.0]), quat=np.array(p.getQuaternionFromEuler([0.02, -0.01, 3.13])),
-                vel=np.array([0.2, 0.1, 0.0]), ang_vel=np.zeros(3))
+    args = {"pos": np.array([0.1, 0.2, 1.0]), "quat": np.array(p.getQuaternionFromEuler([0.02, -0.01, 3.13])),
+            "vel": np.array([0.2, 0.1, 0.0]), "ang_vel": np.zeros(3)}
     want = pid.computeControl(1 / 60, args["pos"], args["quat"], args["vel"], args["ang_vel"],
                               target_pos=args["pos"], target_vel=np.array([0.5, 0.0, 0.1]),
                               target_rpy=np.array([0, 0, -3.1]), target_rpy_rates=np.array([0, 0, 0.3]))[0]
-    rpm, last, irpy, ipos = oracle.pid(**args, last_rpy=np.array([0.01, -0.02, 3.1]),
+    rpm, last, irpy, _ipos = oracle.pid(**args, last_rpy=np.array([0.01, -0.02, 3.1]),
                                       integral_rpy_e=np.array([0.1, -0.2, 30.0]), integral_pos_e=np.zeros(3),
                                       target_vel=np.array([0.5, 0.0, 0.1]), target_yaw=-3.1, target_yaw_rate=0.3)
     assert np.array_equal(rpm, want) and np.array_equal(irpy, pid.integral_rpy_e) and np.array_equal(last, pid.last_rpy)

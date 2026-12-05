@@ -86,7 +86,7 @@ def _damping(u, k1, k2, conv, R):
     return d
 
 
-def physics_step(s: RigidState, rpm, conv: Conventions = Conventions(), force_quat=None) -> RigidState:
+def physics_step(s: RigidState, rpm, conv: Conventions = Conventions(), force_quat=None) -> RigidState:  # noqa: B008
     """Advance the rigid state by one fixed physics step (C.PHYS_DT). force_quat: see motor_wrench."""
     dt = C.PHYS_DT
     x = s.pos

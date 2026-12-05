@@ -58,8 +58,8 @@ def bullet_targets(pos, quat, vel, ang, rpm):
     for i in range(len(pos)):
         o.set_body(pos[i], quat[i], vel[i], ang[i])
         r = o.physics_step(rpm[i])
-        for k in out:
-            out[k][i] = r[k]
+        for k, v in out.items():
+            v[i] = r[k]
     o.close()
     return out
 
@@ -71,7 +71,7 @@ def quat_angle(a, b):
 
 
 def errors(pos, quat, vel, ang, rpm, want, conv):
-    t = lambda x: torch.tensor(x, dtype=torch.float64)  # noqa: E731
+    t = lambda x: torch.tensor(x, dtype=torch.float64)
     s = physics_step(RigidState(t(pos), t(quat), t(vel), t(ang)), t(rpm), conv)
     return (np.abs(s.pos.numpy() - want["pos"]).max(axis=1), np.abs(s.vel.numpy() - want["vel"]).max(axis=1),
             np.abs(s.ang_vel.numpy() - want["ang_vel"]).max(axis=1), quat_angle(s.quat.numpy(), want["quat"]))

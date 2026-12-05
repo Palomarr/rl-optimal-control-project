@@ -11,6 +11,7 @@ RAND = rng.uniform(-1, 1, (80, 4)).astype(np.float32)
 FAST = np.tile(np.array([1, 0, 0, 0], np.float32), (80, 1))
 CASES = {"rand@10": (RAND, 10), "rand@20": (RAND, 20), "rand@30": (RAND, 30), "fast@5": (FAST, 5)}
 import sys
+
 if len(sys.argv) > 1:
     CASES = {k: v for k, v in CASES.items() if k in sys.argv[1:]}
 

@@ -5,13 +5,19 @@ import pytest
 import torch
 
 from dreamnav.gpusim import constants as C
-from dreamnav.gpusim.dynamics import Conventions, RigidState, gpusim_precision, motor_wrench, physics_step
+from dreamnav.gpusim.dynamics import (
+    Conventions,
+    RigidState,
+    gpusim_precision,
+    motor_wrench,
+    physics_step,
+)
 
 f64 = torch.float64
 
 
 def state(pos, quat, vel, ang):
-    t = lambda x: torch.tensor([x], dtype=f64)  # noqa: E731
+    t = lambda x: torch.tensor([x], dtype=f64)
     return RigidState(t(pos), t(quat), t(vel), t(ang))
 
 

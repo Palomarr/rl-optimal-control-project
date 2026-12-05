@@ -4,8 +4,8 @@ import torch
 
 from dreamnav.config import EnvConfig
 from dreamnav.gpusim import gate
-from dreamnav.gpusim.reference import env_state_row, load_log
 from dreamnav.gpusim.layout_pool import build_pool
+from dreamnav.gpusim.reference import env_state_row, load_log
 from dreamnav.gpusim.strata import PID_KINDS, strata_states
 
 log = load_log("runs/phase12r/gate-ref/log.npz")

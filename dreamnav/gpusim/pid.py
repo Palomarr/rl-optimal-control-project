@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 import torch
 
 from dreamnav.gpusim import constants as C
-from dreamnav.gpusim.rotations import (bullet_euler_from_quat, quat_normalize, quat_to_matrix,
-                                       scipy_euler_xyz_from_matrix, scipy_quat_from_euler_xyz)
+from dreamnav.gpusim.rotations import (
+    bullet_euler_from_quat,
+    quat_normalize,
+    quat_to_matrix,
+    scipy_euler_xyz_from_matrix,
+    scipy_quat_from_euler_xyz,
+)
 
 
 @dataclass
@@ -20,7 +24,7 @@ class PIDState:
 
     @classmethod
     def zeros(cls, n, dtype=torch.float32, device="cpu") -> PIDState:
-        z = lambda: torch.zeros(n, 3, dtype=dtype, device=device)  # noqa: E731
+        z = lambda: torch.zeros(n, 3, dtype=dtype, device=device)
         return cls(z(), z(), z())
 
     def clone(self) -> PIDState:
@@ -38,7 +42,7 @@ class PIDState:
 
 def compute_control(pid, pos, quat, vel, target_vel, target_yaw, target_yaw_rate):
     dt = C.CTRL_DT
-    t = lambda v: torch.tensor(v, dtype=pos.dtype, device=pos.device)  # noqa: E731
+    t = lambda v: torch.tensor(v, dtype=pos.dtype, device=pos.device)
     P_FOR, I_FOR, D_FOR = t(C.P_COEFF_FOR), t(C.I_COEFF_FOR), t(C.D_COEFF_FOR)
     P_TOR, I_TOR, D_TOR = t(C.P_COEFF_TOR), t(C.I_COEFF_TOR), t(C.D_COEFF_TOR)
     MIX = t(C.MIXER_MATRIX)                                   # [4,3]

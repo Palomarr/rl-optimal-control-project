@@ -16,8 +16,8 @@ def test_e1_pid_matches_dslpid(stratum):
     pos, quat, vel, last, irpy, tv, yaw_t, rate = sample(stratum, 500, {"nominal": 1, "clips": 2, "yaw_cross": 3, "tilt": 4}[stratum])
     want = np.array([o.pid(pos[i], quat[i], vel[i], np.zeros(3), last[i], irpy[i], np.zeros(3), tv[i], yaw_t[i], rate[i])[0]
                      for i in range(len(pos))])
-    t = lambda x: torch.tensor(x, dtype=torch.float64)  # noqa: E731
-    rpm, new = compute_control(PIDState(t(last), t(irpy), torch.zeros(len(pos), 3, dtype=torch.float64)),
+    t = lambda x: torch.tensor(x, dtype=torch.float64)
+    rpm, _new = compute_control(PIDState(t(last), t(irpy), torch.zeros(len(pos), 3, dtype=torch.float64)),
                                t(pos), t(quat), t(vel), t(tv), t(yaw_t), t(rate))
     assert np.abs(rpm.numpy() - want).max() <= TOL
     o.close()
@@ -26,7 +26,7 @@ def test_e1_pid_matches_dslpid(stratum):
 def test_pid_state_update_matches_dslpid():
     o = BulletOracle()
     pos, quat, vel, last, irpy, tv, yaw_t, rate = sample("clips", 200, 5)
-    t = lambda x: torch.tensor(x, dtype=torch.float64)  # noqa: E731
+    t = lambda x: torch.tensor(x, dtype=torch.float64)
     _, new = compute_control(PIDState(t(last), t(irpy), torch.zeros(200, 3, dtype=torch.float64)),
                              t(pos), t(quat), t(vel), t(tv), t(yaw_t), t(rate))
     for i in range(200):

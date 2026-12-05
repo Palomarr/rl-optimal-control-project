@@ -50,8 +50,8 @@ class BulletOracle:
     def _read(self):
         pos, quat = p.getBasePositionAndOrientation(self.drone, physicsClientId=self.client)
         vel, ang_vel = p.getBaseVelocity(self.drone, physicsClientId=self.client)
-        return dict(pos=np.array(pos, dtype=np.float64), quat=np.array(quat, dtype=np.float64),
-                    vel=np.array(vel, dtype=np.float64), ang_vel=np.array(ang_vel, dtype=np.float64))
+        return {"pos": np.array(pos, dtype=np.float64), "quat": np.array(quat, dtype=np.float64),
+                "vel": np.array(vel, dtype=np.float64), "ang_vel": np.array(ang_vel, dtype=np.float64)}
 
     def physics_step(self, rpm):
         self.aviary._physics(np.clip(np.asarray(rpm, dtype=np.float64), 0, MAX_RPM), 0)
