@@ -731,7 +731,7 @@ def test_layout_mismatch_raises():
 - [ ] **Contact-timing probe (C1, before T11 is delegated):** `scripts/p12r/contact_timing.py`, extending review probe6.
   - Fly a level drone into a wall at 0.5 m/s and 1.5 m/s, plus one 45°-tilted approach. Record, per physics substep, the gap and `len(getContactPoints)` after each `aviary.step`.
   - Confirm that the contacts reported after a control iteration's 4th substep reflect the pose after substep 3. If they do not, rewrite the T11 contact rule to whatever the data shows before T11 is delegated, and record the change.
-- [ ] **Lidar pilot (E3 pilot, spec §P1.3):**
+- [x] **Lidar pilot (E3 pilot, spec §P1.3):** done 2026-12-05, see part1-results §E3-pilot.
   - **Input:** 500 states from reference flights on the **E3 pilot span 700200–700299** (`fly_and_log` from T12 with the P-sim s0 final policy; never `GATE_SPAN`). The pilot therefore runs after T12; T8's other items do not wait.
   - **Compare:** 32 rays each, replica vs `rayTestBatch`, giving the Δrange distribution.
   - **Diagnose:** every gross miss (> 0.1 m); inspect the 4.28 m hit/miss case from §P1.1, using the reviewer's `ray_err.py` as a starting point.
@@ -741,10 +741,10 @@ def test_layout_mismatch_raises():
     - After any gate data exists, the values never change.
 
   **Frozen E3 thresholds** (filled in by T8; empty means T15 must not start):
-  - tier 1: |Δrange| < ___ m on ≥ ___ % of rays
-  - tier 2: < ___ m on ≥ ___ % of rays
-  - gross misses (> ___ m): ≤ ___ of rays, each inspected
-  - changed from spec? ___ (reason: ___)
+  - tier 1: |Δrange| < 1e-4 m on ≥ 99 % of rays
+  - tier 2: < 0.05 m on ≥ 99.9 % of rays
+  - gross misses (> 0.1 m): ≤ 5e-4 of rays, each inspected by an automated tangency check: a gross ray passes only if the disputed box is tangent to the exact ray, i.e. (Bullet shorter) the exact ray misses the box Bullet hit by ≤ 1.0 mm, or (Bullet longer) the exact ray enters the box the replica hits by ≤ 0.2 mm (`scripts/p12r/lidar_tangency.py` method; segment sampled at 10 µm). Any non-tangent gross ray fails E3.
+  - changed from spec? yes, tier 3 only: rate 1e-4 → 5e-4, plus the tangency check (reason: pilot 2026-12-05 measured 2.3e-4 of 467,968 rays and 3.1e-4 of the 500-state sample, all 106 diagnosed as tangent rays inside Bullet's ~1 mm collision margin, max miss 0.70 mm / max graze 0.14 mm; not a replica defect. Tiers 1–2 met as specified: 99.67 % and 99.98 %. Disclosed with the Part 1 results.)
 - [ ] **δ calibration, per feature:** bisect δ to 0.1 mm so that `geometry.contact` agrees with `BulletOracle.contact` on the gap sweep [−5 mm, +10 mm]. Do this **separately for faces, edges and corners**, with ≥ 700 poses each over walls, ceiling, floor box and layout boxes, and tilts that include > 30°. Also log `BulletOracle.closest_distance` minus the replica gap (the review measured ≈ −1.0 mm).
   - If the three δ agree within 0.2 mm, set the single `DELTA` to their mean.
   - Otherwise Claude adds per-feature δ (`clearance` also returns the feature class) as a Claude edit with its own test, and records it.
