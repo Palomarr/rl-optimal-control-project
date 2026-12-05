@@ -20,7 +20,18 @@ courses and can resume from a full-state checkpoint.
 WSL venv `~/venvs/dreamnav`. HPC: Cloud Bursting only, account `rob_gy_6323-2026fa`, partition
 `c12m85-a100-1`, singularity + overlay as in `scripts/p12r/hpc/a1_a100.sbatch`.
 
-**Revision.** rev 2, 2026-12-05 (adversarial plan review folded).
+**Revision.** rev 3, 2026-12-05 (user approval changes folded; rev 2 = adversarial plan review folded).
+
+**Approval (rev 3).** The user approved rev 2 on 2026-12-05 with two changes; E1–E13 and D1 stand as proposed.
+- Critic input (E14): the critic also gets a one-hot of `goal_index`, width 50 → 53. The policy's inputs are
+  unchanged. Touches T5 (`build_critic` width, `test_critic_width`), T7 (critic obs,
+  `test_critic_obs_subgoal_is_body_frame`), T9 (`test_critic_fit_target_shape`).
+- Schedule: T14 confirms how many A100 jobs the account can run at once and works out whether the runs finish
+  before the report on 2026-12-18; if they cannot, N is lowered in T14 under E11's rule, not during T16. The
+  presentation on 2026-12-11 shows smoke 1 (S-mlp, 3000 iterations) and its PyBullet launch-gate flight,
+  labelled as a smoke test (T15). That is probably the only Part 2 result that can exist by then.
+- Withdrawn by the user: an E12 concern (T11's `test_resume_bit_identical` and
+  `test_resume_from_periodic_save` already pin it).
 
 **Review folded (rev 2).** A read-only reviewer returned 25 findings; each was checked against the code, the
 spec and the upstream extract before it was accepted. All 25 were accepted (none rejected); two became
@@ -64,12 +75,12 @@ wins unless the item is listed under "Spec errata and open decisions".
 | E7 | Imagination cost | not stated | 32 lidar + 32 clearance calls at B = 4096 per round. T14 reports the measured share of a round |
 | E8 | R4 bins | "1 s of nominal flight" | Nominal speed = `EnvConfig.max_speed_xy` = 0.8 m/s, so a bin is 0.8 m of route arc. One table shared by all layouts, indexed by bin number |
 | E9 | R4 success | upstream has "clip end → bootstrap with `value.mean()`" | Success (3rd goal reached) is treated as their clip end; collision as their termination (0); time-out bootstraps from `V[bin]` |
-| E10 | Critic "state" (C1) | "[state, subgoal features, 32 lidar rays]" | state = the 15-d rep; input width 50 (subgoal frame: see E14) |
-| E11 | Run length (K3) | 320k iterations if it fits | It will not fit: the simulator alone costs 0.27 s/iteration on the A100 (A1), 24 h per run. T14 sets one common N = floor(250 GPU-h / (3·t_mlp + 3·t_gru + 3·t_ppo)), rounded down to a multiple of 1000, and the results disclose it |
+| E10 | Critic "state" (C1) | "[state, subgoal features, 32 lidar rays]" | state = the 15-d rep; input width 53 = 15 + 3 + 32 + a 3-wide goal-index one-hot (subgoal frame and one-hot: see E14) |
+| E11 | Run length (K3) | 320k iterations if it fits | It will not fit: the simulator alone costs 0.27 s/iteration on the A100 (A1), 24 h per run. T14 sets one common N = floor(250 GPU-h / (3·t_mlp + 3·t_gru + 3·t_ppo)), rounded down to a multiple of 1000, and the results disclose it. Rev 3: T14 also checks the calendar (A100 jobs the account can run at once → finish date against the 12-18 report) and, if the runs would not finish in time, sets a lower common N there by the same rule; N is never changed during T16 |
 | E12 | Resume | upstream has none | Added (the 20-minute idle shutdown and job limits need it). A test pins that a resumed run is bit-identical to an uninterrupted one on CPU |
 | E13 | `p_succ` leg gate (rev 2) | R2's `p_succ` formula has no leg condition | `p_succ` is multiplied by `(goal_index >= 2)` (pre-step index), because the simulator succeeds only when the third goal is reached (`sim.py:209`). Without the gate a drone passing near the final goal on an earlier leg would be treated as finished |
-| E14 | Critic subgoal frame (rev 2) | C1: "[state, subgoal features, 32 lidar rays]" | The subgoal vector enters the critic in the **body frame** (`R(q)^T · sub`), width still 50. The 15-d rep and the lidar are body-frame and the rep has no yaw, so a world-frame subgoal could not be related to them; upstream's critic goal is root-relative. The actor still gets the world-frame subgoal inside the 44-d obs (P2). Not added: a goal-index input (the critic cannot see how many +5 bonuses remain; disclosed) |
-| D1 | Task setting (A3) | P-sim should be slow but succeed | Keep the §5 challenge + subgoal task and prediction 3's 0.90 threshold as pre-registered; add a report-only 0.95 threshold. Changing the task needs new env code and a re-spec; the presentation is about 12-11 and the report 12-18 |
+| E14 | Critic subgoal frame (rev 2) and goal index (rev 3) | C1: "[state, subgoal features, 32 lidar rays]" | The subgoal vector enters the critic in the **body frame** (`R(q)^T · sub`), and (rev 3, the user's change) the critic also gets a 3-wide one-hot of `goal_index`, so it can see how many +5 bonuses remain: critic = `[rep 15, R(q)^T sub 3, lidar 32, one-hot 3]`, width 53. Claude's reading of "one-hot of `goal_index`" (not the user's wording): `one_hot(goal_index.clamp(max=2), 3)`, so `goal_index 3` (finished) shares the last column with leg 2. The 15-d rep and the lidar are body-frame and the rep has no yaw, so a world-frame subgoal could not be related to them; upstream's critic goal is root-relative. The actor still gets the world-frame subgoal inside the 44-d obs (P2) and no goal index; its inputs are unchanged. The one-hot is an addition to the paper's critic input and is listed in the method-vs-paper table |
+| D1 | Task setting (A3) | P-sim should be slow but succeed | Keep the §5 challenge + subgoal task and prediction 3's 0.90 threshold as pre-registered; add a report-only 0.95 threshold. Changing the task needs new env code and a re-spec; the presentation is on 12-11 and the report 12-18. Rev 3: the 12-11 presentation shows smoke 1 and its launch-gate flight, labelled as a smoke test (T15); the 9 runs are scheduled against 12-18 (T14) |
 
 ---
 
@@ -447,7 +458,7 @@ class MultiEncoderAE(nn.Module):
     # self.encoder = build_mlp(3, hidden, 32); self.decoder = build_mlp(32 + 44, hidden, 4)
     def forward(self, obs, goal):   # decoder(cat[tanh(encoder(goal_norm(goal))), obs_norm(obs)]); raw action, no squash
 
-def build_critic(hidden=(256, 128)) -> nn.Sequential          # build_mlp(50, hidden, 1); input [rep 15, body-frame subgoal 3, lidar 32]
+def build_critic(hidden=(256, 128)) -> nn.Sequential          # build_mlp(53, hidden, 1); input [rep 15, body-frame subgoal 3, lidar 32, goal-index one-hot 3] (E14)
 ```
 ```python
 def build_optimizers(modules, lr=2e-4, betas=(0.9, 0.999), device="cpu") -> list[Optimizer]
@@ -476,7 +487,7 @@ The actor is built with `betas=(0.9, 0.95)`; WM and critic with the default. The
   - `test_gru_layout`: `gru.input_size == 68`, `hidden_size == 128`, `batch_first`.
   - `test_actor_forward_literal`: output equals `decoder(cat[tanh(encoder(goal_norm(g))), obs_norm(o)])`; an
     output above 1 in magnitude is reachable (scale the last layer ×100 → `abs().max() > 1`).
-  - `test_critic_width`: first Linear `in_features == 50`, out 1.
+  - `test_critic_width`: first Linear `in_features == 53`, out 1.
   - `test_optimizer_split_literal`: for `Dynamics(hidden=(16,16,16))`, Muon params are exactly the weights of
     the 2nd and 3rd Linear of `mlp`; Adam holds everything else with `requires_grad`; the two sets are disjoint
     and cover all parameters. For the actor: 3 middle weights of the encoder and 3 of the decoder. For
@@ -556,7 +567,7 @@ class ImaginedEnv:
     def step(self, action) -> tuple[dict, Tensor, Tensor]     # (obs, reward [B], term_prob [B])
         # also sets self.last_terms = {"p_bounds", "p_contact", "p_coll", "p_succ", "reached"} (each [B], not detached)
 ```
-`obs = {"policy": [B,44] f32, "goal": [B,3] f32, "critic": [B,50] f32}`.
+`obs = {"policy": [B,44] f32, "goal": [B,3] f32, "critic": [B,53] f32}`.
 
 Observation (function `_obs`, used by reset and step):
 ```
@@ -568,7 +579,8 @@ point, arc = batched_subgoal(paths[li, legc], goals[li, legc], pos.detach(), sta
 tracker_leg = where(on, goal_index, tracker_leg);  tracker_arc = where(on, arc, tracker_arc)
 sub = where(on, point.float() - pos, goals[li, legc] - pos)           # gradient only through "- pos"
 policy = cat[lidar, vel_w, e, ang_w, sub];  goal = sub
-critic = cat[rep, R(q)^T sub, lidar]                                  # body-frame subgoal (E14)
+leg_onehot = one_hot(legc, 3).float()                                 # goal_index 3 shares column 2; no grad (E14)
+critic = cat[rep, R(q)^T sub, lidar, leg_onehot]                      # [B,53]; body-frame subgoal + goal index (E14)
 ```
 Step (order is part of the contract):
 ```
@@ -621,7 +633,12 @@ Nothing is reset inside imagination; there is no hard termination.
   - `test_term_prob_combination`: `term_prob == 1 − (1 − p_bounds)(1 − p_contact)(1 − p_succ)` from `last_terms` (1e-6).
   - `test_critic_obs_subgoal_is_body_frame`: start yawed +90°, subgoal straight ahead in world +y →
     `obs["critic"][:, 15:18] == [|sub|, 0, 0]` (1e-5) while `obs["policy"][:, 41:44] == [0, |sub|, 0]`;
-    `obs["critic"][:, 0:15] == rep`, `[:, 18:50] == lidar`.
+    `obs["critic"][:, 0:15] == rep`, `[:, 18:50] == lidar`, `obs["critic"].shape == (B, 53)`.
+  - `test_critic_obs_goal_index_onehot`: four reset rows identical except `goal_index = [0, 1, 2, 3]` →
+    `obs["critic"][:, 50:53] == [[1,0,0],[0,1,0],[0,0,1],[0,0,1]]` exactly, and `obs["policy"]` has shape
+    `(4, 44)` (the policy gets no goal index). Then the `test_imagine_goal_advance` start (0.25 m from
+    `goals[0]`, `goal_index 0`): `[:, 50:53] == [1,0,0]` after reset and `[0,1,0]` in the obs returned by the
+    step that advances the goal (the one-hot uses the post-step index, like `sub`).
   - `test_imagine_goal_advance`: start 0.25 m from `goals[0]`, at rest, `goal_index 0` → after one step
     `goal_index == 1`, reward includes `+5`, `tracker_arc` equals `batched_subgoal(..., start_arc=0)`'s arc for
     leg 1, and `sub` now points along leg 1. Start with `goal_index 3` → no bonus, stays 3.
@@ -636,9 +653,11 @@ Nothing is reset inside imagination; there is no hard termination.
     to no history.
   - `test_step_grad_reaches_action`: non-zero `Dynamics`; `term_prob.sum()` and `reward.sum()` have non-zero
     gradient w.r.t. the action near the box.
-- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** → `16 passed`.
+- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** → `17 passed`.
 - **Mutants (Claude):** raw action in smoothness; clipped action into dynamics; `d_after` against the new
   goal; `reached` without `goal_index < 3`; `p_succ` gate dropped; world-frame subgoal in the critic obs;
+  critic one-hot from the pre-step `goal_index`; one-hot of `tracker_leg` instead of `goal_index`; one-hot
+  placed before the lidar;
   bonus not detached (`sigmoid` soft bonus); `tracker_leg` not updated;
   `pos` not detached in `batched_subgoal` call (must still pass value tests — pinned by `..._minus_identity`
   through a hook asserting the argument has `requires_grad False`); `last_action.detach()`; `p_coll = p_contact`
@@ -747,7 +766,7 @@ return {"Policy/return": ret.mean(), "Policy/grad_norm", "Policy/value_loss": me
     `ret_0 = 2 + 0.99*0.95*4 = 5.762`. Assert `returns.shape == (2, 2, 1)`. Known-bad (done masks the reward)
     differs in column 0; known-bad (no unsqueeze) has shape `(2, 2, 2)`.
   - `test_critic_fit_target_shape`: spy on the critic fit: `returns` flattened is `[H*B, 1]` and the inputs
-    `[H*B, 50]`, with `B = 3`, `H = 4` in `FakeEnv`.
+    `[H*B, 53]`, with `B = 3`, `H = 4` in `FakeEnv` (`FakeEnv` returns `"critic": [B,53]`).
   - `test_return_literal_two_steps`: `H=2`, rewards `[1, 1]`, p `[0.5, 0]`, critic constant 10 →
     `ret = 1 + 0.99*0.5*1 + 0.99**2*10*0.5 = 6.3955` (1e-5). Known-bad (survival includes `p_t`) gives 5.8955.
   - `test_bootstrap_clamp_max_only`: critic constant 1000 → bootstrap uses 560; constant −1000 → uses −1000.
@@ -1112,6 +1131,26 @@ def train_ppo_gpu(seed, max_transitions, out, train_ids, score_ids, s_save_trans
   the user's: more hours, or one lower common N applied to every arm's curves by truncation). Record N and the
   arithmetic in `part2-results.md` §T14. If N < 20000, stop and ask the user (K1's 20-save selection grid
   would be thinner than one save per 1000).
+- [ ] **Concurrency and finish date (rev 3, the user's change).** Before N is fixed:
+  1. Find `C` = how many A100 jobs the account can run at the same time on `c12m85-a100-1`: read the limits
+     (`sacctmgr show assoc where user=$USER account=rob_gy_6323-2026fa format=account,partition,qos,grptres,maxjobs,maxsubmitjobs,maxtres`,
+     `sacctmgr show qos format=name,maxtrespu,maxjobspu,maxsubmitpu,grptres`,
+     `scontrol show partition c12m85-a100-1`), then confirm the number against what the queue actually does
+     when the timing probe and the pool build are submitted together. If the limits do not give a number, ask
+     the course staff or the user; do not assume 9.
+  2. Wall time of T16: `wall_h = 1.25 · max(longest single run, G(N) / min(C, 9))`, where `G(N)` is the total
+     GPU-hours of the 9 runs at N (with the 1.15 margin above) and 1.25 covers queue wait and resubmits (the
+     1.25 is Claude's choice). Reference points: 250 GPU-h is about 10.4 days on one A100 and about 28 h when
+     all 9 run at once.
+  3. Deadline: T16 must end by the end of **2026-12-15**, which leaves 12-16 and 12-17 for T17 (selection,
+     final test flights) and T18 before the report on 12-18. T16 starts when T15's launch gate has passed;
+     use the real date reached, not a planned one.
+  4. If `T16 start + wall_h` is later than 12-15, lower N **now**: N = the largest multiple of 1000 that
+     satisfies both the 250 GPU-h cap and the 12-15 deadline, one common N for all 9 runs (E11's rule). The
+     N < 20000 stop-and-ask above still applies. N is not lowered during T16.
+  5. Record `C`, the commands' output, `G(N)`, `wall_h`, the projected finish date and the batch layout
+     (how many jobs are submitted together in T16) in `part2-results.md` §T14, and report them to the user
+     with the batch-1 results.
 - [ ] Commit.
 
 ### T15: Smokes 1–4 and the launch gate (Claude; job batch 2 — user confirms)
@@ -1126,11 +1165,19 @@ def train_ppo_gpu(seed, max_transitions, out, train_ids, score_ids, s_save_trans
 - [ ] Smoke 4: S-gru, as smoke 1.
 - [ ] **Launch gate:** smoke 1's last checkpoint flown on all 50 C courses in PyBullet and in the GPU sim:
   `|mean gp_bullet − mean gp_gpusim| ≤ 0.05`. Fail → stop and report; no runs.
+- [ ] **Presentation result, 2026-12-11 (rev 3, the user's change).** Smoke 1 (S-mlp, seed 0, 3000
+  iterations) and its PyBullet launch-gate flight on the 50 C courses are what the presentation shows from
+  Part 2, labelled "smoke test (S-mlp, 3000 iterations)", not as a result of the 9 runs and not as evidence
+  for or against any §6 prediction. This is probably the only Part 2 result that can exist by 12-11. Keep for
+  it: smoke 1's `score.json` curve and timing, and the launch gate's per-course gp, outcome labels and
+  PyBullet trajectories, copied to local `runs/phase12r/smoke1/`. If smoke 1 or the launch gate has not
+  finished by 12-10, tell the user that day.
 - [ ] Each smoke fix is committed immediately. Results recorded in `part2-results.md` §T15.
 
 ### T16: The 9 runs (Claude; job batches 3+ — user confirms each batch)
 
-- [ ] Batches: (a) S-mlp s0–s2, (b) S-gru s0–s2, (c) P-gpu s0–s2, all with the common N. Each job resubmits
+- [ ] Batches: (a) S-mlp s0–s2, (b) S-gru s0–s2, (c) P-gpu s0–s2, all with the common N. Batches are
+  submitted together where T14's `C` allows it and the user confirms (T14's batch layout). Each job resubmits
   itself from `resume.pt` until N. Track GPU-hours after each batch against the 250 h cap; if the projection
   exceeds it, stop and ask.
 - [ ] After each batch: check `log.jsonl` for non-finite values, confirm save count `N/1000 + 1`, copy
