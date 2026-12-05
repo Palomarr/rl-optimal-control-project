@@ -15,10 +15,11 @@ P12R=${P12R:-/scratch/$USER/p12r}
 REPO=$SLURM_SUBMIT_DIR
 IMAGE=$(cat "$P12R/image.txt")
 run() {  # run <tag> <args...>
-  local out
+  local tag=$1 out
+  shift
   out=$(singularity exec --nv --overlay "$P12R/overlay.ext3":ro "$IMAGE" /bin/bash -c \
-    "source /ext3/env.sh && cd '$REPO' && PYTHONPATH='$REPO' python scripts/p12r/a1_precheck.py $*" 2>"$P12R/a1-$1.err" | tail -1)
-  echo "A1 $1 $out" >&2   # stderr = same Slurm log; stdout returns the JSON
+    "source /ext3/env.sh && cd '$REPO' && PYTHONPATH='$REPO' python scripts/p12r/a1_precheck.py $*" 2>"$P12R/a1-$tag.err" | tail -1)
+  echo "A1 $tag $out" >&2   # stderr = same Slurm log; stdout returns the JSON
   printf '%s' "$out"
 }
 echo "A1 commit $(git -C "$REPO" rev-parse HEAD)"
