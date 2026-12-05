@@ -267,7 +267,7 @@ R2 definition, ours:
 ## 4. Arms
 
 - **S-mlp (faithful):** the full §3 method with the W1 MLP.
-- **S-gru (TA variant):** identical except for W1. The dynamics network is a GRU core with the same input and output contract (Q3 a):
+- **S-gru (S-mlp with a GRU core):** identical except for W1. Not the TA's GRU: that one is our existing offline GRUWorldModel, which predicts observations and is trained once; S-gru predicts the true state and is refitted online, like S-mlp (A5 naming). The dynamics network is a GRU core with the same input and output contract (Q3 a):
   - our GRUWorldModel core sizes: encoder 128→64, GRU 128;
   - the same state, action, residual and loss contract as S-mlp;
   - GRU weights on Adam (P9);
@@ -373,6 +373,7 @@ The torch analytic layer (lidar, clearance, reward, termination, subgoal advance
 - if the §P2.0 budget caps the length below 320k iterations, fewer actor updates than the paper;
 - the training hardware is an A100 40 GB, not the paper's H100;
 - P-gpu's GAE window is shorter (n_steps 24, Q8 a).
+- if the 2048³ W1 MLP fails the A1 10× check, a 256³ W1 MLP (A6) replaces it in S-mlp; disclosed as a deviation from the paper.
 
 ## 8. Questions for the user (all resolved 2026-12-04)
 
@@ -429,3 +430,13 @@ Phase 13 (`docs/phases/13-frozen-gru-speed/results.md` on main 331370e) does not
 **A3. Open item for the Part 2 spec: task setting.** With route subgoals PPO reaches gp .94 in about 10 min; without them it never learned. Neither leaves much room to show a speed-up. Before Part 2 is specced, pick a target or setting where P-sim is slow but eventually succeeds. Not decided here.
 
 **A4. Final-test span replaced.** §5 and §6 name 1420000–1420149 as the never-flown final-test span. Phase 13 flew it (all 150 courses, T7/T9), so it is spent. The 12r final-test span becomes **1430000–1430149** (unused on main and this branch; next block in the per-phase pattern). §5 "Final test", §6 predictions 2, 4 and 5, and plan-part1 T0's range row are read with this span; the range is registered in `data/planned-ranges.json` when Part 2's plan is written.
+
+**A5. Naming (2026-12-04, user).** In the write-up S-gru is "S-mlp with a GRU core", never "the TA's variant". The TA's GRU is the existing offline `GRUWorldModel` (predicts observations, trained once); S-gru predicts the true state and is refitted online.
+
+**A6. Registered W1 fallback size (2026-12-04, user; registered before any A1 measurement).** The 2048³ W1 size was chosen for a 29-joint humanoid; the drone state is a few numbers and the GPU simulator is cheap per step, so the full size may be slower than the simulator it replaces. One fallback is registered: **a 256³ W1 MLP** (same `build_mlp` blocks, Linear → LayerNorm → GELU, same input/output contract, same bf16 autocast, same optimiser split). It is measured **only if** the 2048³ MLP fails the A1 10× rule, under the identical A1 method and threshold. If 256³ passes, Part 2's S-mlp uses it and S-gru is unchanged (its core is already small); the change is a disclosed deviation from the paper (§7). If 256³ also fails, the A1 rule applies as written: 12r is reported as a design study. No other size is tried.
+
+**A7. A1 moves to right after T11; 4090 decides, A100 confirms (2026-12-04, user; registered before any A1 measurement).** The A1 threshold (≥ 10×, no grey zone) is unchanged; only its order and device change. The check needs only a stepping `GpuSim` and an untrained W1 network, not the reference logger or the fidelity gates, so it runs as plan task T11b, before T12–T15 are spent.
+- **Decision run (local 4090, T11b).** (a) `GpuSim` in **fp32** (the fastest the simulator can be, so the hardest case for the model), 4096 envs, autoreset on; (b) the W1 network, fp32 weights under bf16 autocast, forward only under `torch.no_grad()`, batch 4096, input 20 (W3 state 16 + action 4, empty context), output 11 (W4). Neither side uses `torch.compile`. Method for both: 20 warm-up iterations, then 3 repeats of 200 timed iterations bracketed by `torch.cuda.synchronize()`; each side's rate is the median repeat, in transitions/s. **If (b)/(a) < 10 for 2048³, the A6 256³ fallback is measured the same way; if that also fails, 12r is reported as a design study and T12–T15 are not run.**
+- **Confirmation run (A100, Part 2 timing probe).** If the 4090 run passes, the same ratio is re-measured on the Cloud Bursting A100 with Part 2's actual dtype and compile settings for both sides. Part 2 runs only if both pass; an A100 failure means design study, under the same rule.
+- **Re-measure trigger.** If the simulator's contact method later changes (the certified-bounds fallback, user option A) or T15 forces fp64, the 4090 decision run is repeated before Part 2 with the changed simulator.
+- The GpuSim measured in T11b has not yet passed the fidelity gates; A1 is about speed only, and T15 still decides fidelity.

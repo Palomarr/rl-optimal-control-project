@@ -856,6 +856,21 @@ def test_layout_mismatch_raises():
 - [ ] **Mutants (Claude):** each must go red: (a) no freezing of collided rows; (a2) contact checked on the post-substep-4 pose (caught by the 1.5 m/s wall entry); (a3) smoothness computed in float64 from the uncast action; (b) yaw_target not wrapped; (c) `reached` without `not collision`; (d) the smoothness term on the raw action; (e) autoreset without the tracker reset; (f) the generator state left out of `get_state`.
 - [ ] **Step 5:** commit `Phase 12r T11: GpuSim batched env step`.
 
+### T11b: A1 throughput pre-check on the 4090 (Claude; spec §11 A1, A6, A7)
+
+Runs right after T11 is committed and before T12. A measurement and a go/no-go decision, so Claude runs it; it is not delegated.
+
+**Files:** create `scripts/p12r/a1_precheck.py`; results go to `part1-results.md` §T11b.
+
+- [ ] **Script.** `a1_precheck.py --hidden 2048|256` on `cuda`:
+  - (a) `GpuSim(build_pool(range(600000, 600256)), n_envs=4096, device="cuda", dtype=torch.float32, seed=0)`, `reset()`, then steps with actions pre-drawn uniform in [−1, 1] from `torch.Generator("cuda").manual_seed(0)`, shape [220, 4096, 4]; autoreset on.
+  - (b) an untrained W1 network: `nn.Sequential` of 3 blocks Linear → LayerNorm → GELU of width `--hidden`, then Linear to 11; input `torch.randn(4096, 20)`; fp32 weights, forward under `torch.autocast("cuda", dtype=torch.bfloat16)` and `torch.no_grad()`.
+  - Both: no `torch.compile`; 20 warm-up iterations, then 3 repeats of 200 timed iterations bracketed by `torch.cuda.synchronize()`; rate = 4096·200 / median repeat seconds.
+  - Prints one JSON line: `{"hidden", "sim_tps", "model_tps", "ratio", "repeats_s": {"sim": [...], "model": [...]}, "gpu", "torch"}`.
+- [ ] **Self-check before trusting it:** the model side at `--hidden 2048` must be slower than at `--hidden 256` (known-good/known-bad ordering), and `sim_tps` with n_envs 4096 must exceed n_envs 64 (scaling sanity). Record both.
+- [ ] **Decision (rule fixed in spec A1/A7, no grey zone):** run `--hidden 2048`. ratio ≥ 10 → continue to T12. ratio < 10 → run `--hidden 256` (A6); ≥ 10 → continue to T12 with S-mlp's W1 = 256³ (disclosed deviation); < 10 → stop Part 1 here, record 12r as a design study, and report to the user before any further task.
+- [ ] Record rates, ratio, the exact settings and the decision in `part1-results.md` §T11b; commit `Phase 12r T11b: A1 throughput pre-check`.
+
 ### T12: Reference logger and strata (Delegate)
 
 **Files:** create `dreamnav/gpusim/reference.py`, `tests/test_gpusim_reference.py`
