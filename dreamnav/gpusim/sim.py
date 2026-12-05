@@ -9,13 +9,13 @@ import numpy as np
 import torch
 
 from dreamnav.config import EnvConfig
+from dreamnav.gpusim import geometry
 from dreamnav.gpusim.dynamics import (
     Conventions,
     RigidState,
     gpusim_precision,
     physics_step,
 )
-from dreamnav.gpusim import geometry
 from dreamnav.gpusim.geometry import lidar_ranges
 from dreamnav.gpusim.layout_pool import LayoutPool, build_pool
 from dreamnav.gpusim.pid import PIDState, compute_control
