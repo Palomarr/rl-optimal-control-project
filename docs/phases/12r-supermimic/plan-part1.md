@@ -946,8 +946,9 @@ Runs right after T11 is committed and before T12. A measurement and a go/no-go d
   - `test_adapter_passes_sb3_env_checker_shape_rules`: `stable_baselines3.common.env_checker`-style checks of shapes and dtypes for N = 4.
   - `test_adapter_terminal_observation`: force a done; `infos[i]["terminal_observation"]` equals the sim's `terminal_policy_obs` row.
   - `test_ppo_learns_on_adapter_smoke`: `PPO("MlpPolicy", GpuSimVecEnv(GpuSim(pool, 8, "cpu")), n_steps=16, batch_size=64)` runs `learn(256)` with finite losses.
-- [ ] **Steps 2–5:** red, implement, green, commit `Phase 12r T14: SB3 adapter over GpuSim`.
-- [ ] **Mutants (Claude):** each must go red: (a) `terminal_observation` set to the post-reset obs; (b) truncated rows not flagged.
+- [x] **Steps 2–5:** red, implement, green, commit `Phase 12r T14: SB3 adapter over GpuSim`.
+  - Delegated (Qwen, 5.8 KB block, one run, verbatim). Choices: spaces built in the adapter by `dreamnav_spaces(config)` (no pybullet import), pinned equal to `DreamNavEnv`'s by a test; `TimeLimit.truncated` = truncated and not terminated on every info; `seed()` reseeds the one shared generator and returns `[seed]*N`; `env_is_wrapped` → `[False]*N`.
+- [x] **Mutants (Claude):** each must go red: (a) `terminal_observation` set to the post-reset obs; (b) truncated rows not flagged. `scripts/p12r/t14_mutants.sh`: all 13 (a–m) red.
 
 ### T15: Gate run, fp32 tolerances, mutation battery, live smokes (Claude)
 
