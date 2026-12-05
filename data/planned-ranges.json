@@ -9,5 +9,11 @@
   {"name": "phase 09 pcal-fix courses", "first": 1390000, "last": 1390149, "scenarios": ["challenge"]},
   {"name": "phase 10 tf-gap courses", "first": 1400000, "last": 1400149, "scenarios": ["challenge"]},
   {"name": "phase 11 ens-fallback courses", "first": 1410000, "last": 1410149, "scenarios": ["challenge"]},
-  {"name": "phase 12 dream-speed courses", "first": 1420000, "last": 1420149, "scenarios": ["challenge"]}
+  {"name": "phase 12 dream-speed courses", "first": 1420000, "last": 1420149, "scenarios": ["challenge"]},
+  {"name": "phase 12r layout pool", "first": 600000, "last": 619999, "scenarios": ["challenge"]},
+  {"name": "phase 12r gate reference", "first": 700000, "last": 700199, "scenarios": ["challenge"]},
+  {"name": "phase 12r E3 pilot", "first": 700200, "last": 700299, "scenarios": ["challenge"]},
+  {"name": "phase 12r gate 3 PathPilot courses", "first": 700300, "last": 700499, "scenarios": ["challenge"]},
+  {"name": "phase 12r fixtures", "first": 700500, "last": 700510, "scenarios": ["challenge"]},
+  {"name": "phase 12r route golden", "first": 900501, "last": 900501, "scenarios": ["challenge"]}
 ]
