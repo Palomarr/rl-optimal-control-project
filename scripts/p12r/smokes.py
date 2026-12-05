@@ -8,7 +8,7 @@ sb3        PPO 1M transitions on GpuSimVecEnv(4096, fp32) under online VecNormal
 roundtrip  PyBullet state round-trip on the longest gate-span reference episode: replay from reset (exact), restore
            mid-episode and replay (4 steps judged against the T6 drift bound, the rest reported), and the known-bad
            case (last_rpy dropped) diverging.
-Usage: source header.inc && $PY scripts/p12r/smokes.py <scale|sb3|roundtrip>; writes runs/phase12r/smokes/<name>.json
+Usage: source header.inc && $PY scripts/p12r/smokes.py <scale [float32|float64]|sb3|roundtrip>; writes runs/phase12r/smokes/<name>[-dtype].json
 """
 import json
 import sys
@@ -21,7 +21,7 @@ import torch
 OUT = Path("runs/phase12r/smokes")
 
 
-def scale():
+def scale(dtypes=(torch.float32, torch.float64)):
     from dreamnav.gpusim import gate
     from dreamnav.gpusim.layout_pool import build_pool
     from dreamnav.gpusim.sim import GpuSim
@@ -30,7 +30,7 @@ def scale():
     pool = build_pool(range(POOL_SPAN[0], POOL_SPAN[0] + 256))
     dev = torch.device("cuda")
     res = {}
-    for dt in (torch.float32, torch.float64):
+    for dt in dtypes:
         name = str(dt).split(".")[-1]
         tp = gate.throughput(4096, 1000, dtype=dt, device="cuda", pool=pool)
         print(f"throughput {name}: {tp['transitions_per_s']:.0f}/s peak {tp['peak_mem_gb']:.2f} GB", flush=True)
@@ -181,7 +181,11 @@ def roundtrip():
 
 if __name__ == "__main__":
     name = sys.argv[1]
-    r = {"scale": scale, "sb3": sb3, "roundtrip": roundtrip}[name]()
+    if name == "scale" and len(sys.argv) > 2:  # optional dtype, e.g. scale float64
+        r = scale((getattr(torch, sys.argv[2]),))
+        name = f"scale-{sys.argv[2]}"
+    else:
+        r = {"scale": scale, "sb3": sb3, "roundtrip": roundtrip}[name]()
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"{name}.json").write_text(json.dumps(r, indent=1, default=float))
     print(name, "PASS" if r["pass"] else "FAIL", flush=True)
