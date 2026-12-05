@@ -97,7 +97,7 @@ Every module is compared against PyBullet *live*: tests run in the WSL venv, whe
 | T13 | Gate harness and throughput probe | Delegate | E1–E6 metrics |
 | T14 | SB3 VecEnv adapter | Delegate | Needed by Part 2 P-gpu; smoke 3 |
 | T15 | Gate run, fp32 tolerances, mutation battery, live smokes 1–5 | Claude | Gate and smokes are never delegated |
-| T16 | Full gates, merge, handoff | Claude | Phase protocol |
+| T16 | Full gates, merge, handoff | Claude | Phase protocol. **Done 2026-12-05:** 990 passed (882 + 108 from T7 on), 0 failed, 0 skipped (GPU present), ~4.5 min; golden byte-identical PASS; ruff 314 = main baseline; merged to local main |
 
 For every Delegate task the Claude-side protocol is the same:
 1. Write the red tests from this plan.
@@ -979,8 +979,8 @@ Runs right after T11 is committed and before T12. A measurement and a go/no-go d
 
 ### T16: Full gates, merge, handoff (Claude)
 
-- [ ] `P12R_PYTEST`: 0 failed; passed = 882 + the tests added from T7 on; GPU skips reported.
-- [ ] Ruff on the new files; touched files stay at or below their baselines.
-- [ ] The regression guard `test_env_golden_episode_is_byte_identical` passes.
-- [ ] `part1-results.md` is complete: E1–E6 tables, the E2 fit, the E3 pilot, δ, fp32 tolerances, throughput, the mutation battery and the smokes.
-- [ ] Merge `yikai-supermimic` Part 1 to local `main` (no push), update the handoff docs and the memory, and stop before the Part 2 plan.
+- [x] `P12R_PYTEST`: 0 failed; passed = 882 + the tests added from T7 on; GPU skips reported.
+- [x] Ruff on the new files; touched files stay at or below their baselines.
+- [x] The regression guard `test_env_golden_episode_is_byte_identical` passes.
+- [x] `part1-results.md` is complete: E1–E6 tables, the E2 fit, the E3 pilot, δ, fp32 tolerances, throughput, the mutation battery and the smokes.
+- [x] Merge `yikai-supermimic` Part 1 to local `main` (no push), update the handoff docs and the memory, and stop before the Part 2 plan.

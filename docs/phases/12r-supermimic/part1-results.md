@@ -131,3 +131,9 @@
 - **Live smoke scale, fp64** (`scripts/p12r/smokes.py scale float64`, `runs/phase12r/smokes/scale-float64.log/.json`): PASS. throughput(4096, 1000) 4 399 transitions/s, peak 0.30 GB, GPU utilisation median 45 % (853 samples, 4-55 %; launch-bound, as at T11b). Checked 4096 x 1000 run: 33 282 done rows, 0 non-finite, 0 bad reset, 0 bad advance, first reset obs and policy obs equal to a fresh reset. fp32 (from the partial run before the pause, `scale-partial-killed.log`): 4 546/s, peak 0.18 GB, checked run PASS (no utilisation summary kept). fp32 is only 3 % faster than fp64 at this size.
 - **Live smoke sb3** (`runs/phase12r/smokes/sb3.log/.json`): PASS. PPO 1 048 576 transitions on GpuSimVecEnv(4096, fp32) under online VecNormalize in 188 s; all logged losses finite (last: value 21.7, approx_kl 0.0083, explained_variance 0.39). The saved policy flew course 700000 in PyBullet through `reference.ppo_policy_fn` for 600 steps with finite actions (timeout: no success, no collision; it is a 1M-step policy, so only the path is judged).
 - Smoke 1 (equivalence run) = the gate runs above (`gate.sh`, every metric printed beside its threshold); smoke 5 (lidar pilot) = the E3-pilot and T8 sections. **All Part 1 live smokes are done.**
+
+## T16 close-out (2026-12-05)
+
+- Full suite (`scripts/p12r/pytest.sh`, `runs/phase12r/t16/pytest.log`): 990 passed (882 at the T7 base + 108 added from T7 on), 0 failed, 0 skipped (RTX 4090 present), wall time ~4.5 min. Regression guard `test_env_golden_episode_is_byte_identical` PASS.
+- Ruff 0.17.2: repo 314 = main baseline; the Part 1 new files are clean (f7db917).
+- **Part 1 complete: the fp64 and fp32 gates pass and all five live smokes pass. Part 2 (training) needs its own plan and approval; no OOD jobs run yet.**
