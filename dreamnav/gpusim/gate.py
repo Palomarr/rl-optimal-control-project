@@ -88,6 +88,13 @@ def _half(n, tag) -> np.ndarray:
     return np.sort(perm[:n // 2] if SPLIT == "calib" else perm[n // 2:])
 
 
+def _half_n(n) -> int:
+    """Size of SPLIT's half of n samples: a minimum count stated for a full set, scaled to the half judged."""
+    if SPLIT is None:
+        return n
+    return n // 2 if SPLIT == "calib" else n - n // 2
+
+
 def _tap(name, arr):
     if TAP is not None:
         TAP[name] = np.asarray(arr, dtype=np.float64)
@@ -529,10 +536,10 @@ def e5(log, strata, dtype=torch.float64, device="cpu", config=None, boxes=None, 
                "free.obs_state": _amax(rep_obs[:, 32:44] - ref_obs[:, 32:44]),
                "free.reward_residual": _amax(residual), "free.done": done_mismatch, "free.n": nf}
     thresholds = {"free.pos": T["pos"], "free.obs_state": T["obs_state"], "free.reward_residual": T["reward_residual"],
-                  "free.done": 0, "free.n": T["n_free"]}
+                  "free.done": 0, "free.n": _half_n(T["n_free"])}
     checks = {"free.pos": metrics["free.pos"] < T["pos"], "free.obs_state": metrics["free.obs_state"] < T["obs_state"],
               "free.reward_residual": metrics["free.reward_residual"] <= T["reward_residual"],
-              "free.done": done_mismatch == 0, "free.n": nf >= T["n_free"]}
+              "free.done": done_mismatch == 0, "free.n": nf >= _half_n(T["n_free"])}
     for k in lm:
         metrics["free.lidar." + k], thresholds["free.lidar." + k], checks["free.lidar." + k] = lm[k], lt[k], lc[k]
     # ---- collision group: logged collision rows, then the stratum
@@ -561,9 +568,9 @@ def e5(log, strata, dtype=torch.float64, device="cpu", config=None, boxes=None, 
     n_exc, n_unexc = int(dis["excused"].sum()), int(dis["unexcused"].sum())
     limit = (1.0 - THRESHOLDS["E4"]["agree"]) * nc
     metrics.update({"coll.unexcused": n_unexc, "coll.excused": n_exc, "coll.excused_band": dis["band"]})
-    thresholds.update({"coll.flags": "report", "coll.collision_iter": "report", "coll.n": T["n_coll"],
+    thresholds.update({"coll.flags": "report", "coll.collision_iter": "report", "coll.n": _half_n(T["n_coll"]),
                        "coll.unexcused": 0, "coll.excused": limit, "coll.excused_band": THRESHOLDS["E4"]["band"]})
-    checks.update({"coll.unexcused": n_unexc == 0, "coll.excused": n_exc <= limit, "coll.n": nc >= T["n_coll"],
+    checks.update({"coll.unexcused": n_unexc == 0, "coll.excused": n_exc <= limit, "coll.n": nc >= _half_n(T["n_coll"]),
                    "coll.excused_band": dis["band"] <= THRESHOLDS["E4"]["band"]})
     return _result(metrics, thresholds, checks, all(checks.values()))
 

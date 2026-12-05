@@ -531,3 +531,13 @@ def test_e1_split_halves_partition_samples_and_tap(monkeypatch):
         ns[half] = gate.e1(None, strata)["metrics"]["n"]
         assert tap["e1.rpm"].shape == (ns[half], 4)
     assert ns["calib"] + ns["test"] == 9 and ns["calib"] == 4
+
+
+def test_half_required_count_matches_half_size(monkeypatch):
+    # T15 fix: E5's minimum sample counts (n_free 1000, n_coll 100) are per full set; under --half the required
+    # count is the size of that half of the nominal count, so a full log split in two still meets it.
+    for half, n, want in ((None, 1000, 1000), ("calib", 1000, 500), ("test", 1000, 500),
+                          ("calib", 101, 50), ("test", 101, 51)):
+        monkeypatch.setattr(gate, "SPLIT", half)
+        assert gate._half_n(n) == want
+        assert gate._half_n(n) == len(gate._half(n, "any"))
