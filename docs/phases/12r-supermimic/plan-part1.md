@@ -902,7 +902,7 @@ Runs right after T11 is committed and before T12. A measurement and a go/no-go d
 - `THRESHOLDS`: a dict literal with spec §P1.3 values:
   - E1: `rpm_abs = 1e-6·MAX_RPM`;
   - E2: strict, and the fallback dict;
-  - E3: three tiers, copied from T8's "Frozen E3 thresholds" block;
+  - E3: three tiers, copied from T8's "Frozen E3 thresholds" block (`tier1 = (1e-4, 0.99)`, `tier2 = (0.05, 0.999)`, `gross = (0.1, 5e-4)`, `tangent_miss = 1.0e-3`, `tangent_graze = 2.0e-4`); `e3` also needs each row's layout boxes and fails if any gross ray is non-tangent (method of `scripts/p12r/lidar_tangency.py`);
   - E4: `agree = 0.99`, `band = 5e-4` (amended from 0.995, user 2026-12-04);
   - E5 (`# spec rev 5`): `pos = 1e-6`, `obs_state = 1e-5` (obs[32:44] only), `lidar` = the E3 tiers applied to obs[0:32] of the E5 samples, `reward_residual = 1e-5` (|Δr − 0.1·Δc|), `n_free = 1000`, `n_coll = 100`. Collision steps compare `collision`, `terminated`, `success` and `collision_iter` (the replica's) against `aviary_steps − 1` (the log's), exactly;
   - E6: `outcome_agree = 48`, `gp = 0.02`, `pos10 = 0.01`, `frac10 = 0.95`.
