@@ -235,6 +235,19 @@ def test_e5_collision_iter_mapping():
     assert m.tolist() == [True, False, True, False]
 
 
+def test_e5_reward_residual_removes_only_the_clearance_term():
+    # reward has -0.1*c, so a pure clearance difference shifts r by -0.1*dc and must leave residual 0 (erratum)
+    lid_ref = np.full((2, 32), 1.0)
+    lid_rep = np.full((2, 32), 1.0)
+    lid_ref[:, 0] = [0.20, 0.25]  # c_ref = 0.10, 0.05
+    lid_rep[:, 0] = [0.21, 1.00]  # c_rep = 0.09, 0.00
+    r_rep = np.array([0.3, -0.1])
+    r_ref = r_rep - 0.1 * np.array([0.10 - 0.09, 0.05 - 0.0])
+    assert np.abs(gate.reward_residual(r_ref, r_rep, lid_ref, lid_rep)).max() < 1e-12
+    r_bad = r_ref + np.array([0.0, 2e-5])  # a dynamics difference survives the clearance removal
+    assert abs(gate.reward_residual(r_bad, r_rep, lid_ref, lid_rep)[1] - 2e-5) < 1e-12
+
+
 def test_e5_on_a_logged_flight(flight):
     assert flight["collision"][-1] and int(flight["collision"].sum()) == 1
     r = gate.e5(flight, None)

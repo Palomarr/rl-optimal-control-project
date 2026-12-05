@@ -407,6 +407,14 @@ def replica_rows(states, actions, layout_ids, config, dtype=torch.float64, devic
             "collision_iter": info["collision_iter"].cpu().numpy()}
 
 
+def reward_residual(r_ref, r_rep, lidar_ref, lidar_rep):
+    """Δr with each simulator's own clearance penalty removed (Δ = Bullet − replica; spec rev 5, sign erratum)."""
+    c_ref = np.maximum(0.0, CLEARANCE_C - np.asarray(lidar_ref, dtype=np.float64).min(axis=1))
+    c_rep = np.maximum(0.0, CLEARANCE_C - np.asarray(lidar_rep, dtype=np.float64).min(axis=1))
+    # reward carries −W·c, so Δr = dynamics − W·Δc and the dynamics residual is Δr + W·Δc
+    return (np.asarray(r_ref, dtype=np.float64) - np.asarray(r_rep, dtype=np.float64)) + CLEARANCE_W * (c_ref - c_rep)
+
+
 def e5(log, strata, dtype=torch.float64, device="cpu", config=None, boxes=None, seed=0) -> dict:
     """Gate 1, one env step from logged pre-step states (rev 3; spec rev 5 bounds).
 
@@ -431,9 +439,8 @@ def e5(log, strata, dtype=torch.float64, device="cpu", config=None, boxes=None, 
     boxes = boxes if boxes is not None else layout_boxes(log["layout_id"][free])
     lm, lt, lc = lidar_tiers(rep_obs[:, :32], ref_obs[:, :32], log["next_pos"][free], log["next_quat"][free],
                              log["layout_id"][free], boxes)
-    c_ref = np.maximum(0.0, CLEARANCE_C - ref_obs[:, :32].min(axis=1)) if nf else np.zeros(0)
-    c_rep = np.maximum(0.0, CLEARANCE_C - rep_obs[:, :32].min(axis=1)) if nf else np.zeros(0)
-    residual = (np.asarray(log["reward"][free], dtype=np.float64) - rep["reward"][:nf]) - CLEARANCE_W * (c_ref - c_rep)
+    residual = (reward_residual(log["reward"][free], rep["reward"][:nf], ref_obs[:, :32], rep_obs[:, :32])
+                if nf else np.zeros(0))
     done_mismatch = int(((np.asarray(log["terminated"][free]) != rep["terminated"][:nf])
                          | (np.asarray(log["truncated"][free]) != rep["truncated"][:nf])).sum())
     metrics = {"free.pos": _amax(rep["pos"][:nf] - np.asarray(log["next_pos"][free], dtype=np.float64)),
