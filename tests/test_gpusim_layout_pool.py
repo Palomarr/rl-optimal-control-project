@@ -1,11 +1,11 @@
 """Phase 12r T10: id spans and layout pool (tests written by Claude; plan-part1.md T10)."""
 import numpy as np
 import torch
-from dreamnav.gpusim.layout_pool import LayoutPool, build_pool
 
 from dreamnav.config import RESERVED_LAYOUT_IDS
 from dreamnav.gpusim import spans
 from dreamnav.gpusim.geometry import room_boxes
+from dreamnav.gpusim.layout_pool import LayoutPool, build_pool
 from dreamnav.layouts import challenge_layout
 
 # evaluation rows of data/planned-ranges.json (inclusive first, last), pasted 2026-12-04, plus the
