@@ -118,7 +118,7 @@ A **state extractor and restorer** for PyBullet (pose, twist, `last_rpy`, `integ
     - gross misses (> 0.1 m) on ≤ 1e-4 of rays, each one inspected.
   - The thresholds are frozen after the pilot and before the gate runs, and the pilot result is recorded in the plan.
   - E3 replaces rev 2's prediction 1.
-- **E4 Collision flag:** on 10k states with gaps in [−5 mm, +10 mm] to the nearest surface, plus the strata, the flags agree on ≥ 99.5 %, and every disagreement lies within ±0.5 mm of δ.
+- **E4 Collision flag:** on 10k states with gaps in [−5 mm, +10 mm] to the nearest surface, plus the strata, the flags agree on ≥ 99.0 %, and every disagreement lies within ±0.5 mm of δ. *(Amended 2026-12-04 by the user, from 99.5 %, before any gate data: T8 measured that Bullet's own closest distance predicts its own contact flag on only 99.8–99.9 % of poses (a fuzzy threshold), and the calibrated replica reaches 99.50–99.58 % with every disagreement within 0.15–0.35 mm of δ, so 99.5 % sits on the noise floor; the ±0.5 mm band rule is kept.)*
 - **E5 One env step:** from logged pre-step states with the logged actions (24 physics steps), in two groups.
   - **Non-collision steps (1000):**
     - |Δpos| < 1e-6 m;

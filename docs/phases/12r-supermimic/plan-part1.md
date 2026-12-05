@@ -748,7 +748,8 @@ def test_layout_mismatch_raises():
 - [ ] **δ calibration, per feature:** bisect δ to 0.1 mm so that `geometry.contact` agrees with `BulletOracle.contact` on the gap sweep [−5 mm, +10 mm]. Do this **separately for faces, edges and corners**, with ≥ 700 poses each over walls, ceiling, floor box and layout boxes, and tilts that include > 30°. Also log `BulletOracle.closest_distance` minus the replica gap (the review measured ≈ −1.0 mm).
   - If the three δ agree within 0.2 mm, set the single `DELTA` to their mean.
   - Otherwise Claude adds per-feature δ (`clearance` also returns the feature class) as a Claude edit with its own test, and records it.
-- [ ] Test `test_delta_is_calibrated` (WSL, 300 poses, seed 21) asserts ≥ 99.5 % agreement. Known-bad: δ + 2 mm drops below 99.5 % (asserted in the test).
+- [x] Test `test_delta_is_calibrated` (WSL, 300 poses, seed 21) asserts ≥ 99.0 % agreement (E4 amended from 99.5 %, user 2026-12-04) and the ±0.5 mm band. Known-bad: δ + 2 mm drops below the threshold (asserted in the test).
+- **T8 outcome (2026-12-04, Claude):** inside-origin = `ignore` confirmed (5 depths × 6 dirs; box B behind A is hit at B's face). Contact timing (C1) confirmed: G5 unchanged. Per-feature δ differed by 0.8 mm (face 2.7, edge 2.2, corner 1.9 mm) because Bullet rounds box edges/corners by its margin; replaced by a single shrink model (`CONTACT_SHRINK` = 1.2 mm on boxes, `DELTA` = 3.9 mm), 99.50–99.58 % agreement on 23k poses. Recorded as a takeover in `scripts/p12r/takeovers.md`. Lidar pilot + E3 freeze still owed: run after T12, before T15.
 - [ ] Commit: `Phase 12r T8: lidar convention, E3 thresholds frozen, contact delta calibrated`.
 
 ### T9: Copy the subgoal and gp code from 9b43f25 (Delegate)
@@ -884,7 +885,7 @@ def test_layout_mismatch_raises():
   - E1: `rpm_abs = 1e-6·MAX_RPM`;
   - E2: strict, and the fallback dict;
   - E3: three tiers, copied from T8's "Frozen E3 thresholds" block;
-  - E4: `agree = 0.995`, `band = 5e-4`;
+  - E4: `agree = 0.99`, `band = 5e-4` (amended from 0.995, user 2026-12-04);
   - E5 (`# spec rev 5`): `pos = 1e-6`, `obs_state = 1e-5` (obs[32:44] only), `lidar` = the E3 tiers applied to obs[0:32] of the E5 samples, `reward_residual = 1e-5` (|Δr − 0.1·Δc|), `n_free = 1000`, `n_coll = 100`. Collision steps compare `collision`, `terminated`, `success` and `collision_iter` (the replica's) against `aviary_steps − 1` (the log's), exactly;
   - E6: `outcome_agree = 48`, `gp = 0.02`, `pos10 = 0.01`, `frac10 = 0.95`.
 - `e1(log, strata) -> dict`, `e2(log, strata, conv) -> dict`, `e3(log) -> dict`, `e4(strata) -> dict`, `e5(log, strata) -> dict`, `e6(policies: dict[str, Callable], layout_ids) -> dict`. Each returns `{"metrics": {...}, "thresholds": {...}, "pass": bool}`. Each takes `dtype` and `device` arguments, so T15 can run fp64 and fp32.

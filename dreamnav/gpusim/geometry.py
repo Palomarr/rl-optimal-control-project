@@ -21,7 +21,12 @@ INSIDE_ORIGIN: str = "ignore"
 # no box point moves more than 16 eps over an iteration, checked every CLEARANCE_CHECK iterations.
 CLEARANCE_ITERS: int = 1024
 CLEARANCE_CHECK: int = 32
-DELTA: float = 0.002
+# T8 (2026-12-04, scripts/p12r/delta_cal.py): Bullet rounds box edges and corners by its collision margin, so its
+# distance is ~0.94 mm short of the true gap on faces, ~0.44 mm on edges and ~0.1 mm on corners. Contact is therefore
+# judged on the clearance to boxes shrunk by CONTACT_SHRINK (plane lowered by it) against one DELTA: 99.50-99.58 %
+# agreement with BulletOracle.contact on 23k face/edge/corner poses, every disagreement within 0.35 mm of DELTA.
+CONTACT_SHRINK: float = 0.0012
+DELTA: float = 0.0039
 PLANE_CENTER = (0.0, 0.0, -5.0)
 PLANE_HALF = (100.0, 100.0, 5.0)
 
@@ -142,8 +147,13 @@ def _cylinder_points(pos, R):
     return torch.cat([top[:, None, :], bot[:, None, :], top[:, None, :] + ring, bot[:, None, :] + ring], dim=1)
 
 
-def clearance(pos, quat, box_c, box_h, box_mask):
-    """Signed distance between the drone's collision cylinder and the nearest masked box or the plane z = 0."""
+def clearance(pos, quat, box_c, box_h, box_mask, shrink: float = 0.0):
+    """Signed distance between the drone's collision cylinder and the nearest masked box or the plane z = 0.
+
+    shrink > 0 measures against every box shrunk by `shrink` per side and the plane lowered by `shrink`
+    (used by contact(): Bullet rounds box edges and corners by its collision margin, see CONTACT_SHRINK).
+    """
+    box_h = box_h - shrink
     R = quat_to_matrix(quat)
     a = R[:, :, 2]  # body z axis, [N,3]
     az = a[:, 2]
@@ -169,9 +179,9 @@ def clearance(pos, quat, box_c, box_h, box_mask):
     depth = torch.clamp(inner, min=0.0).amax(dim=1)  # [N,B]
     per_box = torch.where(dist <= 1e-9, -depth, dist)
     per_box = torch.where(box_mask, per_box, torch.full_like(per_box, math.inf))
-    return torch.minimum(per_box.amin(dim=-1), plane)
+    return torch.minimum(per_box.amin(dim=-1), plane + shrink)
 
 
 def contact(pos, quat, box_c, box_h, box_mask, delta: float | None = None):
-    """clearance < delta (module DELTA when delta is None). T8 calibrates DELTA."""
-    return clearance(pos, quat, box_c, box_h, box_mask) < (DELTA if delta is None else delta)
+    """clearance(shrink=CONTACT_SHRINK) < delta (module DELTA when delta is None); calibrated in T8."""
+    return clearance(pos, quat, box_c, box_h, box_mask, shrink=CONTACT_SHRINK) < (DELTA if delta is None else delta)

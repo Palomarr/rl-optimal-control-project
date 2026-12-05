@@ -32,3 +32,14 @@
 | component | world | False | bullet_expmap | old_vel | 2.62e-04 | 1.66e-04 | 1.13e-01 | 4.81e-04 | - |
 
 **Frozen (T4):** `Conventions()` = vector-norm damping, body frame, gyro on, Bullet exp-map quaternion update, position from the new velocity. It is the only variant inside the strict bound (worst |dv| 2.2e-11 m/s, |dw| 4.1e-10 rad/s: 450x and 250x under). The T3 defaults were already this variant, so only the comment changed. No missing convention; the Bullet source read and the stop rule were not needed.
+
+## T8 lidar convention + contact δ (2026-12-04)
+
+- **Inside-origin:** `ignore` confirmed. Rays cast from inside a box (5 depths × 6 directions) report no hit on that box; with box B behind box A along the ray, Bullet hits B at exactly B's face (`scripts/p12r/t8_probes.py`).
+- **Contact timing (C1):** confirmed, G5 unchanged. Contact is reported after substep k iff the gap before k is < ~2.6 mm (level 0.5 and 1.5 m/s, 45° tilt). Bullet's contact response stops the drone ~1 mm off the wall; not modelled (only the collided step's terminal pose differs; E5 compares flags).
+- **Per-feature δ:** differ by 0.8 mm (face 2.7, edge 2.2, corner 1.9 mm), exceeding the 0.2 mm single-δ rule. Cause: Bullet rounds box edges/corners by its collision margin (replica-vs-Bullet closest-distance offset: face −0.94, edge −0.44, corner ~−0.1 mm); no rounding on the cylinder (offset independent of rim angle).
+- **Model adopted:** shrink each box by `CONTACT_SHRINK` = 1.2 mm (plane raised by the same) and use one `DELTA` = 3.9 mm (`scripts/p12r/delta_cal.py`). Agreement 99.50–99.58 % on 23k poses; every disagreement lies within 0.15–0.35 mm of δ.
+- **Noise floor:** Bullet's own closest distance predicts its own contact flag on only 99.8–99.9 % of poses (fuzzy threshold; disagreements at closest distance 1.66–1.77 mm).
+- **USER DECISION (2026-12-04, before any gate data):** E4 agreement threshold 99.5 % → 99.0 %, ±0.5 mm band rule kept (spec E4 bullet amended).
+- Tests: `tests/test_gpusim_contact.py` (calibration ≥ 99.0 % + band, known-bad δ+2 mm; shrink moves the face gap by exactly the shrink). Mutant `CONTACT_SHRINK=0` goes red.
+- **Owed:** lidar pilot + E3 threshold freeze (needs T12 `fly_and_log`; run after T12, before T15).

@@ -35,3 +35,7 @@
 - GPU timing (4090, N=4096, B=16, per clearance call, x6 per env step): fp32 64 it 10.8 ms; 1024 it 165 ms, 73.9 ms with early exit (~9k env-steps/s ceiling); fp64 1024+exit 134.5 ms; lidar 1.1 ms fp32 / 3.4 ms fp64.
 - USER DECISION (A, 2026-12-04): keep exact 1024 + early exit; if T15 throughput or the A1 10x pre-check fails, switch to certified-bounds contact (iterate per row only until the contact verdict is certain).
 - Mutants a, b, c, c2, d, e all red (scripts/p12r/t7_mutants.sh). Full suite 891 passed; ruff clean on T7 files (repo-wide count is pre-existing files only).
+
+## T8 lidar convention + contact δ (2026-12-04)
+- Claude task by plan (no delegation). Deviation from plan: per-feature δ (plan's fallback) replaced by a box-shrink model (`CONTACT_SHRINK` 1.2 mm + single `DELTA` 3.9 mm), because Bullet's edge/corner rounding makes the offset a box property, not a δ per feature; tested by test_contact_shrink_moves_face_gap_by_shrink.
+- E4 threshold 99.5 % -> 99.0 % (user decision, measured noise floor); see part1-results.md §T8.
