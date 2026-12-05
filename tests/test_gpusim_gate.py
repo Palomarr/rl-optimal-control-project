@@ -258,7 +258,8 @@ def test_e5_on_a_logged_flight(flight):
     assert m["free.reward_residual"] <= 1e-5
     assert m["free.done"] == 0
     assert m["coll.n"] == 1
-    assert c["coll.flags"] is True and c["coll.collision_iter"] is True
+    assert m["coll.flags"] == 0 and m["coll.collision_iter"] == 0
+    assert c["coll.unexcused"] is True and c["coll.excused"] is True and m["coll.excused"] == 0
     assert c["free.n"] is False and c["coll.n"] is False and r["pass"] is False
     bad = {k: v.copy() for k, v in flight.items()}
     bad["next_pos"][5] += [1e-3, 0.0, 0.0]
@@ -438,3 +439,28 @@ def test_gate_sh_runs_the_module():
     assert "scripts/p12r/header.inc" in text
     assert "-m dreamnav.gpusim.gate" in text
     assert "--dtype $D" in text and "--log $R12R/gate-ref/log.npz" in text
+
+
+def test_e5_coll_rule_excuses_only_e4_band_contact_disagreements():
+    # E5 amendment (2026-12-04, user, made after E5's result was seen): reuse E4's band and agreement limit
+    d = gate.geometry.DELTA
+    band = gate.THRESHOLDS["E4"]["band"]
+    #              row0 agree   row1 bullet-only, in band   row2 bullet-only, out of band   row3 success-only
+    ref = {"collision": np.array([1, 1, 1, 0]), "terminated": np.array([1, 1, 1, 1]),
+           "success": np.array([0, 0, 0, 1]), "aviary_steps": np.array([3, 6, 2, 6])}
+    got = {"collision": np.array([1, 0, 0, 0]), "terminated": np.array([1, 0, 0, 0]),
+           "success": np.array([0, 0, 0, 0]), "collision_iter": np.array([2, -1, -1, -1])}
+    cl = np.full((4, 6), 0.05)
+    cl[0, 2] = d - 0.01
+    cl[1, 5] = d + 0.6 * band  # row 29-like: replica just above delta at Bullet's crash iteration
+    cl[2, 1] = d + 1.5 * band
+    out = gate.e5_coll_disagreements(ref, got, cl)
+    assert out["excused"].tolist() == [False, True, False, False]
+    assert out["unexcused"].tolist() == [False, False, True, True]
+    assert abs(out["band"] - 0.6 * band) < 1e-12
+    # replica collides first (earlier than Bullet): judged on the replica's own iteration
+    got2 = {k: v.copy() for k, v in got.items()}
+    got2["collision"][1], got2["terminated"][1], got2["collision_iter"][1] = 1, 1, 3
+    cl[1, 3] = d - 0.2 * band
+    out2 = gate.e5_coll_disagreements(ref, got2, cl)
+    assert bool(out2["excused"][1]) and abs(out2["band"] - 0.2 * band) < 1e-12

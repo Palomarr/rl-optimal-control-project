@@ -404,7 +404,8 @@ def replica_rows(states, actions, layout_ids, config, dtype=torch.float64, devic
     return {"pos": _np(info["position"]), "obs": info["terminal_obs"].cpu().numpy().astype(np.float64),
             "reward": _np(reward), "terminated": terminated.cpu().numpy(), "truncated": truncated.cpu().numpy(),
             "collision": info["collision"].cpu().numpy(), "success": info["success"].cpu().numpy(),
-            "collision_iter": info["collision_iter"].cpu().numpy()}
+            "collision_iter": info["collision_iter"].cpu().numpy(),
+            "contact_clearance": _np(info["contact_clearance"])}
 
 
 def reward_residual(r_ref, r_rep, lidar_ref, lidar_rep):
@@ -413,6 +414,36 @@ def reward_residual(r_ref, r_rep, lidar_ref, lidar_rep):
     c_rep = np.maximum(0.0, CLEARANCE_C - np.asarray(lidar_rep, dtype=np.float64).min(axis=1))
     # reward carries −W·c, so Δr = dynamics − W·Δc and the dynamics residual is Δr + W·Δc
     return (np.asarray(r_ref, dtype=np.float64) - np.asarray(r_rep, dtype=np.float64)) + CLEARANCE_W * (c_ref - c_rep)
+
+
+def e5_coll_disagreements(ref, got, clearance) -> dict:
+    """E5 collision rows that disagree (any flag, or collision_iter vs aviary_steps - 1), split into rows excused by
+    E4's rule and the rest (spec amendment 2026-12-04, user; made after E5's fp64 result was seen).
+
+    A row is excused only if the disagreement is a contact decision (collision flags or iterations differ) and the
+    replica's clearance at the first iteration where the two disagree, min(Bullet's crash iteration, the replica's),
+    is within E4's band of DELTA. Success-only disagreements are never excused. band = max |clearance - DELTA| over
+    the excused rows (0 when none)."""
+    rc = np.asarray(ref["collision"]).astype(bool)
+    gc = np.asarray(got["collision"]).astype(bool)
+    flag = np.zeros(len(rc), dtype=bool)
+    for k in ("collision", "terminated", "success"):
+        flag |= np.asarray(ref[k]).astype(bool) != np.asarray(got[k]).astype(bool)
+    it_bad = ~collision_iter_match(ref["aviary_steps"], rc, got["collision_iter"])
+    dis = flag | it_bad
+    contact_dis = (rc != gc) | (rc & gc & it_bad)
+    big = np.iinfo(np.int64).max
+    kb = np.where(rc, np.asarray(ref["aviary_steps"], dtype=np.int64) - 1, big)
+    gi = np.asarray(got["collision_iter"], dtype=np.int64)
+    kr = np.where(gi >= 0, gi, big)
+    k = np.minimum(kb, kr)
+    cl = np.asarray(clearance, dtype=np.float64)
+    rows = np.nonzero(dis & contact_dis & (k < big))[0]
+    off = np.full(len(rc), np.inf)
+    off[rows] = np.abs(cl[rows, k[rows]] - geometry.DELTA)
+    excused = dis & contact_dis & (off <= THRESHOLDS["E4"]["band"])
+    unexcused = dis & ~excused
+    return {"excused": excused, "unexcused": unexcused, "band": float(off[excused].max()) if excused.any() else 0.0}
 
 
 def e5(log, strata, dtype=torch.float64, device="cpu", config=None, boxes=None, seed=0) -> dict:
@@ -455,7 +486,7 @@ def e5(log, strata, dtype=torch.float64, device="cpu", config=None, boxes=None, 
         metrics["free.lidar." + k], thresholds["free.lidar." + k], checks["free.lidar." + k] = lm[k], lt[k], lc[k]
     # ---- collision group: logged collision rows, then the stratum
     ref = {k: [np.asarray(log[k][coll])] for k in ("collision", "terminated", "success", "aviary_steps")}
-    got = {k: [rep[k][nf:]] for k in ("collision", "terminated", "success", "collision_iter")}
+    got = {k: [rep[k][nf:]] for k in ("collision", "terminated", "success", "collision_iter", "contact_clearance")}
     if strata and "collision_steps" in strata:
         cs = strata["collision_steps"]
         bul = bullet_rows(cs, config)
@@ -472,8 +503,15 @@ def e5(log, strata, dtype=torch.float64, device="cpu", config=None, boxes=None, 
     iters = int((~collision_iter_match(ref["aviary_steps"], ref["collision"], got["collision_iter"])).sum())
     nc = len(ref["collision"])
     metrics.update({"coll.flags": flags, "coll.collision_iter": iters, "coll.n": nc})
-    thresholds.update({"coll.flags": 0, "coll.collision_iter": 0, "coll.n": T["n_coll"]})
-    checks.update({"coll.flags": flags == 0, "coll.collision_iter": iters == 0, "coll.n": nc >= T["n_coll"]})
+    # amendment 2026-12-04 (user, after E5's fp64 result): disagreements are judged by E4's rule, no new numbers
+    dis = e5_coll_disagreements(ref, got, got["contact_clearance"])
+    n_exc, n_unexc = int(dis["excused"].sum()), int(dis["unexcused"].sum())
+    limit = (1.0 - THRESHOLDS["E4"]["agree"]) * nc
+    metrics.update({"coll.unexcused": n_unexc, "coll.excused": n_exc, "coll.excused_band": dis["band"]})
+    thresholds.update({"coll.flags": "report", "coll.collision_iter": "report", "coll.n": T["n_coll"],
+                       "coll.unexcused": 0, "coll.excused": limit, "coll.excused_band": THRESHOLDS["E4"]["band"]})
+    checks.update({"coll.unexcused": n_unexc == 0, "coll.excused": n_exc <= limit, "coll.n": nc >= T["n_coll"],
+                   "coll.excused_band": dis["band"] <= THRESHOLDS["E4"]["band"]})
     return _result(metrics, thresholds, checks, all(checks.values()))
 
 

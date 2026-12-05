@@ -406,3 +406,30 @@ def test_sim_float32_runs():
         assert obs.dtype == torch.float32 and torch.isfinite(obs).all() and torch.isfinite(pobs).all()
         assert torch.isfinite(r).all()
     assert sim.rigid.pos.dtype == torch.float32
+
+
+def test_step_reports_per_iteration_contact_clearance():
+    # E5 amendment (2026-12-04): info["contact_clearance"][i, k] is the clearance contact() judged at iteration k,
+    # so a contact (not out-of-bounds) collision happens at the first k with clearance < DELTA
+    from dreamnav.gpusim.strata import strata_states
+
+    pool = build_pool([0, 1, 2])
+    cs = strata_states("collision_steps", 24, 7, pool)
+    from dreamnav.gpusim.gate import strata_env_state
+
+    sim = GpuSim(build_pool(sorted({int(x) for x in cs["layout_id"]})), n_envs=24, device="cpu",
+                 dtype=torch.float64, config=EnvConfig(scenario="challenge"))
+    for i in range(24):
+        sim.from_env_state(i, strata_env_state(cs, i), None, 0.0)
+    *_, info = sim.step(torch.as_tensor(cs["action"], dtype=torch.float32))
+    cl = info["contact_clearance"].numpy()
+    cfg = EnvConfig(scenario="challenge")
+    assert cl.shape == (24, cfg.control_hz // cfg.navigation_hz)
+    it = info["collision_iter"].numpy()
+    below = cl < geometry.DELTA
+    first = np.where(below.any(1), below.argmax(1), -1)
+    contact_rows = first >= 0
+    assert contact_rows.sum() >= 5
+    # out-of-bounds can only make a collision earlier, never later
+    assert ((it[contact_rows] <= first[contact_rows]) & (it[contact_rows] >= 0)).all()
+    assert (np.isfinite(cl[np.arange(24), np.maximum(it, 0)])).all()

@@ -15,7 +15,8 @@ from dreamnav.gpusim.dynamics import (
     gpusim_precision,
     physics_step,
 )
-from dreamnav.gpusim.geometry import contact, lidar_ranges
+from dreamnav.gpusim import geometry
+from dreamnav.gpusim.geometry import lidar_ranges
 from dreamnav.gpusim.layout_pool import LayoutPool, build_pool
 from dreamnav.gpusim.pid import PIDState, compute_control
 from dreamnav.gpusim.rotations import bullet_euler_from_quat
@@ -167,6 +168,7 @@ class GpuSim:
         rigid, pid, yaw_target, force_quat = self.rigid, self.pid, self.yaw_target, self.force_quat
         collided = torch.zeros(self.n, dtype=torch.bool, device=self.device)
         collision_iter = torch.full((self.n,), -1, dtype=torch.int64, device=self.device)
+        clearances = []  # per iteration, the clearance contact() judges (E5 amendment 2026-12-04)
         for k in range(cfg.control_hz // cfg.navigation_hz):
             active = ~collided
             yaw = bullet_euler_from_quat(rigid.quat)[:, 2]
@@ -182,7 +184,9 @@ class GpuSim:
                 if sub == 2:
                     pose3 = new
             pos = new.pos
-            touch = contact(pose3.pos, pose3.quat, box_c, box_h, box_mask)
+            cl = geometry.clearance(pose3.pos, pose3.quat, box_c, box_h, box_mask, shrink=geometry.CONTACT_SHRINK)
+            clearances.append(cl)
+            touch = cl < geometry.DELTA  # == geometry.contact(...)
             out = ((pos[:, 0].abs() > 3.96) | (pos[:, 1].abs() > W - 0.04) | (pos[:, 2] < 0.08)
                    | (pos[:, 2] > 2.96))
             hit = active & (touch | out)
@@ -227,7 +231,8 @@ class GpuSim:
             obs = torch.where(done[:, None], fresh, obs)
             policy_obs = torch.where(done[:, None], fresh_policy, policy_obs)
         info = {"collision": collided, "success": success, "reached": reached, "goal_index": goal_index,
-                "position": position, "collision_iter": collision_iter, "terminal_obs": terminal_obs,
+                "position": position, "collision_iter": collision_iter,
+                "contact_clearance": torch.stack(clearances, dim=1), "terminal_obs": terminal_obs,
                 "terminal_policy_obs": terminal_policy_obs, "model_next_obs": model_next}
         return obs, policy_obs, reward, terminated, truncated, info
 
