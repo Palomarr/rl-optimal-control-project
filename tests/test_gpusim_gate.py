@@ -298,6 +298,75 @@ def test_e5h_flags_a_planted_drift(flight, monkeypatch):
     assert r["metrics"]["pos.h2"] >= 9 * bound["pos"]
 
 
+def _ends_row_zero(goal_distance=None, truncate=False):
+    """GpuSim whose row 0 ends at h3 in the replica only (success at `goal_distance`, or a truncation), with the
+    autoreset spawn jump mimicked after info["position"] was taken."""
+    class EndsRowZero(gate.GpuSim):
+        calls = 0
+
+        def step(self, action):
+            obs, pobs, reward, term, trunc, info = super().step(action)
+            EndsRowZero.calls += 1
+            if EndsRowZero.calls == 3:
+                if truncate:
+                    trunc[0] = True
+                else:
+                    term[0] = True
+                    info["success"][0] = True
+                    info["model_next_obs"][0, 41:44] = torch.as_tensor([goal_distance, 0.0, 0.0])
+                self.rigid.pos[0] += 100.0
+                self.rigid.vel[0] += 100.0
+                self.rigid.ang_vel[0] += 100.0
+                self.rigid.quat[0] = torch.as_tensor([0.0, 0.7071067811865476, 0.0, 0.7071067811865476],
+                                                     dtype=self.rigid.quat.dtype)
+            return obs, pobs, reward, term, trunc, info
+    return EndsRowZero
+
+
+@pytest.fixture
+def e5h_bound(monkeypatch):
+    bound = {"pos": 1e-3, "vel": 1e-2, "ang_vel": 1e-1, "rpy": 1e-2}
+    monkeypatch.setitem(gate.THRESHOLDS, "E5H", {ch: {h: v for h in range(1, 9)} for ch, v in bound.items()})
+    monkeypatch.setitem(gate.E5H_ENDS, "frac", 0.05)  # ~79 starts in the fixture: 1 row is over 1 %
+    return bound
+
+
+def test_e5h_reads_pre_reset_position_and_excuses_a_boundary_end(flight, monkeypatch, e5h_bound):
+    """T15 (A12 correction + rule): a replica-only success 1e-4 m outside the goal radius is excused; pos at the end
+    step is the pre-reset position, and the row is dropped from vel/ang_vel/rpy and every later horizon."""
+    monkeypatch.setattr(gate, "GpuSim", _ends_row_zero(goal_distance=CFG.goal_radius + 1e-4))
+    r = gate.e5h(flight, horizon=8)
+    assert r["pass"] is True
+    m = r["metrics"]
+    assert (m["replica_done.n"], m["replica_done.excused"], m["replica_done.unexcused"]) == (1, 1, 0)
+    assert "replica_done.n" not in r["checks"]
+    assert 9e-5 < m["replica_done.band"] < 1.1e-4
+    assert m["pos.h3"] < e5h_bound["pos"] and m["vel.h3"] < e5h_bound["vel"] and m["pos.h8"] < e5h_bound["pos"]
+
+
+def test_e5h_fails_an_end_far_from_the_boundary(flight, monkeypatch, e5h_bound):
+    monkeypatch.setattr(gate, "GpuSim", _ends_row_zero(goal_distance=CFG.goal_radius - 0.01))
+    r = gate.e5h(flight, horizon=8)
+    assert r["pass"] is False
+    assert r["checks"]["replica_done.unexcused"] is False
+    assert r["metrics"]["pos.h3"] < e5h_bound["pos"]
+
+
+def test_e5h_never_excuses_a_replica_only_truncation(flight, monkeypatch, e5h_bound):
+    monkeypatch.setattr(gate, "GpuSim", _ends_row_zero(truncate=True))
+    r = gate.e5h(flight, horizon=8)
+    assert r["pass"] is False
+    assert r["metrics"]["replica_done.unexcused"] == 1
+
+
+def test_e5h_fails_excused_ends_above_one_percent(flight, monkeypatch, e5h_bound):
+    monkeypatch.setitem(gate.E5H_ENDS, "frac", 0.01)
+    monkeypatch.setattr(gate, "GpuSim", _ends_row_zero(goal_distance=CFG.goal_radius + 1e-4))
+    r = gate.e5h(flight, horizon=8)
+    assert r["metrics"]["replica_done.unexcused"] == 0
+    assert r["checks"]["replica_done.excused"] is False and r["pass"] is False
+
+
 # ------------------------------------------------------------------ E6
 def course(outcome, gp, pos10):
     return {"outcome": outcome, "gp": gp, "pos10": np.asarray(pos10, dtype=np.float64)}

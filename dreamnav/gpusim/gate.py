@@ -64,6 +64,9 @@ THRESHOLDS = {
 }
 E2_CHANNELS = ("pos", "vel", "ang_vel", "quat_angle")
 E5H_CHANNELS = ("pos", "vel", "ang_vel", "rpy")
+# A12: a replica-only episode end in an E5H window is excused only within E4's band of its boundary (goal radius for
+# a success, DELTA for a collision; never for a truncation), and excused rows <= frac of the starts.
+E5H_ENDS = {"frac": 0.01}
 OUTCOMES = ("success", "collision", "timeout")
 TANGENT_SAMPLES = 491001  # 10 um steps along the 4.91 m ray segment (scripts/p12r/lidar_tangency.py)
 CLEARANCE_C = 0.3  # spec rev 5: c = max(0, 0.3 - min lidar)
@@ -583,7 +586,10 @@ def _wrap(a):
 def e5h(log, horizon=8, dtype=torch.float64, device="cpu", config=None) -> dict:
     """Gate 2 (rev 3): from each logged state k whose rows k..k+horizon-1 lie in one episode with no done among
     them, step the replica with the logged actions and compare pos, vel, ang_vel, rpy with log row k+h-1's next_*
-    at every h = 1..horizon. Pass iff every channel at every h <= THRESHOLDS["E5H"][channel][h]."""
+    at every h = 1..horizon. Pass iff every channel at every h <= THRESHOLDS["E5H"][channel][h], and (A12) every
+    replica-only episode end in a window is excused (success within E4's band of the goal radius, collision within it
+    of DELTA, never a truncation) with excused rows <= E5H_ENDS["frac"] of the starts. pos at an end step is the
+    pre-reset info["position"]; the row is dropped from vel/ang_vel/rpy at that step and from all later steps."""
     from dreamnav.gpusim.reference import env_state_row
 
     bound = THRESHOLDS["E5H"]
@@ -597,24 +603,55 @@ def e5h(log, horizon=8, dtype=torch.float64, device="cpu", config=None) -> dict:
               if (episode[k:k + horizon] == episode[k]).all() and not done[k:k + horizon].any()]
     starts = [starts[i] for i in _half(len(starts), "e5h")]
     err = {ch: np.zeros(horizon + 1) for ch in E5H_CHANNELS}
+    band = THRESHOLDS["E4"]["band"]
+    off_end = []  # |boundary offset| of each replica-only end (inf for a truncation)
     if starts:
         ks = np.asarray(starts, dtype=np.int64)
         pool = build_pool(sorted({int(x) for x in np.asarray(log["layout_id"])[ks]}))
         sim = GpuSim(pool, n_envs=len(ks), device=device, dtype=dtype, config=config)
         for j, k in enumerate(ks):
             sim.from_env_state(j, *env_state_row(log, int(k)))
+        alive = np.ones(len(ks), dtype=bool)  # rows whose replica episode has not ended in this window
         for h in range(1, horizon + 1):
-            sim.step(torch.as_tensor(np.asarray(log["action"][ks + h - 1]), dtype=torch.float32))
+            _, _, _, term, trunc, info = sim.step(torch.as_tensor(np.asarray(log["action"][ks + h - 1]),
+                                                                  dtype=torch.float32))
             r = ks + h - 1
+            ended = (term | trunc).cpu().numpy().astype(bool)
+            # A12 correction: pos before the autoreset; vel/ang_vel/rpy exist only after it, so an ending row is
+            # dropped from them at this step, and from every channel at later steps (no longer the same flight)
+            rest = alive & ~ended
             rpy_ref = _np(bullet_euler_from_quat(torch.as_tensor(np.asarray(log["next_quat"][r], dtype=np.float64))))
-            got = {"pos": _np(sim.rigid.pos), "vel": _np(sim.rigid.vel), "ang_vel": _np(sim.rigid.ang_vel)}
-            for ch, v in (*got.items(), ("rpy", _np(bullet_euler_from_quat(sim.rigid.quat)))):
+            got = {"pos": _np(info["position"]), "vel": _np(sim.rigid.vel), "ang_vel": _np(sim.rigid.ang_vel)}
+            rpy = _np(bullet_euler_from_quat(sim.rigid.quat))
+            for ch, v in (*got.items(), ("rpy", rpy)):
                 _tap(f"e5h.{ch}.h{h}", v)
-            err["pos"][h] = _amax(got["pos"] - log["next_pos"][r])
-            err["vel"][h] = _amax(got["vel"] - log["next_vel"][r])
-            err["ang_vel"][h] = _amax(got["ang_vel"] - log["next_ang_vel"][r])
-            err["rpy"][h] = _amax(_wrap(_np(bullet_euler_from_quat(sim.rigid.quat)) - rpy_ref))
+            err["pos"][h] = _amax((got["pos"] - log["next_pos"][r])[alive])
+            err["vel"][h] = _amax((got["vel"] - log["next_vel"][r])[rest])
+            err["ang_vel"][h] = _amax((got["ang_vel"] - log["next_ang_vel"][r])[rest])
+            err["rpy"][h] = _amax(_wrap(rpy - rpy_ref)[rest])
+            if (alive & ended).any():
+                success, collision = _np(info["success"]) > 0, _np(info["collision"]) > 0
+                goal = np.linalg.norm(_np(info["model_next_obs"][:, 41:44]), axis=-1)
+                clear = _np(info["contact_clearance"])
+                it = info["collision_iter"].cpu().numpy().astype(np.int64)
+                for j in np.flatnonzero(alive & ended):
+                    if collision[j]:
+                        off_end.append(abs(float(clear[j, it[j]]) - geometry.DELTA))
+                    elif success[j]:
+                        off_end.append(abs(float(goal[j]) - config.goal_radius))
+                    else:
+                        off_end.append(float("inf"))
+            alive &= ~ended
+    off_end = np.asarray(off_end, dtype=np.float64)
+    excused = off_end <= band
+    n_exc, n_unexc = int(excused.sum()), int((~excused).sum())
+    limit = int(np.floor(E5H_ENDS["frac"] * len(starts)))
     metrics, thresholds, checks = {"n": len(starts)}, {"n": 1}, {"n": len(starts) > 0}
+    metrics.update({"replica_done.n": len(off_end), "replica_done.excused": n_exc, "replica_done.unexcused": n_unexc,
+                    "replica_done.band": float(off_end[excused].max()) if n_exc else 0.0})
+    thresholds.update({"replica_done.excused": limit, "replica_done.unexcused": 0, "replica_done.band": band})
+    checks.update({"replica_done.excused": n_exc <= limit, "replica_done.unexcused": n_unexc == 0,
+                   "replica_done.band": metrics["replica_done.band"] <= band})
     for ch in E5H_CHANNELS:
         for h in range(1, horizon + 1):
             key = f"{ch}.h{h}"
