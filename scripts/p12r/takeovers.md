@@ -46,3 +46,7 @@
 ## T11 GpuSim batched env step (2026-12-04)
 - Delegated; runs 1–2 were infra failures (0 turns): the block file was saved as cp1252 (one em dash), bestofn.py crashed on utf-8 decode before any agent ran. Converted to UTF-8; run 3 produced a verbatim file. Not counted as re-delegations.
 - Claude edit outside the block: `dreamnav/gpusim/dynamics.py` force_quat (1e732fd), from the PyBullet force-frame finding (part1-results §T11).
+
+## T13 gate harness (2026-12-04)
+- Delegated twice (runs 20261204T220226-3ee0, 20261204T220307-5203); both ended with 0 turns in 2–3 s and no stderr. Not the T11 encoding fault: the block is valid UTF-8, no BOM, LF. The likely cause is plan size (47 KB, the delegate warns above 16 KB), but it was not diagnosed. Taken over after the second failure: Claude copied the block's literal code (`gate.py` lines 64–895, `gate.sh` 900–906, diff-verified against the block). Green 31/31; mutants a–l, all 13 red; ruff clean.
+- Claude edit to the subagent-written package before delegation: E2 passes on the **strict** bound, not the fallback, because T4 froze a strict-bound variant (part1-results §E2-fit) and the plan's T4 rule requires it; added `test_e2_passes_only_on_the_strict_bound`.

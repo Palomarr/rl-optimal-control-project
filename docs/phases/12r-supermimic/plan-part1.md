@@ -924,8 +924,9 @@ Runs right after T11 is committed and before T12. A measurement and a go/no-go d
   - `test_e5h_flags_a_planted_drift` (`# rev 3`): with a bound monkeypatched in, a synthetic log whose state k+2 is shifted by 10× the h=2 pos bound fails, and the unshifted log passes.
   - `test_newcombe_ci_known_values` (`# rev 3`): the CI for 56/70 vs 48/80 equals Newcombe (1998) Table II's (0.0524, 0.3339) to 4 decimals; 10/100 vs 10/100 contains 0.
   - `test_gate3_counts_outcomes` (`# rev 3`): with both simulators faked by a stub returning known outcomes on 3 courses, the counts and the differing-course count are correct.
-- [ ] **Steps 2–5:** red, implement, green, commit `Phase 12r T13: gate harness and throughput probe`.
-- [ ] **Mutants (Claude):** each must go red: (a) E4 agreement computed over only the non-contact samples; (b) E6 compares gp means with `>` in place of `<=`.
+- [x] **Steps 2–5:** red, implement, green, commit `Phase 12r T13: gate harness and throughput probe`.
+  - **Implementation choices (disclose with Part 1 results):** (1) E2 passes on the strict bound (T4 reached it); the fallback checks are reported only. (2) E4 uses the `near_surface` stratum, which already covers box faces, edges and corners, walls, the ceiling and the plane, with tilt up to 60°; the clip and yaw strata do not bear on the contact flag. **T15 must confirm at least 500 samples per surface kind.** (3) E5 collision steps compare the collision, terminated and success flags and collision_iter, not reward. (4) E6 and Gate 3 fly all courses as independent rows of one `GpuSim` and use each row's first episode, instead of one `GpuSim(n_envs=1)` per course. (5) E6 thresholds are absolute; a course that ends before step 10 uses its final position. (6) `main` runs E1–E5; T15 calls E6 and Gate 3 directly. Takeover recorded in `scripts/p12r/takeovers.md`.
+- [x] **Mutants (Claude):** each must go red: (a) E4 agreement computed over only the non-contact samples; (b) E6 compares gp means with `>` in place of `<=`. Run with `scripts/p12r/t13_mutants.sh`: all 13 (a–l, c2) red.
 
 ### T14: SB3 VecEnv adapter (Delegate)
 
