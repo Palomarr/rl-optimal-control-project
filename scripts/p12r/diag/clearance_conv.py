@@ -2,7 +2,8 @@
 vs the pair's final distance, at one 4096-env state (fp32). Prints a compact table only."""
 import torch
 
-from dreamnav.gpusim import constants as C, geometry
+from dreamnav.gpusim import constants as C
+from dreamnav.gpusim import geometry
 from dreamnav.gpusim.geometry import _proj_cylinder, quat_to_matrix
 from dreamnav.gpusim.layout_pool import build_pool
 from dreamnav.gpusim.sim import GpuSim

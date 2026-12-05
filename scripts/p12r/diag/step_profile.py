@@ -7,7 +7,8 @@ import time
 
 import torch
 
-from dreamnav.gpusim import geometry, sim as sim_mod
+from dreamnav.gpusim import geometry
+from dreamnav.gpusim import sim as sim_mod
 from dreamnav.gpusim.layout_pool import build_pool
 from dreamnav.gpusim.sim import GpuSim
 
