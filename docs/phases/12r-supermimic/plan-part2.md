@@ -20,7 +20,30 @@ courses and can resume from a full-state checkpoint.
 WSL venv `~/venvs/dreamnav`. HPC: Cloud Bursting only, account `rob_gy_6323-2026fa`, partition
 `c12m85-a100-1`, singularity + overlay as in `scripts/p12r/hpc/a1_a100.sbatch`.
 
-**Revision.** rev 1, 2026-12-05 (before adversarial plan review).
+**Revision.** rev 2, 2026-12-05 (adversarial plan review folded).
+
+**Review folded (rev 2).** A read-only reviewer returned 25 findings; each was checked against the code, the
+spec and the upstream extract before it was accepted. All 25 were accepted (none rejected); two became
+decisions for the user (E13, E14).
+- Would have produced a wrong run: `optimize_step` given a generator skipped the actor's 0.1 value clip (T5,
+  T9); a periodic `resume.pt` re-ran its own iteration (T11); `gae_returns` broadcast `[H,B]` against
+  `[H,B,1]` (T9); the WM normalisers would have frozen after iteration 8 (T1 gate + T11 toggle); a timed-out
+  sampler column bootstrapped from the post-reset row's bin (T10); `train_ids` named a source that does not
+  exist — now `spans.POOL_SPAN`, ids 600000–619999 (T3, T11, T14).
+- Tests that could not fail, now fixed: `full_from_sim` column order (T2), quaternion multiply order (T2),
+  clip order literal (T5), layout bin masking (T10, two-layout pool), `p_bounds` literal (T7, `last_terms`).
+- Wrong literals: `wrap(3.19)` is −3.0931853; the planned-ranges row uses `name/first/last/scenarios`.
+- Missing pieces added: spec §5 metrics `imagined` and the 7-step WM error (T11, T18); the PyBullet flights
+  the prediction-5 fallback needs (T16, T17); `tests/sm_fixtures.py`; `p2t<N>` file names (Part 1's
+  `t<N>` files are kept); a Part 2 selector instead of `phase13_select.select_checkpoint` (T17); full-N
+  override tensors (T10); the P-gpu sampler hook as a `GpuSimVecEnv` subclass and a resume that does not
+  reset the env (T12); a 1.15 timing margin and a `wall_s` definition (T11, T14); a finite-gradient check at
+  the identity attitude (T6); a bf16 GRU check with an fp32 fallback (T13).
+- The five wording defects known before the review are fixed (T2 and T4 examples, T4 mutant list, T11
+  `train_ids` source, T12 PPO call written out from `dreamnav/speed.py` L188–190).
+- Confirmed, no change: `GpuSim.ang_vel` is world-frame; `sim.previous_action` is the clipped action; the
+  sim hook is bit-identical with `reset_sampler None` and the tracker override survives `_policy`;
+  `LayoutPool.paths [P,3,L,2]`, `path_len [P,3]`; nominal speed 0.8 m/s. Still open until T0: Muon's defaults.
 
 **Spec.** `docs/phases/12r-supermimic/spec.md` rev 5 (da018bb) plus §11 A1–A14. Upstream reference:
 HybridRobotics/supermimic @ 5fb92297ab4f, rsl_rl v5.5.2. Where this plan and the spec disagree, the spec
@@ -41,9 +64,11 @@ wins unless the item is listed under "Spec errata and open decisions".
 | E7 | Imagination cost | not stated | 32 lidar + 32 clearance calls at B = 4096 per round. T14 reports the measured share of a round |
 | E8 | R4 bins | "1 s of nominal flight" | Nominal speed = `EnvConfig.max_speed_xy` = 0.8 m/s, so a bin is 0.8 m of route arc. One table shared by all layouts, indexed by bin number |
 | E9 | R4 success | upstream has "clip end → bootstrap with `value.mean()`" | Success (3rd goal reached) is treated as their clip end; collision as their termination (0); time-out bootstraps from `V[bin]` |
-| E10 | Critic "state" (C1) | "[state, subgoal features, 32 lidar rays]" | state = the 15-d rep; input width 50 |
+| E10 | Critic "state" (C1) | "[state, subgoal features, 32 lidar rays]" | state = the 15-d rep; input width 50 (subgoal frame: see E14) |
 | E11 | Run length (K3) | 320k iterations if it fits | It will not fit: the simulator alone costs 0.27 s/iteration on the A100 (A1), 24 h per run. T14 sets one common N = floor(250 GPU-h / (3·t_mlp + 3·t_gru + 3·t_ppo)), rounded down to a multiple of 1000, and the results disclose it |
 | E12 | Resume | upstream has none | Added (the 20-minute idle shutdown and job limits need it). A test pins that a resumed run is bit-identical to an uninterrupted one on CPU |
+| E13 | `p_succ` leg gate (rev 2) | R2's `p_succ` formula has no leg condition | `p_succ` is multiplied by `(goal_index >= 2)` (pre-step index), because the simulator succeeds only when the third goal is reached (`sim.py:209`). Without the gate a drone passing near the final goal on an earlier leg would be treated as finished |
+| E14 | Critic subgoal frame (rev 2) | C1: "[state, subgoal features, 32 lidar rays]" | The subgoal vector enters the critic in the **body frame** (`R(q)^T · sub`), width still 50. The 15-d rep and the lidar are body-frame and the rep has no yaw, so a world-frame subgoal could not be related to them; upstream's critic goal is root-relative. The actor still gets the world-frame subgoal inside the 44-d obs (P2). Not added: a goal-index input (the critic cannot see how many +5 bonuses remain; disclosed) |
 | D1 | Task setting (A3) | P-sim should be slow but succeed | Keep the §5 challenge + subgoal task and prediction 3's 0.90 threshold as pre-registered; add a report-only 0.95 threshold. Changing the task needs new env code and a re-spec; the presentation is about 12-11 and the report 12-18 |
 
 ---
@@ -55,8 +80,10 @@ wins unless the item is listed under "Spec errata and open decisions".
 3. `DreamNavEnv` golden (`tests/test_p12r_env_golden.py`) and every Part 1 gpusim golden stay byte-identical.
    With `GpuSim.reset_sampler is None` the simulator's outputs are bit-identical to HEAD 1fcfa2a.
 4. `dreamnav/gpusim/` and `dreamnav/supermimic/` must not import pybullet at module level.
-5. Simulator precision stays pinned through `gpusim_precision()`; bf16 autocast wraps only the dynamics MLP
-   and the actor forward inside imagination.
+5. Simulator precision stays pinned through `gpusim_precision()`; bf16 autocast wraps only the dynamics
+   network (the S-mlp MLP, or the S-gru encoder/GRU/head) and the actor forward inside imagination. If
+   `nn.GRU` does not run under bf16 autocast on CUDA (T13 checks on the 4090 before T14), S-gru's dynamics
+   run in fp32 and the results disclose it.
 6. `data/` and `runs/` are parked outside the mounted tree during every delegation, so delegated tests
    may use neither. All delegated tests run on CPU with tiny sizes (n_envs ≤ 8, hidden widths ≤ 32).
 7. `ruff` clean on new files (baseline 319 findings repo-wide must not grow). Suite baseline **998 passed**.
@@ -116,6 +143,8 @@ wins unless the item is listed under "Spec errata and open decisions".
 | `scripts/p12r/select_part2.py`, `final_part2.py` | selection and final-test tables | T17 |
 | `docs/phases/12r-supermimic/part2-results.md` | results | T18 |
 | `tests/test_sm_*.py` | one file per module | each task |
+| `tests/sm_fixtures.py` | `tiny_pool()`, `two_route_pool()`, `row_from_sim(sim)`; written by Claude in T2's protocol step 1, its hash is in every later `p2t<N>.sha`; the delegate never edits it | T2 (Claude) |
+| `tests/golden/sm_sim_hook.pt` | simulator golden recorded at HEAD before the T10 edit | T10 (Claude) |
 
 ## Task overview (riskiest first)
 
@@ -145,13 +174,16 @@ wins unless the item is listed under "Spec errata and open decisions".
 
 1. Claude writes the red tests of the task into `tests/` exactly as specified.
 2. Claude runs them and confirms they fail for the stated reason (missing module or symbol).
-3. `sha256sum` of every test file of the task goes into `scripts/p12r/t<N>.sha`.
-4. `scripts/p12r/t<N>_block.md` = the task section of this plan plus the Interfaces block, verbatim.
-5. Park `data/` and `runs/`; run `scripts/p12r/qwen_run.sh t<N>`; restore.
-6. Claude reviews the diff line by line. Test files must match `t<N>.sha`. Files outside the task's
+File names carry the prefix `p2` because `scripts/p12r/t1…t15.*` already exist from Part 1 and are kept.
+
+3. `sha256sum` of every test file of the task (and of `tests/sm_fixtures.py`) goes into `scripts/p12r/p2t<N>.sha`.
+4. `scripts/p12r/p2t<N>_block.md` = the task section of this plan plus the Interfaces block, verbatim.
+5. Park `data/` and `runs/`; run `bash scripts/p12r/qwen_run.sh scripts/p12r/p2t<N>_block.md scripts/p12r/p2t<N>.sha`
+   (the script's usage line: `qwen_run.sh <block.md> <shas>`); restore.
+6. Claude reviews the diff line by line. Test files must match `p2t<N>.sha`. Files outside the task's
    **Files** list must be untouched.
 7. `P12R_PYTEST <task tests>` then the full suite and ruff.
-8. Claude runs the task's mutants (`scripts/p12r/t<N>_mutants.sh`); each must turn a named test red.
+8. Claude runs the task's mutants (`scripts/p12r/p2t<N>_mutants.sh`); each must turn a named test red.
    A mutant that survives means a missing test: add it, then repeat.
 9. Commit. A wrong diff is re-delegated once with a tighter block; a second failure is taken over by
    Claude and recorded in `scripts/p12r/takeovers.md`.
@@ -177,12 +209,15 @@ R(q) = rotations.quat_to_matrix(q);  rpy(q) = rotations.bullet_euler_from_quat(q
 ### T0: Baseline, range row, Muon signature (Claude)
 
 - [ ] `P12R_PYTEST -q` → 998 passed; `ruff check .` → 319. Stop if either differs.
-- [ ] Add the row `{"start": 1430000, "end": 1430149, "use": "phase 12r final test"}` to
-  `data/planned-ranges.json` in the file's existing row format; `tests/test_p12r_ranges.py` stays green.
+- [ ] Append the row `{"name": "phase 12r final test", "first": 1430000, "last": 1430149, "scenarios": ["challenge"]}`
+  to `data/planned-ranges.json` (the file's row format is `name / first / last / scenarios`) and the same dict
+  to `P12R_ROWS` in `tests/test_p12r_ranges.py`; that test stays green (it also checks no overlap with other rows).
 - [ ] In the WSL venv print `inspect.signature(torch.optim.Muon)` and the docstring's defaults. Record
   `weight_decay`, `momentum`, `nesterov`, `ns_steps`, `adjust_lr_fn` choices in
-  `scripts/p12r/muon_signature.txt` and compare with spec W8. If `torch.optim.Muon` is missing or
-  `adjust_lr_fn="match_rms_adamw"` is not accepted, stop and report.
+  `scripts/p12r/muon_signature.txt` and compare with spec W8 (wd 0.1, momentum 0.95, Nesterov on). If
+  `torch.optim.Muon` is missing or `adjust_lr_fn="match_rms_adamw"` is not accepted, stop and report. If a
+  default differs from W8, T5's `build_optimizers` passes the W8 value explicitly (`weight_decay=0.1,
+  momentum=0.95, nesterov=True`) and T5's block is written with that literal call.
 - [ ] HPC clone `$SCRATCH/p12r-repo`: `git pull` to the branch tip happens in T14, not here.
 - [ ] Commit `Phase 12r T0: final-test range row, Muon signature`.
 
@@ -198,6 +233,7 @@ class EmpiricalNormalization(torch.nn.Module):
     def forward(self, x):  # (x - mean) / (sqrt(var) + eps); no clipping; never updates
     @torch.no_grad()
     def update(self, x):   # x [n, dim]
+        # if not self.training: return            (spec W2: a no-op unless in training mode)
         # count += n; rate = n / count
         # bm = x.mean(0); bv = x.var(0, unbiased=False); delta = bm - mean
         # mean += rate * delta
@@ -212,11 +248,14 @@ class EmpiricalNormalization(torch.nn.Module):
   - `test_norm_forward_does_not_update`: 3 forward calls in train mode leave `count == 0`.
   - `test_norm_state_dict_roundtrip`: `mean`, `var`, `count` survive `load_state_dict`.
   - `test_norm_grad_flows`: `forward(x).sum().backward()` gives `x.grad == 1/(std+eps)`.
+  - `test_norm_update_is_noop_in_eval`: `m.eval(); m.update([[5.],[7.]])` → `count == 0`, mean 0, var 1;
+    `m.train(); m.update(same)` → `count == 2`, mean 6.0.
 - [ ] **Step 2:** `P12R_PYTEST tests/test_sm_normalization.py` → FAIL (ModuleNotFoundError).
 - [ ] **Step 3:** implement.
-- [ ] **Step 4:** → `5 passed`.
+- [ ] **Step 4:** → `6 passed`.
 - **Mutants (Claude):** eps 1e-2→1e-8 (`test_norm_initial_forward`); old mean in var (`..._two_batches`);
-  `unbiased=True` (`..._two_batches`); `(x-mean)/sqrt(var+eps)` (`test_norm_initial_forward`).
+  `unbiased=True` (`..._two_batches`); `(x-mean)/sqrt(var+eps)` (`test_norm_initial_forward`); training-mode
+  gate dropped (`test_norm_update_is_noop_in_eval`).
 - [ ] **Step 5:** commit `Phase 12r T1: empirical normalisation`.
 
 ### T2: Representation and integrator (Delegate)
@@ -272,30 +311,38 @@ world_velocities: Rm = R(aux[...,3:7]); return Rm rep[...,4:7], Rm rep[...,7:10]
   - `test_yaw_err_wraps_drpy_does_not`: yaw `3.1`, yaw_target `-3.1` → yaw_err `≈ 0.0832`; last_rpy yaw `-3.1`,
     yaw `3.1` → `drpy[2] == 6.2`.
   - `test_quat_integrate_yaw`: identity, `w=[0,0,1]`, `dt=0.1` → rpy `[0,0,0.1]` (1e-6); zero `w` → identity, finite grad.
+  - `test_quat_integrate_is_world_frame_left_multiply`: `q` = roll 90° = `[0.7071068, 0, 0, 0.7071068]`,
+    `w=[0,0,1]`, `dt=0.1` → `[0.706223, 0.035341, 0.035341, 0.706223]` (1e-5). Known-bad `quat_mul(q, dq)`
+    gives `y = −0.035341`.
   - `test_apply_prediction_zero_delta_is_constant_velocity`: identity pose, `v_b=[0.5,0,0]`, pred zeros →
     `pos' = pos + [0.05,0,0]`, `v_b'` unchanged, `int_yaw'`, `drpy'` unchanged.
   - `test_apply_prediction_c_only_on_pose`: identity, `v_b=0`, `dv_b=[0.48,0,0]` → `pos'_x − pos_x = 0.025`
     (`= 25/48*0.48*0.1`) and `v_b'_x = 0.48`. Known-bad `c` on velocity gives 0.25; no `c` gives 0.048.
-  - `test_apply_prediction_yaw_target_six_steps`: `yaw_target=3.13`, `clipped_a3=1` → `wrap(3.13+0.06) = -3.0932` (1e-5).
-  - `test_apply_prediction_reexpresses_velocity`: identity, `v_b=[1,0,0]`, `w_b=[0,0,pi/2/0.1]`... use
-    `dw_b=0`, expect `v_b' = R(q')^T [1,0,0]` with `q'` = yaw 90° → `[0,-1,0]` (1e-5).
+  - `test_apply_prediction_yaw_target_six_steps`: `yaw_target=3.13`, `clipped_a3=1` → `wrap(3.13+0.06) = -3.0931853` (1e-6).
+  - `test_apply_prediction_reexpresses_velocity`: identity pose, `v_b=[1,0,0]`, `w_b=[0,0,(pi/2)/0.1]`, pred
+    all zeros → `q'` is yaw +90° (`rpy(q') == [0,0,pi/2]`, 1e-5), `pos' = pos + [0.1,0,0]`, and
+    `v_b' == [0,-1,0]` (1e-5): the world velocity `[1,0,0]` is unchanged and is re-expressed in the new body frame.
   - `test_apply_prediction_returns_aux_first`: shapes `([B,8],[B,15])`.
   - `test_loss_blocks_groups_and_weights`: keys and widths equal `LOSS_GROUPS`; for a rotation of angle
     θ = 0.1 about z, `((root_ori − root_ori_identity)**2).sum() == 2*(1−cos 0.1)` (1e-6).
   - `test_roundtrip_represent_world_velocities`: random full states → `world_velocities(extract_aux, represent)`
     equals `full[7:10], full[10:13]` (1e-5).
-  - `test_full_from_sim_layout`: `GpuSim` (pool of 2 synthetic rows built in the test with `LayoutPool(...)`
-    literals, n_envs 2, cpu, float64) after `reset`: columns 0:3 == `sim.rigid.pos`, 19 == `sim.yaw_target`,
-    dtype float32, `requires_grad False`.
+  - `test_full_from_sim_layout`: `GpuSim(tiny_pool(), n_envs=2, cpu, float64)` (`tests/sm_fixtures.py`) after
+    `reset` and 3 steps of the action `[0.5,-0.3,0.2,1]`: all 20 columns are checked — 0:3 == `sim.rigid.pos`,
+    3:7 == `sim.rigid.quat`, 7:10 == `sim.rigid.vel`, 10:13 == `sim.rigid.ang_vel`, 13:16 == `sim.pid.last_rpy`,
+    16:19 == `sim.pid.integral_rpy_e`, 19 == `sim.yaw_target` (each cast to float32, exact); the test first
+    asserts `last_rpy` and `integral_rpy_e` are non-zero and differ from each other; dtype float32,
+    `requires_grad False`.
   - `test_grad_through_apply_prediction`: `pos'.sum()` has non-zero grad w.r.t. `pred[:, 0:3]` and `pred[:, 3:6]`.
-- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** → `13 passed`.
+- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** → `14 passed`.
 - **Mutants (Claude):** `C_SUB`→1 and →0.5; `c` on velocity; `quat_mul(q, dq)`; 5 yaw steps; wrap `drpy`;
-  `Rm` instead of `Rm^T`; drop `sqrt(0.5)`; `Rn^T` replaced by `Rm^T` in `v_b'`; swap return order.
+  `Rm` instead of `Rm^T`; drop `sqrt(0.5)`; `Rn^T` replaced by `Rm^T` in `v_b'`; swap return order;
+  columns 13:16 and 16:19 swapped in `full_from_sim`.
 - [ ] **Step 5:** commit `Phase 12r T2: representation and integrator`.
 
 ### T3: `c` check and `force_quat` restore error (Claude)
 
-`scripts/p12r/c_check.py`, run locally on CPU/4090 with real `GpuSim` data (pool = 64 training layouts,
+`scripts/p12r/c_check.py`, run locally on CPU/4090 with real `GpuSim` data (pool = `build_pool(range(600000, 600064))`, the first 64 ids of `spans.POOL_SPAN`,
 4096 envs × 200 steps of a uniform-random policy and of P-sim's psim-s0 final checkpoint, fp32).
 
 - [ ] For each transition compute the oracle prediction (true `dv_b`, `dw_b`, `d_int_yaw`, `d_drpy` from the
@@ -323,8 +370,12 @@ class ReplayBuffer:
     # storage: dict of tensors [n_envs, capacity, *shape]; one shared write column `self.col`;
     # `self.num_transitions` = min(inserts, capacity); own torch.Generator on `device`
     def insert(self, row: dict[str, Tensor]) -> None       # each value [n_envs, *shape]
-    def sample(self, length: int, batch: int) -> dict       # values [batch, length, *shape]
+    def sample(self, length: int, batch: int, generator=None) -> dict   # values [batch, length, *shape];
+        # generator None -> the buffer's own generator; a given generator is used instead and the own one does not advance (T11 held-out error)
     def sample_causal(self, history: int, batch: int) -> tuple[dict, Tensor]   # ([batch, history, ...], pad [batch, history] bool)
+    def _causal_rows(self, env: Tensor, end: Tensor, history: int) -> tuple[Tensor, Tensor]
+        # env [B], end [B] = chronological index of the end frame; returns (chronological rows [B, H] int64, pad [B, H] bool);
+        # sample_causal = draw (env, end), call this, gather
     def state_dict(self) -> dict;  def load_state_dict(self, d: dict) -> None  # storage, col, num_transitions, generator state
 ```
 Rules. Chronological order of an env's rows = columns `col, col+1, …` (mod capacity) once full, else `0..col−1`.
@@ -346,12 +397,21 @@ Rules. Chronological order of an env's rows = columns `col, col+1, …` (mod cap
     it has no valid `L=3` window and is never drawn; envs 0 and 2 each drawn 45–55 % of 4000.
   - `test_sample_shapes_and_dtypes`: every key present, `[B, L, *shape]`, dtypes as `FIELDS`.
   - `test_sample_raises_when_empty`.
-  - `test_sample_causal_pads_before_done`: env 0 done at t=2; end frame t=4, `H=4` → rows `[3,3,3,4]`,
-    `pad == [True, True, False, False]`. End frame t=2 → rows `[0,0,1,2]`... with `H=4`: `[0,0,1,2]`, pad `[True,False,False,False]`.
+  - `test_sample_causal_pads_before_done`: 6 rows (t = 0..5, not wrapped), env 0 done at t=2 only, `H=4`.
+    The test calls the internal `_causal_rows(env, end, H)` (returns `(rows [H], pad [H])`) so the case is exact:
+    end frame t=4 → rows `[3,3,3,4]`, pad `[True, True, False, False]` (frames 1 and 2 are at/before the done,
+    the oldest kept frame is 3); end frame t=2 → rows `[0,0,1,2]`, pad `[True, False, False, False]` (frame −1
+    is before the oldest row; the done at t=2 is the end frame itself, not strictly earlier).
+  - `test_env_then_start_distribution`: env 0 has 4 valid `L=3` starts, env 2 has 1 (dones placed accordingly),
+    env 1 none → over 4000 draws envs 0 and 2 each get 45–55 % (a uniform draw over (env, start) pairs would
+    give env 0 about 80 %).
   - `test_state_dict_roundtrip_same_draws`: save, draw 5 samples, load, draw 5 → identical.
-- [ ] **Step 2:** FAIL. **Step 3:** implement (vectorised; no Python loop over the batch). **Step 4:** → `8 passed`.
+  - `test_sample_with_other_generator_leaves_own_state`: two equal buffers; on one, call
+    `sample(3, 4, generator=g)` first; the next `sample(3, 4)` of both buffers is identical.
+- [ ] **Step 2:** FAIL. **Step 3:** implement (vectorised; no Python loop over the batch). **Step 4:** → `10 passed`.
 - **Mutants (Claude):** validity over `0..L−1`; validity ignoring dones; uniform over (env, start) pairs instead
-  of env-then-start (add `test_env_then_start_distribution` if it survives); clamp action; generator not saved.
+  of env-then-start (`test_env_then_start_distribution`); clamp action; generator not saved; pad compares
+  "at/before" as "strictly before" (`test_sample_causal_pads_before_done`).
 - [ ] **Step 5:** commit `Phase 12r T4: replay buffer`.
 
 ### T5: Networks and optimisers (Delegate)
@@ -387,7 +447,7 @@ class MultiEncoderAE(nn.Module):
     # self.encoder = build_mlp(3, hidden, 32); self.decoder = build_mlp(32 + 44, hidden, 4)
     def forward(self, obs, goal):   # decoder(cat[tanh(encoder(goal_norm(goal))), obs_norm(obs)]); raw action, no squash
 
-def build_critic(hidden=(256, 128)) -> nn.Sequential          # build_mlp(50, hidden, 1); input [rep 15, subgoal 3, lidar 32]
+def build_critic(hidden=(256, 128)) -> nn.Sequential          # build_mlp(50, hidden, 1); input [rep 15, body-frame subgoal 3, lidar 32]
 ```
 ```python
 def build_optimizers(modules, lr=2e-4, betas=(0.9, 0.999), device="cpu") -> list[Optimizer]
@@ -396,6 +456,8 @@ def build_optimizers(modules, lr=2e-4, betas=(0.9, 0.999), device="cpu") -> list
     # adam = torch.optim.Adam(rest, lr=lr, betas=betas)        (fused=True, capturable=True only when device is cuda)
     # if hidden: return [adam, torch.optim.Muon(hidden, lr=lr, adjust_lr_fn="match_rms_adamw")] else [adam]
 def optimize_step(optimizers, loss, params, max_norm=1.0, clip_value=0.0) -> Tensor
+    # params = list(params)   FIRST line: callers pass `module.parameters()` (a generator), and a generator
+    #   would be used up by clip_grad_norm_, leaving clip_grad_value_ with nothing to clip
     # zero_grad(set_to_none=True) all -> loss.backward() -> n = clip_grad_norm_(params, max_norm)
     # -> if clip_value > 0: clip_grad_value_(params, clip_value) -> step() each; return n (pre-clip norm)
 ```
@@ -421,13 +483,17 @@ The actor is built with `betas=(0.9, 0.95)`; WM and critic with the default. The
     `build_critic((16, 8))`: exactly 1 Muon weight. For `GruDynamics`: Muon set is empty → one optimiser
     (the 2-Linear encoder has no middle Linear; `head` is not in a Sequential).
   - `test_actor_adam_betas`: `build_optimizers([actor], betas=(0.9, 0.95))[0].defaults["betas"] == (0.9, 0.95)`.
-  - `test_actor_clip_order`: one parameter vector with gradient `[30., 40.]`; `max_norm=1, clip_value=0.1` →
-    stepped gradient is `[0.1, 0.1]` (norm clip gives `[0.6, 0.8]`, then value clip). Known-bad reverse order
-    gives `[0.0707, 0.0707]`. Returned norm == 50.
-  - `test_optimize_step_no_value_clip_by_default`: same gradient, default → `[0.6, 0.8]`.
-- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** → `12 passed`.
-- **Mutants (Claude):** `[1:]` / `[:-1]` slices; AdamW; actor betas default; clip order swapped; action
-  clamped before the net; `tanh` dropped; `tanh` on the action; return order swapped; `action_scale` dropped.
+  - `test_actor_clip_order`: one parameter vector `w` with gradient `[30., 0.05]`, passed as the generator
+    `(p for p in [w])`; `max_norm=1, clip_value=0.1` → stepped gradient is `[0.1, 0.0016667]` (1e-6): the norm
+    clip gives `[1.0, 0.0016667]`, then the value clip. Known-bad reverse order gives `[0.1, 0.05]`; known-bad
+    "generator used up" gives `[1.0, 0.0016667]`. Returned norm == `30.0000417` (1e-4).
+  - `test_optimize_step_no_value_clip_by_default`: gradient `[30., 40.]`, default → `[0.6, 0.8]`, returned norm 50.
+  - `test_gru_dynamics_returns_aux_first_and_zero_head`: `GruDynamics` shapes `[B,8]`, `[B,15]`, hidden
+    `[1,B,128]`; with `head` weight and bias zeroed the output equals `apply_prediction(aux, rep, zeros, clip(a3))`.
+- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** → `13 passed`.
+- **Mutants (Claude):** `[1:]` / `[:-1]` slices; AdamW; actor betas default; clip order swapped; `list(params)`
+  dropped; action clamped before the net; `tanh` dropped; `tanh` on the action; return order swapped;
+  `action_scale` dropped.
 - [ ] **Step 5:** commit `Phase 12r T5: networks and optimisers`.
 
 ### T6: Clearance / lidar gradient probe and `soft_clearance` (Claude)
@@ -450,6 +516,12 @@ def lidar_ranges(...)   # unchanged; the probe only establishes whether autograd
 - [ ] Probe B (lidar): same poses; autograd of `lidar_ranges(...).amin(-1)` w.r.t. position vs finite
   differences, same criterion on poses where the min ray is < 0.3 m. If it fails, the clearance penalty term
   is used with a detached lidar (its gradient then comes only through `p_coll`) and this is disclosed.
+  The probe set also includes 64 poses at the exact identity attitude (level, yaw 0), where ray direction
+  components are exactly 0 and `geometry.py:114` divides by them: every gradient there must be finite.
+  If any is NaN/inf, T6 adds `lidar_ranges_grad` to `geometry.py` (same values to 1e-6, division guarded with
+  `torch.where` on both the divisor and the result; `lidar_ranges` itself untouched) plus
+  `test_lidar_grad_finite_at_identity`, and T7's block names `lidar_ranges_grad` wherever this plan's T7
+  says `lidar_ranges`. The same finite-gradient check is run on `soft_clearance`.
 - [ ] Probe C (E2 calibration): on T3's P-sim transitions, mean `p_coll` of the chosen soft form on steps that
   did / did not collide, and the Brier score for `s ∈ {0.005, 0.01, 0.02}`; report-only, `s = 0.01` is used
   unless the user chose otherwise at approval.
@@ -482,6 +554,7 @@ class ImaginedEnv:
         #   (burn-in changes only `hidden`; aux/rep still come from the last frame = the start row)
         # returns obs dict
     def step(self, action) -> tuple[dict, Tensor, Tensor]     # (obs, reward [B], term_prob [B])
+        # also sets self.last_terms = {"p_bounds", "p_contact", "p_coll", "p_succ", "reached"} (each [B], not detached)
 ```
 `obs = {"policy": [B,44] f32, "goal": [B,3] f32, "critic": [B,50] f32}`.
 
@@ -494,7 +567,8 @@ start_arc = where(goal_index != tracker_leg, 0, tracker_arc)
 point, arc = batched_subgoal(paths[li, legc], goals[li, legc], pos.detach(), start_arc)   # no grad
 tracker_leg = where(on, goal_index, tracker_leg);  tracker_arc = where(on, arc, tracker_arc)
 sub = where(on, point.float() - pos, goals[li, legc] - pos)           # gradient only through "- pos"
-policy = cat[lidar, vel_w, e, ang_w, sub];  goal = sub;  critic = cat[rep, sub, lidar]
+policy = cat[lidar, vel_w, e, ang_w, sub];  goal = sub
+critic = cat[rep, R(q)^T sub, lidar]                                  # body-frame subgoal (E14)
 ```
 Step (order is part of the contract):
 ```
@@ -506,7 +580,8 @@ Step (order is part of the contract):
    p_contact = sigmoid((DELTA - cl) / soft_s)
    m = max(|x| - 3.96, |y| - (W[li] - 0.04), 0.08 - z, z - 2.96);  p_bounds = sigmoid(m / soft_s)
    p_coll = 1 - (1 - p_bounds) * (1 - p_contact)
-   d_final = |goals[li, 2] - pos|;  p_succ = sigmoid((1 - d_final / 0.3) / 0.05)
+   d_final = |goals[li, 2] - pos|
+   p_succ = sigmoid((1 - d_final / 0.3) / 0.05) * (goal_index >= 2).float()   (pre-step goal_index; E13)
    term_prob = 1 - (1 - p_coll) * (1 - p_succ)
 3. reached = (d_after.detach() < 0.3) & (goal_index < 3)             (hard, no gradient)
    reward = 5*(d_before - d_after) - 20*p_coll - 0.03*((a_c - last_action)**2).sum(-1)
@@ -519,11 +594,15 @@ Step (order is part of the contract):
 ```
 Nothing is reset inside imagination; there is no hard termination.
 
-- [ ] **Step 1: failing tests.** Fixture `tiny_pool()`: a `LayoutPool` literal with 1 layout, `W = 2.0`, start
+- [ ] **Step 1: failing tests.** Fixtures live in `tests/sm_fixtures.py` (Claude-written, see File structure).
+  `tiny_pool()`: a `LayoutPool` literal with 1 layout, `W = 2.0`, start
   `[-3, 0, 1]`, goals `[[-1,0,1],[1,0,1],[3,0,1]]`, one box centre `[0, 1.5, 1]` half `[0.2, 0.2, 1]`,
-  straight 2-point paths per leg. Fixture `row_from_sim(sim)`: builds a replay row from a `GpuSim` (float32, cpu)
-  after `k` steps using T2 `full_from_sim` and the sim's `goal_index`, `tracker_leg`, `tracker_arc`,
+  straight 2-point paths per leg (route length 6 m = 8 bins of 0.8 m). `two_route_pool()`: layout 0 as
+  `tiny_pool`, layout 1 with start `[-1.5, 0, 1]` and goals `[[-0.5,0,1],[0.5,0,1],[1.5,0,1]]` (route 3 m =
+  4 bins; same `W` and the same box). `row_from_sim(sim)`: builds a replay row from a `GpuSim` (float32, cpu)
+  using T2 `full_from_sim` and the sim's `goal_index`, `tracker_leg`, `tracker_arc`,
   `previous_action`, `layout_index`. `ZeroDyn` = `Dynamics(hidden=(8,))` with its last Linear zeroed.
+  Tests that take a gradient start from a pose yawed by 0.3 rad unless they state "level".
   - `test_imagined_obs_equals_sim_obs_on_replay_rows`: `GpuSim(tiny_pool, n_envs=4, subgoal=True)`, 5 steps of
     fixed actions; `ImaginedEnv.reset(row)["policy"]` equals the sim's `policy_obs` (atol 2e-5) at steps 0, 1, 5.
   - `test_imagine_step_constant_velocity`: `ZeroDyn`, start `v_b = [0.5,0,0]` level → policy obs position
@@ -532,10 +611,17 @@ Nothing is reset inside imagination; there is no hard termination.
     `last_action` zeros → `reward == -0.03*1.0 - 0.01` (1e-5): progress 0, `p_coll < 1e-6`, smoothness uses the
     clipped action (1.0, not 9.0).
   - `test_imagine_reward_uses_clipped_action`: same, second step with the same action → smoothness term 0.
-  - `test_term_prob_bounds`: start at `z = 0.08` → `p_bounds == 0.5` (1e-4); `z = 0.5`, centre of room → `term_prob < 1e-6`.
+  - `test_term_prob_bounds`: start at `z = 0.08` → `last_terms["p_bounds"] == 0.5` (1e-4) (`term_prob` itself
+    is slightly above 0.5 there because the floor also enters the contact term); `z = 0.5`, centre of room →
+    `term_prob < 1e-6`.
   - `test_term_prob_contact_monotone`: three starts approaching the box face (gap 0.10, 0.03, 0.005 m) →
-    `p_contact` strictly increasing and the last `> 0.4`.
-  - `test_p_succ_literal`: start 0.3 m from `goals[2]`, `ZeroDyn` at rest → `p_succ == 0.5` (1e-4).
+    `last_terms["p_contact"]` strictly increasing and the last `> 0.4`.
+  - `test_p_succ_literal`: start 0.3 m from `goals[2]`, `goal_index 2`, `ZeroDyn` at rest →
+    `last_terms["p_succ"] == 0.5` (1e-4); the same start with `goal_index 0` → `p_succ == 0` exactly.
+  - `test_term_prob_combination`: `term_prob == 1 − (1 − p_bounds)(1 − p_contact)(1 − p_succ)` from `last_terms` (1e-6).
+  - `test_critic_obs_subgoal_is_body_frame`: start yawed +90°, subgoal straight ahead in world +y →
+    `obs["critic"][:, 15:18] == [|sub|, 0, 0]` (1e-5) while `obs["policy"][:, 41:44] == [0, |sub|, 0]`;
+    `obs["critic"][:, 0:15] == rep`, `[:, 18:50] == lidar`.
   - `test_imagine_goal_advance`: start 0.25 m from `goals[0]`, at rest, `goal_index 0` → after one step
     `goal_index == 1`, reward includes `+5`, `tracker_arc` equals `batched_subgoal(..., start_arc=0)`'s arc for
     leg 1, and `sub` now points along leg 1. Start with `goal_index 3` → no bonus, stays 3.
@@ -550,9 +636,10 @@ Nothing is reset inside imagination; there is no hard termination.
     to no history.
   - `test_step_grad_reaches_action`: non-zero `Dynamics`; `term_prob.sum()` and `reward.sum()` have non-zero
     gradient w.r.t. the action near the box.
-- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** → `14 passed`.
+- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** → `16 passed`.
 - **Mutants (Claude):** raw action in smoothness; clipped action into dynamics; `d_after` against the new
-  goal; `reached` without `goal_index < 3`; bonus not detached (`sigmoid` soft bonus); `tracker_leg` not updated;
+  goal; `reached` without `goal_index < 3`; `p_succ` gate dropped; world-frame subgoal in the critic obs;
+  bonus not detached (`sigmoid` soft bonus); `tracker_leg` not updated;
   `pos` not detached in `batched_subgoal` call (must still pass value tests — pinned by `..._minus_identity`
   through a hook asserting the argument has `requires_grad False`); `last_action.detach()`; `p_coll = p_contact`
   only; `+20*p_coll`; pre-step pos in `d_after`.
@@ -609,7 +696,11 @@ class WorldModelLearner:
 **Interfaces (produces):**
 ```python
 V_MAX = 560.0
-def gae_returns(values, last_value, rewards, dones, gamma=0.99, lam=0.95) -> Tensor   # time-major [H,B,1]
+def gae_returns(values, last_value, rewards, dones, gamma=0.99, lam=0.95) -> Tensor   # returns [H,B,1]
+    # shapes IN: values [H,B,1], last_value [B,1], rewards [H,B], dones [H,B] (float term probs)
+    # rewards = rewards.unsqueeze(-1); dones = dones.unsqueeze(-1)      (upstream: steps["reward"].unsqueeze(-1));
+    #   without this, [H,B] against [H,B,1] broadcasts to [H,B,B]
+    # assert returns.shape == values.shape before returning
     # adv = 0; nv = last_value
     # for t reversed: nd = 1 - dones[t]; delta = rewards[t] + nd*gamma*nv - values[t]
     #                 adv = delta + nd*gamma*lam*adv; returns[t] = adv + values[t]; nv = values[t]
@@ -637,8 +728,9 @@ loss = (-ret).mean()
 optimize_step(actor_optimizers, loss, actor.parameters(), max_norm=1.0, clip_value=0.1)
 dynamics.requires_grad_(True); critic.requires_grad_(True)
 # critic fit, after the actor step, on the same rollout:
-with no_grad: values = critic(stack critic obs) [H,B,1]; last_value = critic(obs["critic"].detach())
-              returns = gae_returns(values, last_value, rewards, dones).clamp(max=V_MAX)
+with no_grad: values = critic(stack critic obs) [H,B,1]; last_value = critic(obs["critic"].detach()) [B,1]
+              rewards = stack r [H,B]; dones = stack p [H,B]
+              returns = gae_returns(values, last_value, rewards, dones).clamp(max=V_MAX)   # [H,B,1]
 flatten to N = H*B;  perm = randperm(N // 4 * 4, generator)               # drawn ONCE
 for _ in range(5): for idx in perm.view(4, -1):
     optimize_step(critic_optimizers, ((returns[idx] - critic(x[idx]))**2).mean(), critic.parameters(), max_norm=1.0)
@@ -647,10 +739,15 @@ return {"Policy/return": ret.mean(), "Policy/grad_norm", "Policy/value_loss": me
 
 - [ ] **Step 1: failing tests.** `FakeEnv` (in the test): scripted `reset`/`step` returning given rewards and
   term probs, with obs tensors that depend on the action so gradients exist.
-  - `test_gae_literal`: `H=2, B=1`, values `[1, 2]`, last `3`, rewards `[1, 1]`, dones `[0, 0.5]`,
+  - `test_gae_literal`: `H=2, B=2`, shapes as in the interface (values `[2,2,1]`, last `[2,1]`, rewards and
+    dones `[2,2]`). Column 0: values `[1, 2]`, last `3`, rewards `[1, 1]`, dones `[0, 0.5]`,
     γ 0.99, λ 0.95 → `delta_1 = 1 + 0.5*0.99*3 − 2 = 0.485`, `ret_1 = 2.485`;
     `delta_0 = 1 + 0.99*2 − 1 = 1.98`, `adv_0 = 1.98 + 0.99*0.95*0.485 = 2.4361425`, `ret_0 = 3.4361425` (1e-6).
-    Known-bad (done masks the reward) differs.
+    Column 1: values `[0, 0]`, last `0`, rewards `[2, 4]`, dones `[0, 0]` → `ret_1 = 4`,
+    `ret_0 = 2 + 0.99*0.95*4 = 5.762`. Assert `returns.shape == (2, 2, 1)`. Known-bad (done masks the reward)
+    differs in column 0; known-bad (no unsqueeze) has shape `(2, 2, 2)`.
+  - `test_critic_fit_target_shape`: spy on the critic fit: `returns` flattened is `[H*B, 1]` and the inputs
+    `[H*B, 50]`, with `B = 3`, `H = 4` in `FakeEnv`.
   - `test_return_literal_two_steps`: `H=2`, rewards `[1, 1]`, p `[0.5, 0]`, critic constant 10 →
     `ret = 1 + 0.99*0.5*1 + 0.99**2*10*0.5 = 6.3955` (1e-5). Known-bad (survival includes `p_t`) gives 5.8955.
   - `test_bootstrap_clamp_max_only`: critic constant 1000 → bootstrap uses 560; constant −1000 → uses −1000.
@@ -666,8 +763,11 @@ return {"Policy/return": ret.mean(), "Policy/grad_norm", "Policy/value_loss": me
     `no_grad` exactly twice before step 1); with rewards 1e6 the targets equal 560.
   - `test_critic_obs_is_pre_step`: the fit inputs are the obs returned by `reset` and steps `0..H−2`, not `1..H−1`.
   - `test_actor_runs_in_train_mode_dynamics_in_eval`.
-- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** → `10 passed`.
-- **Mutants (Claude):** survival updated before the reward; clamp both sides; critic input detached in the
+  - `test_actor_value_clip_applied_with_generator_params`: real `optimize_step` (no spy), actor a single
+    `nn.Linear` wrapped so its gradient is large → after `update` every stepped actor gradient entry has
+    magnitude ≤ 0.1 (read through a hook on the optimiser's `step`).
+- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** → `12 passed`.
+- **Mutants (Claude):** `unsqueeze(-1)` dropped in `gae_returns`; survival updated before the reward; clamp both sides; critic input detached in the
   bootstrap; `gamma**(H-1)`; fresh permutation per epoch; targets recomputed per epoch; clamp values inside GAE;
   critic fit before the actor step; `clip_value` on the critic; loss `-ret.sum()`.
 - [ ] **Step 5:** commit `Phase 12r T9: policy learner`.
@@ -694,6 +794,7 @@ def route_bin(leg_len, goal_index, tracker_arc) -> Tensor  # floor((sum of leg_l
 class ReturnSampler:
     def __init__(self, pool, n_envs, v_max=560.0, gamma=0.99, horizon=20, memory=256, steepness=25.0,
                  explore=0.5, keep=0.1, device="cpu", seed=0): ...
+        # self.leg_len = leg_lengths(pool.paths, pool.path_len)   [P,3], public: the runner and T12 use it for route_bin
         # n_bins = max over pool of ceil(total route length / BIN_LEN); value[n_bins] = v_max; count = 0; effort = 0 (float64)
         # valid[P, n_bins] = bin index < that layout's own bin count
         # ring of `horizon` columns: bin, reward, terminated, clip_end, timed_out
@@ -703,13 +804,18 @@ class ReturnSampler:
     def draw(self, mask, layout_index) -> dict
         # for rows in mask: p = probs * valid[layout]; renormalise; bin ~ p; arc_total = (bin + U[0,1)) * BIN_LEN
         # clamped to (route length - 1e-3); leg = first leg whose cumulative length exceeds arc_total; arc = remainder
-        # returns {"pos": [n,3] (xy from point_at_arc, z = pool.start z), "goal_index": leg, "tracker_arc": arc}
+        # returns FULL-N tensors (rows outside mask hold any valid value and are ignored by the caller):
+        #   {"pos": [N,3] in the pool's start dtype (xy from point_at_arc, z = pool.start z),
+        #    "goal_index": [N] int64 leg, "tracker_arc": [N] float64 arc}
         # before the first _update (first 19 iterations): probs uniform
     def state_dict(self) / load_state_dict(d)   # value, count, effort, ring, ring position, probs, generator
 ```
 `_returns`, `_update`, `_distribution` follow upstream exactly:
 ```
-next_value = 0 where terminated; value.mean() where clip_end; else value[bin]          (value of the row's own next bin = bin of the next column; last column: its own bin)
+next_value = 0 where terminated; value.mean() where clip_end; else value[bin]          (bin = the column's OWN pre-step bin, for every column.
+    next_value is read only at done columns and at the last column. A timed-out column must NOT use the next column's bin:
+    that column belongs to the post-reset episode, whose bin is a fresh random draw. Upstream uses the row's own continuation,
+    value[bin(min(frame+1, frame_count-1))]; the own bin is our analogue, at most one bin behind it)
 next_return = next_value[:, -1]
 for t reversed over 20 columns: next_return = where(done_t, next_value_t, next_return); G_t = r_t + gamma*next_return; next_return = G_t
 one sample per (env, episode-within-window, bin) = mean of G_t over that key (episode = cumsum(done) - done)
@@ -724,6 +830,7 @@ probs = explore/n_bins + (1 - explore - keep)*focus + keep*keep_d
 #     override = self.reset_sampler.draw(done, draw) if self.reset_sampler is not None else None
 #     self.reset_rows(done, draw, start_override=override)
 # reset_rows, after the existing assignments, when start_override is not None (rows in m only):
+#     each with torch.where(m, override value cast to the field's dtype/device, current value); override tensors are full-N:
 #     self.rigid.pos := start_override["pos"]; self.goal_index := start_override["goal_index"]
 #     self.tracker_leg := start_override["goal_index"]; self.tracker_arc := start_override["tracker_arc"]
 #     (velocity zero, level quat, force_quat = quat, PID zero, yaw_target 0, steps 0, previous_action 0: unchanged)
@@ -744,9 +851,14 @@ probs = explore/n_bins + (1 - explore - keep)*focus + keep*keep_d
   - `test_sampler_returns_literal`: 1 env, 3-column window (horizon 3), rewards `[1,1,1]`, no dones, `value[bin] = 5`
     → `G = [1 + 0.99*(1 + 0.99*(1 + 0.99*5)), …]` exact; with `collided` at column 1 → `G_1 = 1`, `G_0 = 1.99`;
     with `success` at column 1 → `G_1 = 1 + 0.99*value.mean()`.
-  - `test_draw_matches_route`: 2000 draws on `tiny_pool` → every `pos` lies on the returned leg's path at the
-    returned arc (1e-6), `goal_index ∈ {0,1,2}`, z equals the layout start z; draws for a layout never use a
-    bin ≥ its own bin count.
+  - `test_sampler_returns_timeout_uses_own_bin`: 1 env, horizon 3, `value = [5, 7, 12]`, column bins `[0, 1, 2]`,
+    rewards `[1,1,1]`. Time-out at column 1 → `G_2 = 1 + 0.99*12 = 12.88`, `G_1 = 1 + 0.99*7 = 7.93`,
+    `G_0 = 1 + 0.99*7.93 = 8.8507` (1e-6). Known-bad (next column's bin) gives `G_1 = 12.88`. Success at
+    column 1 instead → `G_1 = 1 + 0.99*8 = 8.92`; collision → `G_1 = 1`.
+  - `test_draw_matches_route`: 2000 draws on `two_route_pool` (1000 rows per layout; layout 0 has 8 bins,
+    layout 1 has 4, so `n_bins == 8`) → every `pos` lies on the returned leg's path at the
+    returned arc (1e-6), `goal_index ∈ {0,1,2}`, z equals the layout start z; no draw for layout 1 has
+    total arc ≥ 3.0 m, and layout 0 draws reach bins 4–7; returned tensors are full-N with the stated dtypes.
   - `test_sim_identical_without_sampler`: 300 steps of seeded random actions on `GpuSim(tiny_pool, 8)` (enough
     to hit dones) reproduce a golden recorded **before** the edit (obs, policy_obs, reward, dones, `get_state()`),
     bit-exact. Claude records the golden at HEAD into `tests/golden/sm_sim_hook.pt` in protocol step 1.
@@ -754,8 +866,8 @@ probs = explore/n_bins + (1 - explore - keep)*focus + keep*keep_d
     `goal_index == 1`, `tracker_leg == 1`, `tracker_arc == 0.4`, zero velocity, identity quat, and the returned
     `policy_obs[:, 41:44]` equals `batched_subgoal(paths leg 1, …, start_arc=0.4)[0] − pos`.
   - `test_sim_reset_call_ignores_sampler`: `sim.reset(arange)` with a sampler attached starts at `pool.start`.
-- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** → `14 passed`; all Part 1 gpusim tests still pass.
-- **Mutants (Claude):** first call returns 0; `self.prev = step` every call; sampler consulted in `reset()`;
+- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** → `15 passed`; all Part 1 gpusim tests still pass.
+- **Mutants (Claude):** time-out bootstraps from the next column's bin; first call returns 0; `self.prev = step` every call; sampler consulted in `reset()`;
   `tracker_leg` left at −1 on override; success treated as termination; `effort` reset each update;
   `min(count, memory)` dropped; bins not masked by layout.
 - [ ] **Step 5:** commit `Phase 12r T10: ratio, return sampler, sim reset hook`.
@@ -786,14 +898,21 @@ class Runner:
     def collect(self) -> None        # one iteration's env step
     def train_round(self) -> dict    # one round
     def run(self) -> None            # loop from self.iteration to cfg.max_iterations
-    def save(self) -> None;  def save_resume(self) -> None;  @classmethod def resume(cls, out: str) -> "Runner"
+    def save(self) -> None;  def save_resume(self) -> None
+    @classmethod
+    def resume(cls, out: str, max_iterations: int | None = None) -> "Runner"   # not None: overrides cfg.max_iterations
 def score_actor(actor, pool, config, dtype, device) -> dict   # batched: one row per layout, first episode only
     # returns {"gp": [P], "outcome": [P] of "success"|"collision"|"timeout", "gp_mean": float}
-def main(argv=None)   # python -m dreamnav.supermimic.runner --arm mlp --seed 0 --max-iterations N --out DIR [--resume]
+def main(argv=None)   # python -m dreamnav.supermimic.runner --arm mlp --seed 0 --max-iterations N --out DIR [--resume] [--pool PATH] [--score-pool PATH]
+    # --resume with an existing OUT/resume.pt -> Runner.resume(OUT, max_iterations=N); otherwise a fresh Runner
 ```
 Seeding: `torch.manual_seed(seed)` before building networks; `GpuSim(seed=seed)`; replay `seed+1`; sampler
-`seed+2`; policy learner `seed+3`. Training layouts `train_ids` are the P-sim training layout ids (the CLI
-reads them from the same source `dreamnav/speed.py` uses; Claude pastes the exact call into the block).
+`seed+2`; policy learner `seed+3`; held-out WM error generator `seed+4`. Training layouts: the registered
+Part 2 pool, `train_ids = tuple(range(*dreamnav.gpusim.spans.POOL_SPAN))` = ids 600000–619999 (20,000
+layouts), the same for all 9 runs (P-sim has no id list to copy: it draws random train seeds,
+`dreamnav/speed.py:34`). The CLI default is exactly that expression; `score_ids` defaults to
+`tuple(range(1350000, 1350050))`. The pool is built once by T14 and saved with `LayoutPool.save`; the CLI
+takes `--pool PATH` and `--score-pool PATH` and loads them instead of rebuilding when given.
 
 `collect()` (under `torch.inference_mode()` except the last line):
 ```
@@ -803,9 +922,15 @@ action = actor(policy_obs, policy_obs[:, 41:44])            # fp32, no autocast,
 obs, policy_obs, reward, terminated, truncated, info = sim.step(action)
 replay.insert({full, action (raw), prev_action, layout_index, goal_index, tracker_leg, tracker_arc, terminated, truncated})
 sampler.record(bin, reward, info["collision"], info["success"], truncated)
-# outside inference mode — normaliser flush, AFTER the action was computed:
+# outside inference mode — normaliser flush, AFTER the action was computed. The four normalisers are put in
+# train mode for the flush only and returned to eval right after (update() is a no-op in eval mode, W2;
+# upstream: "toggle to train for the updates and restore afterward"). Module-level .train()/.eval() calls on
+# dynamics or actor elsewhere (T8, T9) must not leave a normaliser in train mode at any other time: the
+# runner calls `for n in norms: n.eval()` after every wm_learner.update and policy_learner.update.
+for n in (dynamics.state_norm, dynamics.action_norm, actor.obs_norm, actor.goal_norm): n.train()
 dynamics.state_norm.update(represent(full)); dynamics.action_norm.update(action * action_scale)
 actor.obs_norm.update(pre-step policy_obs); actor.goal_norm.update(pre-step policy_obs[:, 41:44])
+for n in (same four): n.eval()
 ```
 `run()` per iteration `it`:
 ```
@@ -817,20 +942,32 @@ for _ in range(ratio(it)):
     start = replay.sample(1, 4096) squeezed                       # sampled after the WM update
     (gru: hist, pad = replay.sample_causal(6, 4096); start = last frame of hist)
     pol_log = policy_learner.update(start, hist, pad)
-if it % 10 == 0: append one JSON line to out/log.jsonl (iteration, transitions, latest logs, wall time, episode stats)
-if it % save_interval == 0: save()                                # includes it == 0
+    self.rounds += 1
+self.train_wall_s += time spent in collect() and in the rounds above (nothing below this line is counted)
+self.iteration = it + 1                                           # BEFORE any save: resume.pt must hold the NEXT iteration
+if it % 10 == 0: append one JSON line to out/log.jsonl (iteration = it, transitions, latest logs, wall_s, imagined, episode stats)
+if it % save_interval == 0: save(it)                              # includes it == 0
 if it % snapshot_interval == 0 and it <= snapshot_until and it % save_interval != 0: save actor only to out/snap-{it:06d}/actor.pt
-self.iteration = it + 1
 if wall limit reached or it + 1 == max_iterations: save_resume(); stop
 ```
-`save()` writes `out/ckpt-{it:06d}/{wm.pt, actor.pt, critic.pt, meta.json}` (state dicts incl. normaliser
-buffers; meta = iteration, transitions = `(it+1) * n_envs`, cfg), then `score.json` =
-`score_actor(actor in eval-free deterministic mode, score_pool, …)`, then `save_resume()`.
-`save_resume()` writes `out/resume.pt.tmp` then renames to `out/resume.pt`: cfg, iteration, all three state
-dicts, every optimiser's state dict, replay, sim `get_state()`, sampler, ratio, `torch` global RNG state
-(CPU and CUDA), policy-learner generator, current `policy_obs`. `resume()` rebuilds from cfg, loads all of it,
-and continues at `iteration`. Scoring uses its own `GpuSim` (seed fixed at 0, `reset(arange)`, no sampler) and
-must not advance any training RNG.
+`wall_s` = `self.train_wall_s`: collection plus training time only (scoring, saving and the held-out error are
+excluded), cumulative across resumes (it is stored in `resume.pt`). `imagined = self.rounds * policy_batch * horizon`.
+`save(it)` writes `out/ckpt-{it:06d}/{wm.pt, actor.pt, critic.pt, meta.json}` (state dicts incl. normaliser
+buffers; meta = iteration `it`, transitions = `(it+1) * n_envs`, `wall_s`, `imagined`, cfg), then `score.json` =
+`score_actor(actor in eval-free deterministic mode, score_pool, …)`, then `wm_heldout.json`, then `save_resume()`.
+`wm_heldout.json` (spec §5 metric; skipped while `replay.num_transitions < 8`): 2048 windows of length 8 from
+`replay.sample(8, 2048, generator=self.heldout_gen)` — the replay's sampling code with a separate
+generator (seed+4), so the training generator does not advance — rolled out by `wm_learner.rollout` under
+`no_grad`; the file holds, per loss group, the RMS error at step 7 and the mean over steps 1–7. "Held-out"
+here means drawn independently of the training batches; the windows are not excluded from training, and the
+results say so. (T4's `ReplayBuffer.sample` gains the optional `generator=None` argument for this; T4's
+block states it and `test_sample_with_other_generator_leaves_own_state` pins it.)
+`save_resume()` writes `out/resume.pt.tmp` then renames to `out/resume.pt`: cfg, iteration (= the next
+iteration to run), rounds, train_wall_s, all three state dicts, every optimiser's state dict, replay, sim
+`get_state()`, sampler, ratio, `torch` global RNG state (CPU and CUDA), policy-learner generator, held-out
+generator, current `policy_obs`. `resume()` rebuilds from cfg, loads all of it, truncates `out/log.jsonl` to
+the lines with `iteration <` the resume iteration, and continues at `iteration`. Scoring uses its own
+`GpuSim` (seed fixed at 0, `reset(arange)`, no sampler) and must not advance any training RNG.
 
 - [ ] **Step 1: failing tests** (cfg: `n_envs 8`, widths `(16,)`, `wm_batch 16`, `policy_batch 16`, `horizon 4`,
   `buffer_size 32`, `tiny_pool`, cpu, `save_interval 20`, `snapshot_interval 5`, `snapshot_until 10`)
@@ -840,6 +977,9 @@ must not advance any training RNG.
   - `test_collection_action_before_normaliser_update`: spy: `actor.forward` during `collect` sees
     `obs_norm.count == k*8` on the k-th iteration (0 on the first) and `count == (k+1)*8` afterwards.
   - `test_normalisers_frozen_during_rounds`: counts unchanged across `train_round()`.
+  - `test_normalisers_keep_updating_after_rounds`: after 16 iterations (rounds have run since iteration 8)
+    `dynamics.state_norm.count == 16*8`, `dynamics.action_norm.count == 16*8`, `actor.obs_norm.count == 16*8`,
+    and all four normalisers have `training == False` on exit from `collect`.
   - `test_collection_actor_train_mode_fp32_no_noise`: `actor.training` is True in `collect`; two runners with the
     same seed produce identical actions.
   - `test_rounds_before_8_are_lost`: spy on `wm_learner.update`: first call happens at iteration 8; total calls
@@ -858,10 +998,19 @@ must not advance any training RNG.
     identical actor weights.
   - `test_resume_bit_identical`: run A 30 iterations; run B 17 iterations, `save_resume`, `Runner.resume`, to 30 →
     every state-dict tensor of WM, actor, critic equal bit-for-bit, replay storage equal, `sim.get_state()` equal.
+  - `test_resume_from_periodic_save`: run A 30 iterations (`0..29`). Run B: `max_iterations 25`; copy the
+    `resume.pt` written by the periodic save at `it == 20` (take the copy inside a spy on `save`), then
+    `Runner.resume(out, max_iterations=30)` from that copy → the resumed runner's `iteration == 21`, and at
+    30 everything equals run A bit-for-bit (same tensors as above); `log.jsonl` has each logged iteration
+    exactly once, in order.
   - `test_wall_limit_stops_and_saves_resume`.
-  - `test_log_jsonl_fields`: keys `iteration, transitions, Loss/state, Policy/return, wall_s` present, all finite.
-- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** → `14 passed`.
-- **Mutants (Claude):** normaliser flush before the action; post-step state stored; clipped action stored; start
+  - `test_log_jsonl_fields`: keys `iteration, transitions, Loss/state, Policy/return, wall_s, imagined` present,
+    all finite; after 16 iterations `imagined == 4 * 16 * 4` (4 rounds × `policy_batch 16` × `horizon 4`).
+  - `test_wm_heldout_written`: `ckpt-000020/wm_heldout.json` has the 4 loss-group keys with finite
+    `rms_step7`; `ckpt-000000` has no such file (replay too short).
+- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** → `17 passed`.
+- **Mutants (Claude):** `self.iteration = it + 1` moved after the save; normalisers left in eval during the
+  flush; held-out draw from the training generator; normaliser flush before the action; post-step state stored; clipped action stored; start
   batch sampled before the WM update; `>=` 8 guard dropped; ratio consulted with `it+1`; optimiser state left out
   of resume; sampler left out of resume; scoring sim sharing the training generator; save at `it % 1000 == 999`.
 - [ ] **Step 5:** commit `Phase 12r T11: runner, checkpoints, resume, scoring`.
@@ -869,6 +1018,7 @@ must not advance any training RNG.
 ### T12: Actor policy function and P-gpu arm (Delegate)
 
 **Files:** `dreamnav/supermimic/actor_policy.py`, `dreamnav/supermimic/ppo_gpu.py`, `tests/test_sm_actor_policy.py`, `tests/test_sm_ppo_gpu.py`
+(`dreamnav/gpusim/sb3_adapter.py` is not edited: the sampler hook is a subclass in `ppo_gpu.py`.)
 
 **Interfaces (consumes):** `GpuSimVecEnv(sim, use_policy_obs=True)` (`dreamnav/gpusim/sb3_adapter.py`),
 `reference.ppo_policy_fn(dir)` contract (`policy(obs: np.ndarray[44]) -> np.ndarray[4] float32`), T10 sampler.
@@ -880,15 +1030,27 @@ def actor_policy_fn(ckpt_dir, device="cpu") -> Callable[[np.ndarray], np.ndarray
     # fp32, no autocast, no clamp (the env clips). Works on a SubgoalObservation obs (PyBullet) and on GpuSim policy_obs.
 def save_transitions(s_saves: list[int], n_steps: int, n_envs: int) -> list[int]
     # for each S save transition count T: the smallest k * n_steps * n_envs >= T (k >= 0 integer)
-def train_ppo_gpu(seed, max_transitions, out, train_ids, score_ids, s_save_transitions, device="cuda", resume=False) -> None
-    # sim = GpuSim(pool, 4096, device, float32, seed, subgoal=True); sim.reset_sampler = ReturnSampler(...); record() called
-    #   from a VecEnv wrapper each step exactly as the runner does
-    # VecNormalize(venv, norm_obs=True, norm_reward=False)
-    # PPO("MlpPolicy", n_steps=24, batch_size=512, n_epochs=10, learning_rate=3e-4,
-    #     policy_kwargs=dict(net_arch=dict(pi=[256, 256], vf=[256, 256])), seed=seed, <remaining kwargs copied from dreamnav/speed.py L188-190>)
-    # at each rollout boundary in save_transitions(...): write out/ckpt-{transitions:012d}/{ppo.zip, vecnormalize.pkl, training.json, score.json}
+class SamplerVecEnv(GpuSimVecEnv):          # in ppo_gpu.py
+    # step_wait(): bin = route_bin(sampler.leg_len[sim.layout_index], sim.goal_index, sim.tracker_arc)   (PRE-step)
+    #   then the body of GpuSimVecEnv.step_wait copied literally (sb3_adapter.py L37-58), plus, right after its
+    #   `self.sim.step(...)` line: sim.reset_sampler.record(bin, reward, info["collision"], info["success"], truncated)
+    #   (the parent's step_wait keeps `info` local, so calling super() cannot reach collision/success)
+def train_ppo_gpu(seed, max_transitions, out, train_ids, score_ids, s_save_transitions, n_envs=4096,
+                  device="cuda", resume=False, pool=None, score_pool=None) -> None
+    # sim = GpuSim(pool, n_envs, device, float32, seed, subgoal=True); sim.reset_sampler = ReturnSampler(pool, n_envs, seed=seed+2, device=device)
+    # venv = VecNormalize(VecMonitor(SamplerVecEnv(sim, use_policy_obs=True)), norm_obs=True, norm_reward=False)
+    # PPO("MlpPolicy", venv, policy_kwargs={"net_arch": {"pi": [256, 256], "vf": [256, 256]}},
+    #     n_steps=24, batch_size=512, n_epochs=10, learning_rate=3e-4, seed=seed, device=device, verbose=0)
+    #   (the call at dreamnav/speed.py L188-190 with n_steps/batch_size/n_epochs filled in; every other PPO argument is the SB3 default, as there)
+    # training loop: ppo.learn(total_timesteps=24*n_envs, reset_num_timesteps=False) once per rollout
+    # at each rollout boundary in save_transitions(...): write out/ckpt-{transitions:012d}/{ppo.zip, vecnormalize.pkl, training.json,
+    #   score.json, resume_state.pt}; training.json = {transitions, wall_s (training only, cumulative across resumes)}
     #   score.json from score_actor-equivalent batched scoring with ppo_policy_fn's normalisation (same schema as T11)
-    # resume: ppo.zip + vecnormalize.pkl + sim state + sampler state from the latest ckpt
+    #   resume_state.pt = sim.get_state(), sampler.state_dict(), ppo._last_obs, ppo._last_episode_starts, torch RNG states
+    # resume (latest ckpt): PPO.load(ppo.zip, env=venv), VecNormalize statistics, sim.set_state, sampler.load_state_dict;
+    #   SB3's learn() resets the env when `_last_obs is None` or `reset_num_timesteps=True`, which would throw the restored
+    #   sim state away. So after PPO.load set ppo._last_obs and ppo._last_episode_starts from resume_state.pt and call
+    #   learn(..., reset_num_timesteps=False); a spy on venv.reset must record 0 calls after a resume.
 ```
 - [ ] **Step 1: failing tests**
   - `test_actor_policy_fn_matches_module`: a saved tiny actor; `policy(obs)` equals `actor(obs[None], obs[None, 41:44])[0]`.
@@ -896,12 +1058,20 @@ def train_ppo_gpu(seed, max_transitions, out, train_ids, score_ids, s_save_trans
   - `test_ppo_save_schedule`: `save_transitions([4096, 4_096_000, 8_192_000 + 1], 24, 4096) ==
     [98304, 4_128_768, 8_257_536]` (98304 = 24·4096; the smallest multiple ≥ each).
   - `test_ppo_gpu_smoke_cpu`: `tiny_pool`, `n_envs 8` (parameter exposed for tests), 2 rollouts on cpu → a
-    checkpoint with the 4 files; `ppo_policy_fn(ckpt)` returns a finite `[4]` action; `training.json` has
+    checkpoint with the 5 files; `ppo_policy_fn(ckpt)` returns a finite `[4]` action; `training.json` has
     `transitions`.
   - `test_ppo_gpu_uses_sampler`: after the run `sim.reset_sampler` is a `ReturnSampler` whose `record` was
-    called once per env step.
-- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** → `5 passed`.
-- **Mutants (Claude):** `norm_reward=True`; save at the boundary *before* T; clamp in `actor_policy_fn`; sampler not attached.
+    called once per env step, with `collided`/`success` equal to the sim's `info["collision"]`/`info["success"]`
+    of that step (spy on `sim.step`) and `bin` equal to `route_bin` of the pre-step state.
+  - `test_sampler_vecenv_matches_parent_outputs`: same seed and actions, `SamplerVecEnv` with a sampler whose
+    `draw` is stubbed to return the course start, vs `GpuSimVecEnv` → identical obs, rewards, dones, infos for
+    50 steps (pins the copied `step_wait` body).
+  - `test_ppo_gpu_resume_does_not_reset_env`: 2 rollouts, then `resume=True` for 1 more → 0 calls to
+    `venv.reset` after the resume; the first observation used equals the saved `_last_obs`; `transitions` in
+    the new `training.json` is `3 * 24 * 8`.
+- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** → `7 passed`.
+- **Mutants (Claude):** `norm_reward=True`; save at the boundary *before* T; clamp in `actor_policy_fn`; sampler
+  not attached; post-step bin recorded; `_last_obs` not restored on resume.
 - [ ] **Step 5:** commit `Phase 12r T12: actor policy fn, P-gpu arm`.
 
 ### T13: Compile-vs-eager tolerance, K4 (Claude)
@@ -914,6 +1084,10 @@ def train_ppo_gpu(seed, max_transitions, out, train_ids, score_ids, s_save_trans
   gradient-norm difference ≤ 1e-2, on every one of the 20 batches, for the WM loss, the actor loss and the
   critic loss. (bf16 autocast is on in both modes, so the comparison isolates compile.)
 - [ ] Also for S-gru. If a component fails, that component runs eager in all 9 runs and the results disclose it.
+- [ ] bf16 GRU check (4090, before T14): one `GruDynamics` forward + backward on CUDA under bf16 autocast at
+  B = 2048. If it raises or gives non-finite values, `GruDynamics` runs its encoder/GRU/head in fp32
+  (autocast disabled inside its `forward`), T5's block is amended before S-gru is used, and the results
+  disclose it.
 - [ ] `tests/test_sm_compile_tolerance.py::test_compile_matches_eager_cpu_tiny` (tiny widths, CPU, fp32 →
   relative loss ≤ 1e-5) is added to the suite. Commit.
 
@@ -928,8 +1102,14 @@ def train_ppo_gpu(seed, max_transitions, out, train_ids, score_ids, s_save_trans
   share, E7) / actor step / critic fit / scoring per save; GPU utilisation and peak memory; P-gpu s per
   rollout. Runs T13 on the A100. A7: recompute the A1 ratio with the measured 19-in/10-out dynamics; if the
   ratio falls below the A1 threshold, stop and report.
+- [ ] Build the training pool once in this job: `build_pool(range(*spans.POOL_SPAN))` → `LayoutPool.save` to
+  `$SCRATCH/p12r-pools/train.pt`, and the C pool (1350000–1350049) to `score.pt`; every run loads these.
 - [ ] **N:** `N = floor(250 h / (3·t_mlp + 3·t_gru + 3·t_ppo(N)))` solved with P-gpu's transitions equal to
-  `N · 4096`, plus scoring time, rounded down to a multiple of 1000, capped at 320000. Record N and the
+  `N · 4096`, plus scoring time, rounded down to a multiple of 1000, capped at 320000. Every measured time
+  is multiplied by **1.15** first: the probe times an almost untrained policy, and the imagination cost
+  (clearance search) depends on where the policy flies. N is fixed here for all 9 runs and is not changed
+  during T16; if T16's budget tracking shows the cap would be exceeded, stop and ask (the options then are
+  the user's: more hours, or one lower common N applied to every arm's curves by truncation). Record N and the
   arithmetic in `part2-results.md` §T14. If N < 20000, stop and ask the user (K1's 20-save selection grid
   would be thinner than one save per 1000).
 - [ ] Commit.
@@ -954,15 +1134,20 @@ def train_ppo_gpu(seed, max_transitions, out, train_ids, score_ids, s_save_trans
   itself from `resume.pt` until N. Track GPU-hours after each batch against the 250 h cap; if the projection
   exceeds it, stop and ask.
 - [ ] After each batch: check `log.jsonl` for non-finite values, confirm save count `N/1000 + 1`, copy
-  `score.json` files and actor checkpoints (not `resume.pt`) to local `runs/phase12r/`.
+  `score.json`, `wm_heldout.json`, `meta.json`, actor checkpoints, all `snap-*` actors and all P-gpu `ckpt-*`
+  directories (not `resume.pt`, not `resume_state.pt`) to local `runs/phase12r/`.
 - [ ] A crashed or diverged run is reported as such; it is not rerun with a different seed.
 
 ### T17: Selection and final test (Claude)
 
 - [ ] `scripts/p12r/select_part2.py` (Delegate-able helper; Claude reviews): per S run, PyBullet flights on C
   for saves at stride `ceil(saves/20)` plus the final save; picks best-on-C (ties → earliest) and
-  median-of-last-3-excluding-final (by C gp). Reuses `phase13_select.select_checkpoint`, `course_se`.
-  Tests: `test_stride_literal` (`saves=321 → stride 17`), `test_median_of_last3_excludes_final`.
+  median-of-last-3-excluding-final (by C gp). The selector is written in `select_part2.py` itself:
+  `best_on_c(rows) -> label` = highest mean gp, ties → lowest iteration (`phase13_select.select_checkpoint`
+  cannot be reused: it only accepts `ckpt-tNNN` / `ckpt-final` labels and needs `wall_seconds`). Only
+  `phase13_select.course_se` is reused.
+  Tests: `test_stride_literal` (`saves=321 → stride 17`), `test_median_of_last3_excludes_final`,
+  `test_best_on_c_tie_takes_earliest` (labels `ckpt-003000` and `ckpt-012000` both 0.8 → `ckpt-003000`).
 - [ ] Prediction 3 curves from `score.json` (GPU sim, C): crossing = first save ≥ 0.90 whose next save is also
   ≥ 0.90; never → budget + 1 save; ties reported; report-only 0.95 (D1).
 - [ ] **Final test, once:** PyBullet flights on 1430000–1430149 of, per S run: final, best-on-C,
@@ -970,11 +1155,17 @@ def train_ppo_gpu(seed, max_transitions, out, train_ids, score_ids, s_save_trans
   Only after all of these: GPU-sim flights of the finals on the same span (prediction 5).
 - [ ] `scripts/p12r/final_part2.py` scores predictions 2–5 exactly as spec §6 states them and prints the table;
   if any final has `|PyBullet − GPU-sim| > 0.05`, prediction 3 is rescored on PyBullet saves.
+- [ ] **Only if that fallback fires** (it needs flights the steps above do not make): fly on C in PyBullet,
+  for every S and P-gpu run, every snapshot and save from the start up to that run's GPU-sim crossing plus 2
+  saves (all saves if it never crossed), on `n2c48m24` through `fly_cpu.sbatch`; then recompute prediction 3's
+  crossings from these PyBullet curves with the same rule. Report both versions. These are C flights only;
+  the final-test span is not flown again.
 
 ### T18: Results, gates, merge, handoff (Claude)
 
-- [ ] `part2-results.md`: method-vs-paper table (every row of spec §3.1 with its realised value, E1–E12
-  disclosed), N and the budget arithmetic, the four predictions with their numbers, takeovers, 4–5 figures at most.
+- [ ] `part2-results.md`: method-vs-paper table (every row of spec §3.1 with its realised value, E1–E14
+  disclosed), N and the budget arithmetic, every §5 metric (gp, success and collision rate, sim transitions,
+  `wall_s`, imagined transitions, the 7-step WM error from `wm_heldout.json`), the four predictions with their numbers, takeovers, 4–5 figures at most.
 - [ ] Full gates: suite, ruff, `tools/port-guard.py`, env golden, Part 1 gpusim gates re-run (fp32 + fp64).
 - [ ] Merge to local `main`, push to `yikai` only, update handoff docs and the phase memory; delete
   `.claude/continuation.md`, `.claude/upstream-semantics.md`, `.claude/upstream-condensed.md`.
