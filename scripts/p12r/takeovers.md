@@ -39,3 +39,6 @@
 ## T8 lidar convention + contact δ (2026-12-04)
 - Claude task by plan (no delegation). Deviation from plan: per-feature δ (plan's fallback) replaced by a box-shrink model (`CONTACT_SHRINK` 1.2 mm + single `DELTA` 3.9 mm), because Bullet's edge/corner rounding makes the offset a box property, not a δ per feature; tested by test_contact_shrink_moves_face_gap_by_shrink.
 - E4 threshold 99.5 % -> 99.0 % (user decision, measured noise floor); see part1-results.md §T8.
+
+## T9 subgoal + gp copy (2026-12-04)
+- Not delegated: 9b43f25 is already an ancestor, so the task collapsed to one verbatim 64-line extract (git show | sed, diff-verified) and Claude's own tests; a delegate retyping it would only add risk. Recorded here as a takeover by scope, not after a failed delegation.

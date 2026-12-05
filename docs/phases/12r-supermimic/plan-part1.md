@@ -774,7 +774,8 @@ def test_layout_mismatch_raises():
 - [ ] **Step 3:** copy the code verbatim. **Do not edit the copied code.** Run `git diff 9b43f25 -- <file>` on the copied ranges to prove it.
 - [ ] **Step 4:** run. Expected: all pass.
 - [ ] **Mutants (Claude):** lookahead 0.7 must go red.
-- [ ] **Step 5:** commit `Phase 12r T9: subgoal and gp code copied from 9b43f25`.
+- [x] **Step 5:** commit `Phase 12r T9: subgoal and gp code copied from 9b43f25`.
+- **T9 outcome (2026-12-04, Claude, no delegation):** the task's premise was stale. `9b43f25` is an ancestor of this branch, so `SubgoalTracker`, `SubgoalObservation` (and `SubgoalPolicyController`; `dreamnav/policy.py` exists), `goal_progress.py`, `tests/test_goal_progress.py` and the two tracker tests (`tests/test_subgoal_policy.py`) were already present, byte-identical to `9b43f25`; `tests/test_subgoal_tracker.py` was not created. The only new code is `dreamnav/gpusim/subgoal.py`, a `git show | sed` extract of `9b43f25:dreamnav/dream.py` L54–117 (L118–121 are `NAMES`, not code), plus `tests/test_gpusim_subgoal.py`: scalar match at atol 1e-12 on 1,000 cases from 700500–700510, a verbatim-source guard against `dream.py`, and an import-isolation guard. Mutants: lookahead 0.7 and an added `import gymnasium` both red.
 
 ### T10: Spans and layout pool (Delegate)
 
