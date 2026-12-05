@@ -858,7 +858,7 @@ def test_layout_mismatch_raises():
 
 ### T11b: A1 throughput pre-check on the 4090 (Claude; spec §11 A1, A6, A7)
 
-**Amended by spec A8 (2026-12-04, user):** the decision run is on one Cloud Bursting A100 (c12m85-a100-1), not the 4090; settings unchanged; the 4090 is not measured.
+**Amended by spec A8 (2026-12-04, user):** the decision run is on one Cloud Bursting A100 (c12m85-a100-1), not the 4090; settings unchanged; the 4090 is measured with the same script as report-only (never decides).
 
 Runs right after T11 is committed and before T12. A measurement and a go/no-go decision, so Claude runs it; it is not delegated.
 
