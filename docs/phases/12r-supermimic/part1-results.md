@@ -50,3 +50,24 @@
 - **Finding (1e732fd, Claude edit to `dynamics.py`):** PyBullet applies the propeller forces with the PREVIOUS physics substep's orientation (`getLinkState(drone, 4)[1]`). Modelled as `force_quat`; replica now agrees to 1e-10 over 40 substeps. The T6 restore drift was this effect.
 - **Judgement calls in the red tests:** the one-episode equivalence test re-syncs from PyBullet every step (free-running 1e-6 is impossible: trajectories diverge 5–8×/step, chaos); wall-entry params (0.5 m/s, 0.15 m) and (1.5 m/s, 0.16 m); reward rule compares |(r+0.1c)_env − (r+0.1c)_sim| (sign fixed); extra tests `collision_blocks_reached`, `action_cast_and_clip`, `force_frame`.
 - **Owed:** T12 reference logger must log `force_quat`; the Gate-2 bound taken from the T6 drift is re-measured in T15.
+
+## T11b A1 throughput pre-check (2026-12-05 UTC)
+
+- **Decision run (spec A8): one Cloud Bursting A100** (NVIDIA A100-SXM4-40GB, driver 610.43.02, partition c12m85-a100-1, job 57613, commit 3ce0945, torch 2.15.0+cu132). Settings as registered in A1/A8: `GpuSim` fp32, n_envs 4096, layouts 600000–600255, autoreset, uniform actions seed 0; W1 bf16 autocast, no_grad, batch 4096, no compile; 20 warm-up + 3×200 timed, median repeat.
+- **Result: W1 2048³ ratio = 1099 ≥ 10 → PASS. Continue to T12 with W1 = 2048³** (the A6 256³ fallback was not needed and was not run as a decision measurement).
+
+| device | run | sim tps | model tps | ratio | sim repeats (s) | model repeats (s) |
+|---|---|---|---|---|---|---|
+| **A100 (decides)** | h2048, 4096 envs | 3597 | 3.95e6 | **1099** | 229.9 / 227.8 / 225.5 | 0.213 / 0.207 / 0.207 |
+| A100 | self-check model h256 | — | 7.61e6 | — | — | 0.109 / 0.108 / 0.107 |
+| A100 | self-check sim, 64 envs (h256) | 256 | 1.21e5 | 473 | 50.8 / 49.9 / 49.3 | 0.106 / 0.106 / 0.104 |
+| 4090 (report-only) | h2048, 4096 envs | 4198 | 3.33e6 | 793 | 199.0 / 195.2 / 193.3 | 0.246 / 0.244 / 0.249 |
+| 4090 (report-only) | h256, 4096 envs | 4295 | 1.66e7 | 3856 | 200.3 / 190.8 / 172.4 | 0.048 / 0.049 / 0.057 |
+| 4090 (report-only) | h256, 64 envs | 362 | 2.55e5 | 704 | 37.9 / 35.3 / 33.3 | 0.052 / 0.046 / 0.050 |
+
+- **Self-checks (A100) pass:** model h256 (7.61e6 tps) is faster than h2048 (3.95e6); sim at 64 envs (256 tps) is below 4096 envs (3597 tps). The 4090 shows the same orderings.
+- **GPU sensitivity:** the conclusion holds on both devices by a wide margin (A100 1099, 4090 793; the threshold is 10). The sim is slower on the A100 than on the 4090 (3597 vs 4198 tps) while the model is faster, which points to a CPU/launch-bound sim step rather than a GPU-compute-bound one.
+- **Profiling note (not a gate):** one `GpuSim` step at 4096 envs takes ~1.1 s on the A100 (~1.0 s on the 4090), and 64 envs take ~0.25 s on the A100 (~0.18 s on the 4090). Per-step cost barely grows with batch size, so it is dominated by fixed per-step overhead (kernel launches / host syncs). This matters for Part 2 wall-clock and is worth profiling before T15 timing claims; it does not affect A1.
+- **Cluster environment (Part 2 reuses it):** image `/share/apps/images/cuda13.0.1-cudnn9.13.0-ubuntu-24.04.3.sif`; overlay from `/share/apps/overlay-fs-ext3/overlay-15GB-500K.ext3.gz` → `/scratch/$USER/p12r/overlay.ext3`, built by `scripts/p12r/hpc/setup_env.sbatch` (job 57612, n2c48m24): torch 2.15.0+cu132, CUDA 13.2, numpy 2.5.5, pybullet built from source.
+- **Script fixes found on the way (all on `yikai-supermimic`):** 7e52066 `a1_a100.sbatch` passed the run tag through to `a1_precheck.py` argparse (would have yielded ratio = nan); 1bbc13f torch 2.15.0 comes from the cu132 index (the cu130 index stops at 2.14.1); 3ce0945 gym-pybullet-drones installed from the pinned commit tarball plus its pyproject deps under the `/ext3/pins.txt` constraints.
+- GPU cost: setup job CPU-only; A1 job ~16 min on one A100 (≈0.27 A100-h of the 300).
