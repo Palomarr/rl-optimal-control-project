@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import threading
 import time
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -70,6 +71,40 @@ CLEARANCE_W = 0.1  # spec rev 5: reward residual |dr - 0.1 dc|
 Z95 = 1.959963984540054
 
 
+# T15 fp32 tolerances (spec "Tolerances"): SPLIT None runs every sample; "calib" / "test" keep one half of each
+# sample set (a fixed-seed permutation per set). TAP, when a dict, collects the replica outputs by name.
+SPLIT = None
+SPLIT_SEED = 0
+TAP = None
+
+
+def _half(n, tag) -> np.ndarray:
+    """Sorted indices of SPLIT's half of n samples of the sample set `tag` (all of them when SPLIT is None)."""
+    if SPLIT is None:
+        return np.arange(n)
+    if SPLIT not in ("calib", "test"):
+        raise ValueError(f"SPLIT must be None, 'calib' or 'test', not {SPLIT!r}")
+    perm = np.random.default_rng([SPLIT_SEED, zlib.crc32(tag.encode())]).permutation(n)
+    return np.sort(perm[:n // 2] if SPLIT == "calib" else perm[n // 2:])
+
+
+def _tap(name, arr):
+    if TAP is not None:
+        TAP[name] = np.asarray(arr, dtype=np.float64)
+
+
+def apply_thresholds(over: dict, into=None):
+    """Deep-merge `over` into THRESHOLDS (in place); every key must already exist."""
+    into = THRESHOLDS if into is None else into
+    for k, v in over.items():
+        if k not in into:
+            raise KeyError(k)
+        if isinstance(v, dict):
+            apply_thresholds(v, into[k])
+        else:
+            into[k] = tuple(v) if isinstance(v, list) else v
+
+
 def _result(metrics, thresholds, checks, passed):
     return {"metrics": metrics, "thresholds": thresholds, "checks": {k: bool(v) for k, v in checks.items()},
             "pass": bool(passed)}
@@ -123,6 +158,8 @@ def e1(log, strata, dtype=torch.float64, device="cpu") -> dict:
     finally:
         oracle.close()
     x = {k: np.concatenate(v) if v else np.zeros((0, 1)) for k, v in parts.items()}
+    keep = _half(len(x["rpm"]), "e1")
+    x = {k: v[keep] for k, v in x.items()}
     n = len(x["rpm"])
     err = 0.0
     if n:
@@ -131,6 +168,7 @@ def e1(log, strata, dtype=torch.float64, device="cpu") -> dict:
             pid = PIDState(t(x["last_rpy"]), t(x["integral_rpy_e"]), t(x["integral_pos_e"]))
             rpm, _ = compute_control(pid, t(x["pos"]), t(x["quat"]), t(x["vel"]), t(x["target_vel"]),
                                      t(x["yaw_target"][:, 0]), t(x["yaw_rate"][:, 0]))
+        _tap("e1.rpm", _np(rpm))
         err = _amax(_np(rpm) - x["rpm"])
     thr = THRESHOLDS["E1"]["rpm_abs"]
     metrics = {"rpm_abs": err, "n": n}
@@ -189,6 +227,8 @@ def e2(log, strata, conv: Conventions = Conventions(), dtype=torch.float64, devi
     x = {k: np.concatenate(v) if v else np.zeros((0, 4 if k == "quat" else 3)) for k, v in parts.items()}
     n = len(x["pos"])
     rpm = e2_rpm(rng, n)
+    keep = _half(n, "e2")
+    x, rpm, n = {k: v[keep] for k, v in x.items()}, rpm[keep], len(keep)
     want = {k: np.empty((n, 4 if k == "quat" else 3)) for k in parts}
     oracle = BulletOracle()
     try:
@@ -202,6 +242,8 @@ def e2(log, strata, conv: Conventions = Conventions(), dtype=torch.float64, devi
     t = lambda a: torch.as_tensor(a, dtype=dtype, device=device)
     with gpusim_precision():
         s = physics_step(RigidState(t(x["pos"]), t(x["quat"]), t(x["vel"]), t(x["ang_vel"])), t(rpm), conv)
+    for k in ("pos", "quat", "vel", "ang_vel"):
+        _tap("e2." + k, _np(getattr(s, k)))
     err = {"pos": _amax(_np(s.pos) - want["pos"]), "vel": _amax(_np(s.vel) - want["vel"]),
            "ang_vel": _amax(_np(s.ang_vel) - want["ang_vel"]),
            "quat_angle": _amax(quat_angle(_np(s.quat), want["quat"])) if n else 0.0}
@@ -291,10 +333,12 @@ def replica_lidar(pos, quat, layout_ids, boxes, dtype=torch.float64, device="cpu
 
 def e3(log, boxes=None, dtype=torch.float64, device="cpu") -> dict:
     """Lidar: replica ranges at the logged post-step poses vs the env's next_obs[:, 0:32] (the E3 pilot method)."""
-    boxes = boxes if boxes is not None else layout_boxes(log["layout_id"])
-    rep = replica_lidar(log["next_pos"], log["next_quat"], log["layout_id"], boxes, dtype, device)
-    metrics, thresholds, checks = lidar_tiers(rep, log["next_obs"][:, :32], log["next_pos"], log["next_quat"],
-                                              log["layout_id"], boxes)
+    keep = _half(len(log["layout_id"]), "e3")
+    pos, quat, lids = (np.asarray(log[k])[keep] for k in ("next_pos", "next_quat", "layout_id"))
+    boxes = boxes if boxes is not None else layout_boxes(lids)
+    rep = replica_lidar(pos, quat, lids, boxes, dtype, device)
+    _tap("e3.lidar", rep)
+    metrics, thresholds, checks = lidar_tiers(rep, np.asarray(log["next_obs"])[keep, :32], pos, quat, lids, boxes)
     return _result(metrics, thresholds, checks, all(checks.values()))
 
 
@@ -323,6 +367,8 @@ def e4(strata, boxes=None, dtype=torch.float64, device="cpu") -> dict:
     from dreamnav.gpusim.oracle import BulletOracle
 
     s = strata["near_surface"]
+    keep = _half(len(s["layout_id"]), "e4")
+    s = {k: np.asarray(v)[keep] for k, v in s.items()}
     lids = np.asarray(s["layout_id"])
     boxes = boxes if boxes is not None else layout_boxes(lids)
     n = len(lids)
@@ -348,6 +394,7 @@ def e4(strata, boxes=None, dtype=torch.float64, device="cpu") -> dict:
             clear[rows] = _np(g)
     finally:
         oracle.close()
+    _tap("e4.clear", clear)
     return e4_result(e4_score(clear < geometry.DELTA, bullet, clear))
 
 
@@ -459,11 +506,15 @@ def e5(log, strata, dtype=torch.float64, device="cpu", config=None, boxes=None, 
     free_all = np.nonzero(~collision)[0]
     rng = np.random.default_rng(seed)
     free = np.sort(rng.choice(free_all, size=min(T["n_free"], len(free_all)), replace=False))
+    free = free[_half(len(free), "e5.free")]
     coll = np.nonzero(collision)[0]
+    coll = coll[_half(len(coll), "e5.coll")]
     rows = np.concatenate([free, coll]).astype(np.int64)
     rep = replica_rows([env_state_row(log, int(i)) for i in rows], log["action"][rows], log["layout_id"][rows],
                        config, dtype, device)
     nf = len(free)
+    for k in ("pos", "obs", "reward"):
+        _tap("e5.free." + k, rep[k][:nf])
     # ---- free group
     ref_obs = np.asarray(log["next_obs"][free], dtype=np.float64)
     rep_obs = rep["obs"][:nf]
@@ -489,6 +540,8 @@ def e5(log, strata, dtype=torch.float64, device="cpu", config=None, boxes=None, 
     got = {k: [rep[k][nf:]] for k in ("collision", "terminated", "success", "collision_iter", "contact_clearance")}
     if strata and "collision_steps" in strata:
         cs = strata["collision_steps"]
+        keep = _half(len(cs["layout_id"]), "e5.strata")
+        cs = {k: np.asarray(v)[keep] for k, v in cs.items()}
         bul = bullet_rows(cs, config)
         n = len(cs["layout_id"])
         rs = replica_rows([(strata_env_state(cs, i), None, 0.0) for i in range(n)], cs["action"], cs["layout_id"],
@@ -535,6 +588,7 @@ def e5h(log, horizon=8, dtype=torch.float64, device="cpu", config=None) -> dict:
     n = len(episode)
     starts = [k for k in range(n - horizon + 1)
               if (episode[k:k + horizon] == episode[k]).all() and not done[k:k + horizon].any()]
+    starts = [starts[i] for i in _half(len(starts), "e5h")]
     err = {ch: np.zeros(horizon + 1) for ch in E5H_CHANNELS}
     if starts:
         ks = np.asarray(starts, dtype=np.int64)
@@ -547,6 +601,8 @@ def e5h(log, horizon=8, dtype=torch.float64, device="cpu", config=None) -> dict:
             r = ks + h - 1
             rpy_ref = _np(bullet_euler_from_quat(torch.as_tensor(np.asarray(log["next_quat"][r], dtype=np.float64))))
             got = {"pos": _np(sim.rigid.pos), "vel": _np(sim.rigid.vel), "ang_vel": _np(sim.rigid.ang_vel)}
+            for ch, v in (*got.items(), ("rpy", _np(bullet_euler_from_quat(sim.rigid.quat)))):
+                _tap(f"e5h.{ch}.h{h}", v)
             err["pos"][h] = _amax(got["pos"] - log["next_pos"][r])
             err["vel"][h] = _amax(got["vel"] - log["next_vel"][r])
             err["ang_vel"][h] = _amax(got["ang_vel"] - log["next_ang_vel"][r])
@@ -868,7 +924,14 @@ def main(argv=None):
     ap.add_argument("--e4-n", type=int, default=10000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--throughput", action="store_true")
+    ap.add_argument("--half", choices=("calib", "test"), default=None,
+                    help="T15: keep one half of each E1-E5H sample set (gate3/E6 course sets are not split)")
+    ap.add_argument("--thresholds", default=None, help="T15: JSON deep-merged into THRESHOLDS (fp32 tolerances)")
     a = ap.parse_args(argv)
+    global SPLIT
+    SPLIT = a.half
+    if a.thresholds:
+        apply_thresholds(json.loads(Path(a.thresholds).read_text()))
     dtype = getattr(torch, a.dtype)
     gates = [g for g in a.gates.split(",") if g]
     log = load_log(a.log)

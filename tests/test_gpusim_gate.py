@@ -481,3 +481,53 @@ def test_e5_coll_rule_excuses_only_e4_band_contact_disagreements():
     cl[1, 3] = d - 0.2 * band
     out2 = gate.e5_coll_disagreements(ref, got2, cl)
     assert bool(out2["excused"][1]) and abs(out2["band"] - 0.2 * band) < 1e-12
+
+
+# ------------------------------------------------------------------ T15 fp32 tolerances: split, tap, overrides
+def test_half_split_disjoint_complete_deterministic(monkeypatch):
+    monkeypatch.setattr(gate, "SPLIT", None)
+    assert gate._half(7, "x").tolist() == list(range(7))
+    monkeypatch.setattr(gate, "SPLIT", "calib")
+    a = gate._half(101, "e2")
+    assert (np.diff(a) > 0).all() and len(a) == 50
+    assert gate._half(101, "e2").tolist() == a.tolist()
+    monkeypatch.setattr(gate, "SPLIT", "test")
+    b = gate._half(101, "e2")
+    assert len(b) == 51 and not set(a.tolist()) & set(b.tolist())
+    assert sorted(a.tolist() + b.tolist()) == list(range(101))
+    assert gate._half(101, "e3").tolist() != b.tolist()  # each sample set has its own permutation
+    monkeypatch.setattr(gate, "SPLIT", "bogus")
+    with pytest.raises(ValueError):
+        gate._half(5, "x")
+
+
+def test_tap_records_only_when_set(monkeypatch):
+    monkeypatch.setattr(gate, "TAP", None)
+    gate._tap("a", [1.0])
+    tap = {}
+    monkeypatch.setattr(gate, "TAP", tap)
+    gate._tap("a", np.array([1, 2], dtype=np.float32))
+    assert tap["a"].dtype == np.float64 and tap["a"].tolist() == [1.0, 2.0]
+
+
+def test_apply_thresholds_deep_merges_and_rejects_unknown(monkeypatch):
+    import copy
+    monkeypatch.setattr(gate, "THRESHOLDS", copy.deepcopy(gate.THRESHOLDS))
+    gate.apply_thresholds({"E2": {"strict": {"pos": 3e-6}}, "E3": {"tier1": [2e-4, 0.99]}})
+    assert gate.THRESHOLDS["E2"]["strict"]["pos"] == 3e-6
+    assert gate.THRESHOLDS["E2"]["strict"]["vel"] == 1e-8  # untouched sibling
+    assert tuple(gate.THRESHOLDS["E3"]["tier1"]) == (2e-4, 0.99)
+    with pytest.raises(KeyError):
+        gate.apply_thresholds({"E2": {"strict": {"posx": 1.0}}})
+
+
+def test_e1_split_halves_partition_samples_and_tap(monkeypatch):
+    strata = {"nominal": strata_states("nominal", 9, 0, build_pool([LAYOUT]))}
+    tap = {}
+    monkeypatch.setattr(gate, "TAP", tap)
+    ns = {}
+    for half in ("calib", "test"):
+        monkeypatch.setattr(gate, "SPLIT", half)
+        ns[half] = gate.e1(None, strata)["metrics"]["n"]
+        assert tap["e1.rpm"].shape == (ns[half], 4)
+    assert ns["calib"] + ns["test"] == 9 and ns["calib"] == 4
