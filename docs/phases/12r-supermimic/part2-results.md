@@ -128,3 +128,27 @@ so the result carries over. No takeover.
   `drpy` case (3/16) and the four group weights (1e4, 2500, 1, 1e4).
 - `update` returns Python floats; the learner moves the dynamics to `device`; `loss` returns its per-group
   errors keyed by group name.
+
+## T9: policy learner (`dreamnav/supermimic/policy_learner.py`)
+
+**Result.** `tests/test_sm_policy_learner.py`: 17 passed. 35/35 mutants killed (`scripts/p12r/p2t9_mutants.sh`: the
+plan's 11, with "critic fit before the actor step" in two variants, plus 23 added). The Qwen delegate's file is
+byte-identical to Claude's trial implementation. No takeover.
+
+**Deviations from the plan.**
+- Five added tests: `test_gae_defaults_are_099_095`; `test_return_discount_literal_three_steps` (the two-step
+  literal does not separate `gamma ** t` from other discount errors); `test_bootstrap_is_per_env` (kills a dropped
+  `squeeze(-1)`, which broadcasts value `[B, 1]` against survival `[B]` and leaves every other return test
+  unchanged because the fake environments are identical); `test_critic_targets_literal_values_not_clamped`
+  (values 0 and 1000 give a target of 49.5; clamping the values inside GAE gives 27.72);
+  `test_optimizer_betas_and_lr`.
+- Without the `unsqueeze(-1)`, `gae_returns` raises (the row assignment cannot broadcast `[B, B]` into `[B, 1]`)
+  instead of returning `[2, 2, 2]` as the plan's known-bad note says. The mutant is still killed.
+- `update` returns Python floats. The learner moves the actor and the critic to `device`. The critic permutation
+  comes from a CPU `torch.Generator` seeded with `seed`; the indices are moved to the data's device.
+- `compile=True` wraps the actor and the critic modules in `torch.compile`; the plan does not say what to wrap.
+  T13 validates it.
+- The mutant script runs only the named test for each mutant: `pytest.sh` prints the last 15 lines, and a mutant
+  that turns 15 tests red pushed its named `FAILED` line out of view (first run reported a false survivor).
+- After the delegation, eight unused unpacked names were removed from the test file (ruff RUF059) and
+  `scripts/p12r/p2t9.sha` was refreshed; tests and mutants were re-run on the final file.
