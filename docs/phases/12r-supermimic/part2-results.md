@@ -180,3 +180,34 @@ files and its `sim.py` edit (+12/-1) are byte-identical to Claude's trial implem
 half of the last bin is past the end, so those draws all start 1 mm from the final goal and succeed at once.
 Every such start gives the sampler a success sample for the last bin. Not changed here; flagged for the T11
 runner and the T13 smoke.
+
+## T11: runner, checkpoints, resume, in-job scoring (`dreamnav/supermimic/runner.py`)
+
+**Result.** `tests/test_sm_runner.py`: 18 passed. 25/26 mutants killed (`scripts/p12r/p2t11_mutants.sh`: the
+plan's 13 plus 13 added); the 26th, `self.ratio(it)` -> `self.ratio(it + 1)`, is equivalent: `Ratio` only uses
+the difference between the steps of successive calls, so a constant offset gives the same round counts. The Qwen
+delegate's `runner.py` (353 lines) is byte-identical to Claude's trial implementation. No takeover.
+
+**Deviations from the plan (runner).**
+- `Runner(cfg, pool, score_pool, env_config=None)` and `Runner.resume(out, max_iterations, pool, score_pool,
+  env_config)` take extra optional arguments: a resume must not rebuild the 20k layouts, and the tests pass
+  `EnvConfig(scenario="challenge", max_steps=12)` to force episode ends.
+- The CLI adds `--wall-limit` (seconds; T14 needs it), `--n-envs`, `--device` and `--compile`.
+- A log line also carries `rounds`, `reward_mean` and `episodes` / `successes` / `collisions` / `timeouts`.
+  These counters, `wm_log` and `pol_log` are saved in `resume.pt`.
+- `resume.pt` is loaded with `map_location="cpu"` and `weights_only=True`.
+- On CUDA the runner synchronises before it reads the training clock.
+- Scoring is skipped when `score_pool` is `None`. `save(it=None)` saves under the last finished iteration.
+
+**Deviations from the plan (tests).**
+- 18 tests: `test_heldout_does_not_change_training` is added.
+- `test_resume_from_periodic_save` runs the second runner to iteration 31, not 25, so the truncation of
+  `log.jsonl` is exercised (line 30 is cut).
+- `test_replay_row` forces the done by a success 1 mm before the last goal and asserts that at least 6 of the 8
+  rows moved: a draw past the route end lands back at the goal (the T10 clamp finding).
+- The resume tests use widths `(16, 16, 16)` and `two_route_pool`, and compare the sampler, ratio, replay, sim,
+  optimisers and generators.
+- The score-vs-fly test uses `two_route_pool`, `max_steps` 40, after 16 training iterations.
+
+**Not yet verified.** Runner resume on CUDA (device of the generator and optimiser state): checked in the T13 /
+T14 smoke.
