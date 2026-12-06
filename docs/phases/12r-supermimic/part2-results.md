@@ -152,3 +152,31 @@ byte-identical to Claude's trial implementation. No takeover.
   that turns 15 tests red pushed its named `FAILED` line out of view (first run reported a false survivor).
 - After the delegation, eight unused unpacked names were removed from the test file (ruff RUF059) and
   `scripts/p12r/p2t9.sha` was refreshed; tests and mutants were re-run on the final file.
+
+## T10: ratio, return sampler, sim reset hook (`ratio.py`, `reset_sampler.py`, `gpusim/sim.py`)
+
+**Result.** `tests/test_sm_ratio.py` 6, `tests/test_sm_reset_sampler.py` 19, `tests/test_sm_sim_hook.py` 5: 30 passed.
+32/32 mutants killed (`scripts/p12r/p2t10_mutants.sh`: the plan's 9 plus 23 added). The Qwen delegate's two new
+files and its `sim.py` edit (+12/-1) are byte-identical to Claude's trial implementation. No takeover.
+`test_sim_identical_without_sampler` compares a 300-step, 8-env rollout with `tests/golden/sm_sim_hook.pt`
+(0.9 MB), recorded at 4a8eb50 before the sim edit: with no sampler attached the simulator is bit-identical.
+
+**Deviations from the plan.**
+- 30 tests against the plan's 15. The added ones cover the Ratio state round trip and a first call at a non-zero
+  step, the arc helpers (`leg_lengths`, `point_at_arc`, `route_bin`), the initial state, the memory rule, the
+  one-sample-per-(env, episode, bin) rule, the flag mapping in `record`, the draw (route match, probabilities and
+  seed, route-end clamp) and the sampler state round trip.
+- The plan's test "`tracker_leg == 1` after a done step" cannot kill the mutant that leaves `tracker_leg` at -1:
+  inside `step()` the `_policy` call sets the leg again. `test_reset_rows_override_fields` calls `reset_rows`
+  directly and kills it.
+- The sampler's `value`, `count`, `effort`, `probs` and `ring_reward` are float64 (upstream float32), so the
+  plan's 1e-9 literals hold.
+- `record()` clamps the bin to `[0, n_bins - 1]`.
+- `draw()` ignores `mask` and draws all N rows; the multinomial runs on the CPU with a CPU generator and the
+  result is moved to the device. T13 checks the cost.
+- `Ratio` omits upstream's `ratio == 0` and `ratio < 0` branches (the plan's interface; unused at 0.4).
+
+**Finding.** A draw past the end of a route is clamped to `route_len - 1e-3` (the plan's clamp). For a 6 m route
+half of the last bin is past the end, so those draws all start 1 mm from the final goal and succeed at once.
+Every such start gives the sampler a success sample for the last bin. Not changed here; flagged for the T11
+runner and the T13 smoke.
