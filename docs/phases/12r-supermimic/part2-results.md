@@ -35,3 +35,52 @@ simulator stops the drone part-way through the step.
   against the 0.01 m / 0.02 rad nominals. `force_quat` differed from `quat` on 99% of the pre-step states, so
   the comparison did exercise the substitution. Rows that collided in either step are left out
   (813,831 and 818,635 rows compared).
+
+## T6: clearance and lidar gradient probe, `soft_clearance`, `lidar_ranges_grad`
+
+Run 2026-12-05 with `scripts/p12r/clearance_grad_probe.py` (local 4090). 4096 poses drawn from the 115,788
+random-policy poses of T3 within 0.5 m of an obstacle (clearance 0.0016 m to 0.5 m, median 0.37 m), plus 64 poses
+at the exact identity attitude. Gradients are compared with central finite differences (h = 1e-4 m, float64) in
+the 3 position directions. Raw numbers: `runs/phase12r/t6/probe.json`.
+
+**Probe A (clearance): both candidates pass; the envelope gradient is used.**
+
+| Candidate | Poses under 5 % relative error | 95th-percentile relative error | Value difference from `clearance` | Forward + backward (s) | Forward time / `clearance` |
+|---|---|---|---|---|---|
+| autograd through the eager search | 100 % | 1.0e-8 | — | 0.52 | — |
+| envelope gradient (`soft_clearance`) | 100 % | 1.0e-8 | 0 (fp64 and fp32) | 0.023 | 1.18 (0.91 on the first run) |
+
+`soft_clearance` is about 25 times faster than autograd through the search, so it is the one taken. Its forward
+time is within timing noise of `clearance` (criterion: at most 2×).
+
+**Probe B (lidar): the gradient is accurate, but not finite at the identity attitude; `lidar_ranges_grad` added.**
+On the 802 poses whose shortest ray is under 0.3 m, autograd of `lidar_ranges(...).amin(-1)` is within 5 % of
+the finite difference on 99.9 % of poses, so the lidar is not detached. At the identity attitude every
+`lidar_ranges` gradient is NaN (320 of 448 entries per dtype, fp64 and fp32, for both `amin` and `sum`): ray
+direction components are exactly 0 there and the slab test divides by them. `geometry.lidar_ranges_grad` has
+the same values (difference 0 on the probe poses) with the division guarded; its gradients are finite on all
+identity poses and pass the same 99.9 % accuracy check. `lidar_ranges` is not edited. **T7 uses
+`lidar_ranges_grad` wherever the plan says `lidar_ranges`.** `soft_clearance` gradients are finite on all
+identity poses, with and without the contact shrink.
+
+**Probe C (report-only): `s = 0.01` is kept.** 819,200 P-sim transitions, 565 collided.
+
+| `s` | Mean `p_coll`, collided steps | Mean `p_coll`, other steps | Brier score |
+|---|---|---|---|
+| 0.005 | 0.785 | 7.9e-6 | 4.1e-5 |
+| 0.01 | 0.674 | 7.7e-5 | 8.6e-5 |
+| 0.02 | 0.594 | 4.3e-4 | 1.7e-4 |
+
+A smaller `s` is better calibrated but gives a narrower gradient band; the plan's `s = 0.01` is not changed.
+
+**Checks.** `scripts/p12r/diag/clearance_golden.py compare` passes bit-identical on CUDA in float64 and float32
+(Part 1 goldens in `runs/phase12r/a13`). `test_clearance_golden_unchanged` pins the sha256 of the source of the
+seven Part 1 geometry functions; this is how "golden file bytes" in the plan was read. 9/9 mutants killed
+(`scripts/p12r/p2t6_mutants.sh`).
+
+**Additions beyond the plan's test list.**
+- `test_lidar_ranges_grad_matches_lidar_ranges` and `test_lidar_ranges_grad_matches_finite_differences`.
+- `test_soft_clearance_plane_grad_fp32_near_level`: the floor term of `soft_clearance` takes its gradient from
+  `|(a_x, a_y)|` instead of `sqrt(1 - a_z^2)`. In float32, `1 - a_z^2` rounds to 0 within about 3e-4 rad of
+  level and the second form then loses the radius part of the gradient (5e-6 instead of -0.12 at a 2e-4 rad
+  tilt). A mutant that removed this guard survived the first test list; this test kills it.
