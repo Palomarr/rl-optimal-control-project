@@ -728,4 +728,6 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   59880 gru / 59881 ppo; seed 1 = 59882 / 59883 / 59884; seed 2 = 59885 / 59886 / 59887.
 - All nine started at the same time on nine nodes (C >= 9), none held; each printed `TRAIN progress before: 0`.
 - Not covered by the smokes: the P-gpu arm (`ppo`) runs through `train.sbatch` on the cluster for the first
-  time in this batch. Early health check of the three P-gpu runs and the results: pending.
+  time in this batch. Early check at 5 min 40 s: all nine running, no error line; each P-gpu run wrote its
+  first checkpoint `ckpt-000000098304`; `mlp-s0` and `gru-s0` hold `ckpt-000000`, `log.jsonl`, `resume.pt`.
+- P-gpu speed against the 17.77 h estimate (from checkpoint times) and the results: pending.
