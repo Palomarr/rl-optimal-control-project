@@ -592,7 +592,10 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   non-flip difference is 0.4505 on 1350020 (timeout in bullet at 0.774, timeout in fp32 at 0.324, success in
   fp64). n0200000: mean +0.0101, one flip (1350017: collision in bullet, timeout in fp32 and fp64), largest
   non-flip difference 0.1708 (1350031). Neither mean is a tested claim; 50 courses, one seed.
-- Decision: pending (the user's).
+- **Decision (the user, 2026-12-06): accept fp32 for training.** Reason given to the user: the three 10-step
+  misses are at most 0.53 cm over the 1 cm limit with the same outcome in all three simulators, and fp64 passes
+  50/50. E6's fp32 frac10 at 1 cm stays recorded as 0.94 (a miss of the 0.95 line, accepted, not a pass). The
+  launch gate is unchanged and remains the check on outcome-level agreement: fail -> stop and report, no runs.
 
 
 ### Smoke 1 mid-run reading (2026-12-06, iteration 1880 of 3000; not the final A15 numbers)
