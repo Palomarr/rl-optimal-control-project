@@ -805,6 +805,39 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   `--verify 2` on one S run (it must print `VERIFY 2/2 identical`); only then are the snapshots of the six S
   runs scored (18 per run).
 
+### Final-test report tool `scripts/p12r/final_part2.py` (2026-12-06, commit 1a3bc1e)
+
+- What it does: from the finished runs it works out predictions 2 to 5 of spec section 6 and prints the
+  table. It reads json files only and flies nothing. Inputs: `--runs` (the run directories `mlp-sS`, `gru-sS`,
+  `ppo-sS`, `ppo-snap-sS`), `--select` (the `mlp-sS.json` files written by `select_part2.py`), `--final`
+  (`FINAL.json`, the final-test flights), `--psim-c` and `--psim-train` (P-sim, defaults `runs/phase12/c` and
+  `runs/phase12/train`), `--out`.
+- `FINAL.json` format (fixed by the tests; the flight driver must write it): `{"rows": [{"arm", "seed",
+  "pick", "sim", "label", "gp", "lids"}]}` with arm `S-mlp` / `S-gru` / `P-gpu` / `P-sim`, seed 0 / 1 / 2, pick
+  `final` / `best_on_c` / `median_of_last3`, sim `pybullet` / `gpusim`. One row per (arm, seed, pick, sim) even
+  when two picks are the same save; `gpusim` rows only for pick `final`, and all 12 of them are required.
+  Every row must list the courses 1430000–1430149 (amendment A4) or the tool refuses.
+- Prediction 3 rules in the tool: crossing = the first save at or above the threshold whose next save is also
+  at or above it. A run that never crosses counts as its last save plus one K1 save (4 096 000 transitions);
+  for P-sim, which has no budget rule, never-crossed prints `None`. 0.90 is the prediction, 0.95 is report
+  only. The P-gpu main run and its early-snapshot re-run are merged; at a count saved by both, the two scores
+  must be equal or the tool stops with an error. The wall-clock of an S snapshot is taken from the run's
+  `log.jsonl` line of that iteration (the last such line wins), `None` if there is none.
+- Claude's reading of spec 6.3, NOT yet accepted by the user: a P-gpu save sits at the first rollout boundary
+  at or after an S save count, so up to 98 303 transitions later. Before the medians are compared, each P-gpu
+  save is moved onto the largest S save count that is not above it (and it must be less than one rollout,
+  98 304, above that count). Without this, "equal medians at the same save = tie" could never happen. The raw
+  P-gpu counts are printed as well.
+- If prediction 5 fails, the tool prints that the GPU-sim result of prediction 3 is UNSUPPORTED (plan T17,
+  last bullet).
+- Who wrote it: local Qwen from a block with literal code; the file is identical to the block (first
+  delegation, no re-delegation). The red tests were written by Claude first.
+- Checks: `tests/test_sm_final_part2.py` 55 passed (all written before the delegation; none added after the
+  mutation battery); mutation battery 91 of 91 killed (run on a copy before the delegation and again in the
+  repository on the delegated file); ruff clean; full local suite 1291 passed.
+- Not yet done: a run on real run directories. It needs `FINAL.json`, and the final-test flight driver that
+  writes it does not exist yet.
+
 ### P-gpu early snapshots (2026-12-06; user chose the short re-runs)
 
 - Why: the main P-gpu runs saved only at the K1 counts (`train.sbatch` passes only those to `--save-at`), so
