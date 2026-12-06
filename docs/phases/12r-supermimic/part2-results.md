@@ -726,4 +726,6 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
 - Command per run: `sbatch --time=HH:00:00 scripts/p12r/hpc/train.sbatch {mlp|gru|ppo} {0|1|2} 75000 /scratch/$USER/p12r/runs/<arm>-s<seed>`.
 - Submitted 2026-12-06 on cca0cd4, all nine accepted (pending at submission, reason Priority): seed 0 = 59879 mlp /
   59880 gru / 59881 ppo; seed 1 = 59882 / 59883 / 59884; seed 2 = 59885 / 59886 / 59887.
-- Whether all nine started (none held) and the results: pending.
+- All nine started at the same time on nine nodes (C >= 9), none held; each printed `TRAIN progress before: 0`.
+- Not covered by the smokes: the P-gpu arm (`ppo`) runs through `train.sbatch` on the cluster for the first
+  time in this batch. Early health check of the three P-gpu runs and the results: pending.
