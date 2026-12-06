@@ -28,7 +28,7 @@ from dreamnav.supermimic.wm_learner import WorldModelLearner
 HISTORY = 6
 HELDOUT_WINDOWS = 2048
 SCORE_IDS = tuple(range(1350000, 1350050))
-STATS = ("episodes", "successes", "collisions", "timeouts")
+STATS = ("episodes", "successes", "collisions", "timeouts", "sampler_starts", "step1_successes", "step1_bonuses")
 
 
 @dataclass
@@ -130,6 +130,8 @@ class Runner:
         self.wm_log, self.pol_log = {}, {}
         self.stats = dict.fromkeys(STATS, 0)
         self.reward_mean = 0.0
+        # rows whose episode began with a sampler draw and that have not stepped yet (spec A15)
+        self.fresh = torch.zeros(cfg.n_envs, dtype=torch.bool, device=dev)
         self.actor.train()
         for n in self.norms:
             n.eval()
@@ -151,8 +153,11 @@ class Runner:
             row.update(action=action, terminated=terminated, truncated=truncated)
             self.replay.insert(row)
             self.sampler.record(bin, reward, info["collision"], info["success"], truncated)
-            self._last = (reward.mean(), (terminated | truncated).sum(), info["success"].sum(),
-                          info["collision"].sum(), truncated.sum())
+            done, fresh = terminated | truncated, self.fresh
+            self._last = (reward.mean(), done.sum(), info["success"].sum(), info["collision"].sum(),
+                          truncated.sum(), fresh.sum(), (fresh & info["success"]).sum(),
+                          (fresh & info["reached"]).sum())
+            self.fresh = done.clone()
         for n in self.norms:
             n.train()
         self.dynamics.state_norm.update(represent(full))
@@ -272,7 +277,7 @@ class Runner:
             "cuda_rng": torch.cuda.get_rng_state_all() if cuda else [],
             "policy_gen": learner.generator.get_state(), "heldout_gen": self.heldout_gen.get_state(),
             "policy_obs": self.policy_obs.clone(), "wm_log": self.wm_log, "pol_log": self.pol_log,
-            "stats": self.stats, "reward_mean": self.reward_mean,
+            "stats": self.stats, "reward_mean": self.reward_mean, "fresh": self.fresh.clone(),
         }
         tmp = self.out / "resume.pt.tmp"
         torch.save(state, tmp)
@@ -311,6 +316,7 @@ class Runner:
         self.train_wall_s = float(state["train_wall_s"])
         self.wm_log, self.pol_log = dict(state["wm_log"]), dict(state["pol_log"])
         self.stats, self.reward_mean = dict(state["stats"]), float(state["reward_mean"])
+        self.fresh = state["fresh"].to(self.device).clone()
         log = out / "log.jsonl"
         if log.exists():
             lines = [x for x in log.read_text(encoding="utf-8").splitlines() if x.strip()]

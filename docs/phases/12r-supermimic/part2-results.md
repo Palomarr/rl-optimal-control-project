@@ -188,6 +188,26 @@ step 1. Smoke 1 reports two shares of sampler-started episodes: success on step 
 either exceeds 2 %, starts are redrawn so that none lies within the goal radius of its leg's goal or past the
 route's end; decided before T16, applied to all arms. `reset_sampler.py` is unchanged until then.
 
+**Step-1 counters (2026-12-06).** `Runner.stats` and every `log.jsonl` line now carry `sampler_starts`,
+`step1_successes` and `step1_bonuses`; the two A15 shares are the last two divided by the first. A row counts as
+a sampler start on the step after its episode ended (the first episodes, from the course start, do not count);
+the flag is saved in `resume.pt`. Tests: `test_step1_shares_counted`, `test_resume_restores_fresh`. Qwen made the
+five edits (run 20261205T234239-a39b, diff equal to the block); 5/5 mutants killed, the fifth (flag not restored
+on resume) only after `test_resume_restores_fresh` was added. P-gpu does not log the counters: smoke 1 is S-mlp.
+
+**Final-checkpoint fix (2026-12-06, user approved).** The runner saves and scores the last iteration (`ckpt-<N-1>`)
+as well as every 1000th; `train.sbatch` and the timing probe count that save. Smoke 1's save list is therefore
+0/1000/2000/2999, not the plan's 0/1000/2000/3000 (deviation, repeated in T15). `test_resume_bit_identical` now
+expects exactly one difference, `heldout_gen`: its 17-iteration run scores its own last iteration and draws one
+held-out batch the 30-iteration run never draws. That generator feeds only the diagnostic held-out batch; the
+same-N resume (`test_resume_from_periodic_save`) stays bit-identical in every field.
+
+**Equivalent T12 mutants re-checked (2026-12-06).** (1) `actor.eval()` -> `actor.train()`: `MultiEncoderAE.forward`
+calls only `EmpiricalNormalization.forward`, which reads the buffers and never branches on the mode; the MLPs are
+Linear/LayerNorm/GELU. Equivalent. (2) `_last_episode_starts` not restored: SB3's GAE reads
+`episode_starts[step + 1]` and the `dones` argument only, and `ppo.py` never reads `episode_starts`, so row 0 of
+a rollout is unused. Equivalent.
+
 ## T11: runner, checkpoints, resume, in-job scoring (`dreamnav/supermimic/runner.py`)
 
 **Result.** `tests/test_sm_runner.py`: 18 passed. 25/26 mutants killed (`scripts/p12r/p2t11_mutants.sh`: the

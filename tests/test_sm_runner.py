@@ -49,7 +49,7 @@ def snapshot(r):
             "replay": r.replay.state_dict(), "sim": r.sim.get_state(), "sampler": r.sampler.state_dict(),
             "ratio": r.ratio.state_dict(), "policy_gen": learner.generator.get_state(),
             "heldout_gen": r.heldout_gen.get_state(), "policy_obs": r.policy_obs, "iteration": r.iteration,
-            "rounds": r.rounds,
+            "rounds": r.rounds, "fresh": r.fresh,
             "opt": [o.state_dict() for o in
                     (*r.wm_learner.optimizers, *learner.actor_optimizers, *learner.critic_optimizers)]}
 
@@ -287,6 +287,47 @@ def test_final_iteration_is_saved(tmp_path):
     meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
     assert (meta["iteration"], meta["transitions"]) == (23, 24 * 8)
     assert diff(torch.load(d / "actor.pt", weights_only=True), r.actor.state_dict()) == []
+
+
+def test_step1_shares_counted(tmp_path):
+    """Spec A15: of the episodes begun by a sampler draw, count those that succeed / collect a bonus on step 1."""
+    r = make(tmp_path, max_iterations=3)
+    assert r.stats["sampler_starts"] == 0 and not r.fresh.any()       # the first episodes start at the course start
+    real = r.sim.step
+
+    def rows(*idx):
+        m = torch.zeros(8, dtype=torch.bool)
+        m[list(idx)] = True
+        return m
+
+    #          terminated   truncated  success    reached
+    script = [(rows(0, 3), rows(1), rows(0), rows(0, 2)),     # nobody is fresh; rows 0, 1, 3 end and are redrawn
+              (rows(0), rows(), rows(0, 2), rows(0, 1, 2)),   # fresh 0, 1, 3: row 0 succeeds, row 1 gets a bonus;
+              #                                                 row 2 is not fresh and must not count
+              (rows(), rows(), rows(), rows(1, 4))]           # fresh 0 only; row 1 is past its step 1
+    calls = iter(script)
+
+    def fake(action):
+        out = list(real(action))
+        terminated, truncated, success, reached = next(calls)
+        out[3], out[4] = terminated, truncated
+        out[5] = {**out[5], "success": success, "reached": reached, "collision": terminated & ~success}
+        return tuple(out)
+
+    r.sim.step = fake
+    r.run()
+    assert (r.stats["sampler_starts"], r.stats["step1_successes"], r.stats["step1_bonuses"]) == (4, 1, 2)
+    assert r.fresh.tolist() == [False] * 8
+    line = log_lines(tmp_path / "run")[0]
+    assert (line["sampler_starts"], line["step1_successes"], line["step1_bonuses"]) == (0, 0, 0)
+
+
+def test_resume_restores_fresh(tmp_path):
+    b = make(tmp_path, "b", max_iterations=12)                 # max_steps 12: the last step ends episodes
+    b.run()
+    assert b.fresh.any()
+    c = Runner.resume(str(tmp_path / "b"), max_iterations=30, pool=tiny_pool(), env_config=ENV)
+    assert torch.equal(c.fresh, b.fresh)
 
 
 def test_resume_bit_identical(tmp_path):
