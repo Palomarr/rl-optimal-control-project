@@ -211,3 +211,40 @@ delegate's `runner.py` (353 lines) is byte-identical to Claude's trial implement
 
 **Not yet verified.** Runner resume on CUDA (device of the generator and optimiser state): checked in the T13 /
 T14 smoke.
+
+## T12: actor policy function, P-gpu arm (`actor_policy.py`, `ppo_gpu.py`)
+
+**Result.** `tests/test_sm_actor_policy.py`: 4 passed; `tests/test_sm_ppo_gpu.py`: 10 passed. 24/24 mutants
+killed (`scripts/p12r/p2t12_mutants.sh`: the plan's 6 plus 18 added). Two more mutants were written and then
+dropped as equivalent:
+- `actor.eval()` -> `actor.train()` in `actor_policy_fn`: `MultiEncoderAE.forward` never calls
+  `EmpiricalNormalization.update`, and the actor has no dropout or batch norm, so the mode cannot change the
+  output.
+- `_last_episode_starts` not restored on resume (set to all ones): SB3's `RolloutBuffer` GAE reads only
+  `episode_starts[step + 1]`, so the first row of a rollout never reaches the returns. The restore stays in the
+  code, as the plan asks.
+
+The first mutant run left two further survivors; both were weak tests and were fixed before the delegation:
+the goal test now compares the policy with the module and checks that a zero goal and a shifted slice give a
+different action, and the parent-parity test adds one step that is flagged both terminated and truncated
+(the sim itself never produces one, so the copied `TimeLimit.truncated` line was not exercised).
+
+The Qwen delegate's `actor_policy.py` (27 lines) and `ppo_gpu.py` (183 lines) are byte-identical to Claude's
+trial implementation. No takeover.
+
+**Deviations from the plan (code).**
+- `train_ppo_gpu(..., env_config=None)`: the tests pass a short `max_steps` to force episode ends.
+- `ppo_gpu.py` has a CLI `main` (`--save-at` takes a comma-separated list) for T14 / T16.
+- `resume_state.pt` also holds the numpy and CUDA RNG states: SB3 draws its minibatch permutation from numpy.
+- Scoring reuses `runner.score_actor` through `ppo_actor(ppo, norm)`, which applies `ppo_policy_fn`'s
+  normalisation and clamps the action to [-1, 1] as `predict` does. The RNG state is taken before scoring and
+  set back after it, so scoring does not change training.
+- Resume starts only from the latest `ckpt-*`. P-gpu has no wall-limit save: a killed job loses the work since
+  the last S save.
+
+**Deviations from the plan (tests).**
+- 14 tests instead of 7. Added: the goal is `obs[41:44]`; the policy does not change the normaliser; saves
+  happen only at scheduled boundaries; the hyperparameters; the score matches `ppo_policy_fn`; a resumed run is
+  bit-identical to an uninterrupted one; a resume without a checkpoint starts fresh.
+- The parent-parity test stubs `sampler.draw` to return `None` (no start override) instead of the course start.
+- The bit-identical resume test uses `max_steps` 10, so a rollout of 24 steps ends mid-episode.
