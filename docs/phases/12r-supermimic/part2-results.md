@@ -714,3 +714,14 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   give the same numbers as the sections above (logs 300 lines, scores, gate 0.9582 / 0.9901 / 0.0320).
 - Presentation label for these numbers: "smoke test (S-mlp, 3000 iterations)".
 - GPU utilisation and peak memory were not logged by the runs (`hardware.txt` is only the GPU name).
+
+## T16: the 9 runs
+
+**Batch 3, approved by the user 2026-12-06 ("Yes, submit all 9"); submission by the user from a Jupyter terminal.**
+- Budget before: `gres/gpu=418` of 18000 GPU-min used, 293.0 GPU-h left.
+- Commit on the cluster: cca0cd4 (local HEAD differs by docs commits only). N = 75000 for all runs.
+- Time limits, changed from T14's "about 33 h each plus self-resubmit": S-mlp 33 h, S-gru 34 h, P-gpu 19 h
+  (expected 31.95 / 33.02 / 17.77 h), requested 258 GPU-h, expected use 248.2 GPU-h (cap 250). Reason: a
+  resubmit asks for the same limit again and would not fit the budget left near the end.
+- Command per run: `sbatch --time=HH:00:00 scripts/p12r/hpc/train.sbatch {mlp|gru|ppo} {0|1|2} 75000 /scratch/$USER/p12r/runs/<arm>-s<seed>`.
+- Job numbers and results: pending.
