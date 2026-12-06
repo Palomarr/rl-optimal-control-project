@@ -750,4 +750,17 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   all-in rate: `mlp-s0` 27.9 h (limit 33 h), `gru-s0` 30.2 h, `gru-s1` 28.6 h, `gru-s2` 29.2 h (limit 34 h).
   Time outside training is 2823 s in `mlp-s0` (about 8 % of the job time). `mlp-s1`, `mlp-s2` and the P-gpu
   runs were not read.
+- Health check of all nine runs at about 9 h 31 min (a few minutes after the reading above; the job time was
+  not printed, it is taken from `mlp-s0` advancing 290 iterations):
+  - S runs: iteration `mlp` 25 590 / 26 590 / 25 530, `gru` 23 600 / 24 970 / 24 440 (seeds 0 / 1 / 2). In all
+    six: 0 log lines with a non-finite value, iterations in order with no gap or duplicate, save count equal
+    to `iteration // 1000 + 1` (26 / 27 / 26 and 24 / 25 / 25), latest `score.json` present.
+  - P-gpu: latest checkpoint 208 994 304 / 204 865 536 / 200 736 768 of 307 200 000 transitions, 52 / 51 / 50
+    saves, which matches one save each time 4 096 000 more transitions are passed plus the first one. Rates
+    about 6100 / 5980 / 5860 transitions per second, so a total of about 14.0 to 14.6 h (limit 19 h, the job
+    stops itself at 18.5 h).
+  - Job output files: 0 lines matching error, traceback, nan, killed or oom in all nine; each shows
+    `TRAIN progress before: 0` once, so no job has restarted.
+  - Seen in the first courses of the latest scores, not analysed: the eighth scoring course has goal progress
+    near 0.30 in all three S-mlp seeds (0.309 / 0.291 / 0.304) and 0.960 in `gru-s0`.
 - Results: pending.
