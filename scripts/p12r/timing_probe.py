@@ -425,6 +425,11 @@ def main(argv=None):
               "pool_build_s": built_s, "arms": {}, "errors": {}}
     skip = {x for x in a.skip.split(",") if x}
 
+    def write():
+        if a.out:
+            Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+            Path(a.out).write_text(json.dumps(result, indent=1), encoding="utf-8")
+
     def stage(name, fn):
         t0 = time.perf_counter()
         try:
@@ -434,9 +439,7 @@ def main(argv=None):
             print(f"PROBE {name} ERROR {type(e).__name__}: {e}", flush=True)
             value = None
         result.setdefault("stage_s", {})[name] = time.perf_counter() - t0
-        if a.out:
-            Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-            Path(a.out).write_text(json.dumps(result, indent=1), encoding="utf-8")
+        write()
         return value
 
     for arm in [x for x in a.arms.split(",") if x]:
@@ -470,6 +473,7 @@ def main(argv=None):
         if r is not None:
             result["t13"] = r
     result["n"] = stage("n", lambda: n_table(result))
+    write()  # stage() wrote before the "n" block was attached
     if result["n"]:
         print(f"PROBE n={result['n']['n']} gpu_hours={result['n']['gpu_hours_at_n']:.1f} "
               f"(at {N_CAP}: {result['n']['gpu_hours_at_cap']:.1f}) below_min={result['n']['below_min']}", flush=True)

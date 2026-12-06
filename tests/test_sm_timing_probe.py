@@ -91,3 +91,21 @@ def test_probe_arm_cpu_tiny(tmp_path):
     assert geometry.lidar_ranges_grad.__module__ == "dreamnav.gpusim.geometry"
     assert policy_learner.optimize_step.__module__ == "dreamnav.supermimic.optim"
     assert runner.score_actor.__module__ == "dreamnav.supermimic.runner"
+
+
+def test_main_writes_the_n_block_to_the_json(tmp_path, monkeypatch):
+    import json
+    import sys
+    from types import SimpleNamespace
+
+    tp = load()
+    fake = SimpleNamespace(ids=[1, 2])
+    block = {"n": 5000, "gpu_hours_at_n": 1.0, "gpu_hours_at_cap": 2.0, "below_min": False}
+    monkeypatch.setattr(tp, "ensure_pools", lambda *a, **k: (fake, fake, 0.0))
+    monkeypatch.setattr(tp, "n_table", lambda result: block)
+    monkeypatch.setitem(sys.modules, "timing_probe", tp)
+    out = tmp_path / "probe.json"
+    rc = tp.main(["--pools", str(tmp_path), "--out", str(out), "--device", "cpu", "--arms", "",
+                  "--skip", "ppo,a1,t13"])
+    assert rc == 0
+    assert json.loads(out.read_text(encoding="utf-8"))["n"] == block

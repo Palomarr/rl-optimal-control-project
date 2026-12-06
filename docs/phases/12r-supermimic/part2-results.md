@@ -299,3 +299,93 @@ of one collection iteration (153 ms). Left as is.
 - 4 tests instead of 1: the CPU tiny test, a known-bad test of `compare`, the CUDA GRU test, and
   `test_policy_learner_compiles_the_critic_only`.
 - Not done here: the A100 repeat (T14's probe job).
+
+## T14 (local part): job scripts, timing probe, concurrency and budget facts
+
+Nothing in this section has run on the cluster yet. The A100 probe, N, `C` confirmed against the queue, `wall_h`
+and the finish-date check are added here after job batch 1.
+
+**Scripts.**
+- `scripts/p12r/hpc/train.sbatch ARM SEED N OUT` (`ARM` = `mlp` | `gru` | `ppo`; 1 A100, 12 CPUs, 64 G). S arms run
+  with `--compile` and `--resume` when `OUT/resume.pt` exists. `--wall-limit` is the job's time limit minus 30 min,
+  read from `squeue -o %l`; a limit of 1 h or less is refused. An unfinished run that made progress resubmits
+  itself with the same time limit, at most `P12R_MAX_RESUB` (default 8) times.
+- `scripts/p12r/hpc/fly_cpu.sbatch <python args>` on `n2c48m24` (48 CPUs).
+- `scripts/p12r/hpc/probe.sbatch` (`--time 01:30:00`): builds the pools into `/scratch/$USER/p12r-pools`, then runs
+  the probe and writes `/scratch/$USER/p12r/probe/probe.json`.
+- `scripts/p12r/timing_probe.py` with `tests/test_sm_timing_probe.py` (7 tests; 8 planted mutants of the N
+  arithmetic, timers and windows were all killed).
+
+**Probe design.** 600 iterations = 240 rounds (ratio 0.4) per S arm at full size (4096 envs, full widths,
+compiled). Iterations 0–99 are warm-up. Iterations 100–349 are timed per iteration with no inner timers; this
+s/iteration is the number that feeds N. Iterations 350–599 (the last 100 rounds) are split per stage, with a CUDA
+sync at each stage boundary. One scored save is timed at the end (`resume.pt` is already full-size because the
+replay buffer is preallocated). P-gpu: 6 rollouts with a scored save after each; s/rollout excludes the first.
+A1: the deciding ratio is the bare 19-in/10-out MLP under the `a1_precheck` protocol (written in the script's
+docstring before any A100 run); the ratio through the full `Dynamics.forward` is reported only. The T13 scripts run
+as subprocesses. A failed stage, a failed T13 script or a failed A1 makes the probe exit 1.
+
+**N arithmetic (in `gpu_hours` / `solve_n`).** Per seed: `N·(t_mlp + t_gru) + ceil(N/24)·t_rollout +
+ceil(N/1000)·(save_mlp + save_gru + save_ppo)`; times 3 seeds, times 1.15; N is the largest multiple of 1000 with
+the total ≤ 250 GPU-h, capped at 320000.
+
+**Tiny smoke (local 4090).** `--tiny`, all stages including T13 and A1: exit 0, 7 min.
+
+**Full-size local preview (RTX 4090, `--skip t13`, 29 min; my addition, not in the plan; report-only — the A100
+numbers decide N).** File: `/tmp/p12r-probe/full-4090.json` in WSL (not in the repo).
+
+| | S-mlp | S-gru |
+|---|---|---|
+| s/iteration (feeds N) | 0.808 | 0.787 |
+| collect, s/iteration | 0.194 | 0.194 |
+| one round, s | 1.531 | 1.535 |
+| – WM update | 0.138 | 0.145 |
+| – imagination | 0.818 | 0.849 |
+| – – lidar | 0.055 | 0.053 |
+| – – clearance | 0.556 | 0.562 |
+| – actor forward | 0.041 | 0.041 |
+| – actor step (backward + optimiser) | 0.468 | 0.435 |
+| – critic fit | 0.050 | 0.050 |
+| scored save, s (of which scoring) | 71.9 (55.7) | 65.5 (61.9) |
+| GPU utilisation, mean | 48 % | 41 % |
+| peak memory reserved | 25.7 GB | 26.6 GB |
+
+P-gpu: 10.5 s per rollout (98304 transitions), scored save 76.1 s, utilisation 37 %. A1: ratio 265 (bare MLP;
+224 through the full forward) against the threshold 10 — pass. `resume.pt` is 716 MB.
+
+Preview N on these 4090 times: **N = 116000** (249.9 GPU-h; N = 320000 would need 689 GPU-h). Per run with the
+1.15 margin: S-mlp 32.6 h, S-gru 31.6 h, P-gpu 19.1 h. Reading:
+- One iteration costs about 0.8 s, of which collection is 0.19 s and the round (every 2.5 iterations) the rest.
+  The clearance search is 36 % of a round and the actor step 30 %.
+- Scored saves are about 8–15 % of a run (about 70 s each, one per 1000 iterations).
+- Peak memory is 25–27 GB, so the runs fit an A100 only if it is the 40 GB or 80 GB card (not checked which).
+- Unless the A100 is about 2.8 times faster than the 4090 here, N will come out below the 320000 cap.
+
+**Bug found and fixed after the preview.** The probe wrote its JSON inside each stage, before the `n` block was
+attached, so `probe.json` never held the N arithmetic (the `PROBE n=` log line was right). The JSON is now
+written once more at the end; test `test_main_writes_the_n_block_to_the_json` failed before the fix.
+
+**Concurrency (checked 2026-12-05 from the limits; not yet confirmed against the queue).** Association
+`rob_gy_6323-2026fa`, partition `c12m85-a100-1`: 200 nodes, each 1 A100 + 12 CPUs + 85 GB, exclusive, MaxTime
+unlimited, no Slurm limit on concurrent jobs. All 9 runs can be submitted at once.
+
+**Budget (checked 2026-12-05).** Association `GrpTRESMins`: `cpu=360000, gres/gpu=18000` (= 300 GPU-h; the GPU
+limit binds). Used so far: 25 GPU-min. `AccountingStorageEnforce=associations,limits,qos,safe`: a job starts only
+if its `--time` × GPUs fits the remaining budget together with the running jobs, so 9 concurrent runs can each
+ask for at most about 33 h, and `--time` must always be passed (the partition has no default). Nodes are mostly
+powered off (ResumeTimeout 600 s, SuspendTime 300 s). Not known: whether the 300 h is per user or shared with the
+group.
+
+**Open points for T15/T16.**
+- The runner saves at `it % 1000 == 0` for `it < N`, which gives N/1000 checkpoints; plan T16 expects
+  N/1000 + 1. Iterations after the last save produce no checkpoint (P-gpu's target in `train.sbatch` is its last
+  save).
+- With the preview times the longest run (32.6 h) is close to the 33 h that 9 concurrent jobs can each request,
+  so T16 would rely on the self-resubmit.
+
+**Deviations from the plan.**
+- `probe.sbatch` is a third script the plan did not list; the pools are built inside the GPU job (35 s locally)
+  instead of a separate job.
+- The fine split uses the last 100 rounds as planned, but the s/iteration that feeds N comes from a separate
+  window without inner timers, so the CUDA syncs do not inflate it.
+- The full-size local preview was not in the plan.
