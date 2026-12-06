@@ -562,3 +562,28 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   - Spec §P1.3: "If E6 fails, the result is reported and you decide." Reported to the user 2026-12-06; no
     amendment made. T16 does not start until this is decided. Smokes 1 and 4 were already running and are
     not affected by the decision.
+
+### E6 fp32 per-course diagnostic (spec A16; user chose "diagnose first" 2026-12-06)
+
+- Spec A16 (4276c1b) fixes the fp32 tolerance formula for E6's 10-step limit and the three-way decision rule
+  before any per-course A100 number.
+- `scripts/p12r/diag/e6_fp32.py` + `tests/test_sm_e6_fp32.py` (5 tests), written by Claude, not Qwen (a
+  diagnostic whose design is the decision rule). Full suite 1188 passed; ruff count unchanged (319 with and
+  without the new files). It captures both simulators' trajectories by wrapping `goal_progress` during
+  `gate.fly_bullet` / `gate.fly_gpusim`, so the flights are the gate's own code.
+- Local end-to-end check on the RTX 4090, NOT on C: judged 1420050–1420052, calibration 1420000–1420003, final
+  policy. Runs and writes the json + npz. **Seen in that check:** the fp32-vs-fp64 replica gap after 10 steps
+  was max 1.43e-2 m, median 7.3e-4 m over the 4 calibration courses, which would give pos10_32 = 0.154 m. If
+  the 50-course A100 calibration is similar, pos10_32 is at or above the 0.10 m line and A16's case 3 applies
+  (reported, the user decides). The rule is not changed because of this.
+- A100 command: `sbatch --time=00:45:00 scripts/p12r/hpc/gpu.sbatch scripts/p12r/diag/e6_fp32.py --out
+  runs/phase12r/gate/e6-fp32-a100.json`. Result: pending.
+
+### Smoke 1 mid-run reading (2026-12-06, iteration 1880 of 3000; not the final A15 numbers)
+
+- sampler_starts 24689; step-1 success share 2.03 %; step-1 bonus share 6.50 %. Both are above A15's 2 %
+  line (the bonus share clearly). If the final numbers agree, the sampler redraw fix goes into all arms before
+  T16. No non-finite logged value; log every 10 iterations with no gap; wall 2394 s for 1880 iterations
+  (about 1.27 s per iteration); 750 rounds; episodes 24702 = 20294 success / 946 collision / 3462 timeout.
+- Snapshots every 100 present up to 1900 (smoke 1) and 1800 (smoke 4); `ckpt-000000` and `ckpt-001000` hold
+  `score.json` in smoke 1.
