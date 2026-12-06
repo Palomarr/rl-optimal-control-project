@@ -823,7 +823,7 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   only. The P-gpu main run and its early-snapshot re-run are merged; at a count saved by both, the two scores
   must be equal or the tool stops with an error. The wall-clock of an S snapshot is taken from the run's
   `log.jsonl` line of that iteration (the last such line wins), `None` if there is none.
-- Claude's reading of spec 6.3, NOT yet accepted by the user: a P-gpu save sits at the first rollout boundary
+- Claude's reading of spec 6.3, accepted by the user on 2026-12-06: a P-gpu save sits at the first rollout boundary
   at or after an S save count, so up to 98 303 transitions later. Before the medians are compared, each P-gpu
   save is moved onto the largest S save count that is not above it (and it must be less than one rollout,
   98 304, above that count). Without this, "equal medians at the same save = tie" could never happen. The raw
