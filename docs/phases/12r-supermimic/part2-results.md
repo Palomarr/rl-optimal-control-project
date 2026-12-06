@@ -544,3 +544,21 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
 - Commands (CPU jobs, no GPU-hours), with CK=/scratch/$USER/p12r/runs/smoke1-mlp-s0/ckpt-002999:
   smoke 2 `sbatch scripts/p12r/hpc/fly_cpu.sbatch scripts/p12r/launch_gate.py --ckpt $CK --out /scratch/$USER/p12r/smoke2 --courses 1350000 --workers 1`;
   launch gate `sbatch scripts/p12r/hpc/fly_cpu.sbatch scripts/p12r/launch_gate.py --ckpt $CK --out /scratch/$USER/p12r/launch-gate --workers 24`.
+
+### Batch 2 results on the A100 (2026-12-06, commit e8dfb34)
+
+- **Job 59613, compile-vs-eager tolerance (T13 owed on the A100): PASS.** `GPU exit=0`, A100-SXM4-40GB. All six
+  lines pass and are finite: mlp wm rel_loss 5.57e-5 / rel_norm 1.64e-4, mlp actor 0 / 0, mlp critic 9.67e-8 /
+  1.63e-8, gru wm 1.96e-4 / 1.81e-4, gru actor 0 / 0, gru critic 6.32e-8 / 7.56e-9; cosine 1.000000 everywhere.
+- **Job 59614, Part 1 fp32 gate on the A100 (test half, A11/A12 thresholds): one gating check FAILS.**
+  E1, E2, E3, E4, E5 (free and collision), E5H (all h1–h8) and Gate 3 pass. **E6 final policy frac10 = 0.94
+  (47 of 50 courses within 1 cm after 10 env steps; limit 0.95, i.e. 48 of 50): FAIL.** E6 ckpt-n0200000
+  frac10 = 1.0 PASS. INFO lines: final outcome agree 48/50 (pass), final |Δ mean gp| 0.0388 (limit 0.02, fail);
+  n0200000 outcome agree 49/50 (pass), Δgp 0.0101 (pass).
+  - For comparison, the same fp32 gate on the local RTX 4090 (`runs/phase12r/gate/float32.log`): final frac10
+    0.98 (49/50), outcome agree 46/50, Δgp 0.0063. fp64 local: frac10 1.0, 48/50, 0.0214.
+  - Not yet known: which 3 courses miss and by how much (the gate json keeps no per-course numbers), and
+    whether fp32 GpuSim on the A100 differs from fp32 GpuSim on the 4090 by the same amount.
+  - Spec §P1.3: "If E6 fails, the result is reported and you decide." Reported to the user 2026-12-06; no
+    amendment made. T16 does not start until this is decided. Smokes 1 and 4 were already running and are
+    not affected by the decision.
