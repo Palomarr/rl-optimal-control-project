@@ -181,6 +181,13 @@ half of the last bin is past the end, so those draws all start 1 mm from the fin
 Every such start gives the sampler a success sample for the last bin. Not changed here; flagged for the T11
 runner and the T13 smoke.
 
+**Pre-registered follow-up (2026-12-06, spec A15, before any smoke number).** The problem is wider than the clamp:
+the goal radius is 0.3 m, so every start within 0.3 m of the final goal succeeds on step 1 (6 m route: draws from
+5.7 m on, about 7/8 of the last bin), and a start within 0.3 m of the end of leg 0 or 1 collects the +5 bonus on
+step 1. Smoke 1 reports two shares of sampler-started episodes: success on step 1, and a goal bonus on step 1. If
+either exceeds 2 %, starts are redrawn so that none lies within the goal radius of its leg's goal or past the
+route's end; decided before T16, applied to all arms. `reset_sampler.py` is unchanged until then.
+
 ## T11: runner, checkpoints, resume, in-job scoring (`dreamnav/supermimic/runner.py`)
 
 **Result.** `tests/test_sm_runner.py`: 18 passed. 25/26 mutants killed (`scripts/p12r/p2t11_mutants.sh`: the
