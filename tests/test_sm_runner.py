@@ -27,6 +27,17 @@ def make(tmp_path, name="run", pool=None, score_pool=None, **kw):
                   env_config=ENV)
 
 
+def test_sampler_gets_the_env_goal_radius(tmp_path):
+    # spec A15: the sampler redraws starts inside the goal radius, so it must use the env's own radius.
+    base = dict(arm="mlp", seed=0, n_envs=8, max_iterations=16, out=str(tmp_path / "run"), buffer_size=32,
+                save_interval=20, snapshot_interval=5, snapshot_until=10, wm_batches=10, wm_batch=16, wm_horizon=8,
+                policy_batch=16, horizon=4, device="cpu", **W1)
+    env = EnvConfig(scenario="challenge", max_steps=12, goal_radius=0.25)
+    runner = Runner(RunnerCfg(**base), pool=tiny_pool(), env_config=env)
+    assert runner.sampler.goal_radius == 0.25
+    assert make(tmp_path, name="default").sampler.goal_radius == 0.3
+
+
 def diff(a, b, path=""):
     """Paths at which two nested dict/list/tensor/scalar structures differ (bit-for-bit on tensors)."""
     if isinstance(a, torch.Tensor):

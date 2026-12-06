@@ -111,6 +111,7 @@ def test_ppo_gpu_uses_sampler(tmp_path, monkeypatch):
     (sim,) = sims
     assert isinstance(sim.reset_sampler, SpySampler)
     assert sim.reset_sampler.init_kw["seed"] == 7 and sim.reset_sampler.n == 8
+    assert sim.reset_sampler.init_kw["goal_radius"] == ENV.goal_radius     # spec A15: the env's own radius
     assert len(steps) == len(records) == 48
     for step, record in zip(steps, records):
         for a, b in zip(step, record):

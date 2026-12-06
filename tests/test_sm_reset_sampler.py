@@ -222,25 +222,27 @@ def test_draw_matches_route():
     pool = two_route_pool()
     sampler = ReturnSampler(pool, n_envs=2000)
     layout = torch.cat([torch.zeros(1000, dtype=torch.int64), torch.ones(1000, dtype=torch.int64)])
-    out = sampler.draw(torch.zeros(2000, dtype=torch.bool), layout)
+    out = sampler.draw(torch.ones(2000, dtype=torch.bool), layout)
     pos, leg, arc = out["pos"], out["goal_index"], out["tracker_arc"]
     assert pos.shape == (2000, 3) and pos.dtype == pool.start.dtype
     assert leg.shape == (2000,) and leg.dtype == torch.int64
     assert arc.shape == (2000,) and arc.dtype == F64
     assert set(leg[:1000].tolist()) == {0, 1, 2} and set(leg[1000:].tolist()) == {0, 1, 2}
     leg_length = torch.where(layout == 0, 2.0, 1.0).to(F64)
-    assert bool((arc >= 0).all()) and bool((arc < leg_length).all())
+    assert bool((arc >= 0).all()) and bool((leg_length - arc > 0.3).all())     # spec A15: none inside a goal radius
+    gap = (pos - pool.goals[layout, leg]).norm(dim=-1)
+    assert float(gap.min()) > 0.3
     on_path = point_at_arc(pool.paths[layout, leg], pool.path_len[layout, leg], arc)
     assert torch.allclose(pos[:, :2], on_path, atol=1e-6, rtol=0)
     total = leg * leg_length + arc
     assert torch.allclose(pos[:, 0], pool.start[layout, 0] + total, atol=1e-6, rtol=0)
     assert torch.equal(pos[:, 1], torch.zeros(2000, dtype=F64))
     assert torch.equal(pos[:, 2], pool.start[layout, 2])
-    assert float(total[1000:].max()) < 3.0
-    assert float(total[:1000].max()) < 6.0
+    assert float(total[1000:].max()) < 2.7
+    assert float(total[:1000].max()) < 5.7
     assert set(torch.floor(total[:1000] / 0.8).long().tolist()) == set(range(8))
     assert set(torch.floor(total[1000:] / 0.8).long().tolist()) == set(range(4))
-    assert len(set(total.tolist())) > 1800                      # draws past a route end pile up at its clamp
+    assert len(set(total.tolist())) == 2000                     # redrawn, not clamped: no pile-up anywhere
 
 
 def test_draw_follows_probs_and_seed():
@@ -266,14 +268,84 @@ def test_draw_follows_probs_and_seed():
     assert bool((total[:50] >= 4.8).sum() > 40)
 
 
-def test_draw_clamps_to_the_route_end():
+def test_draw_redraws_starts_at_the_route_end():
+    # spec A15. Layout 1 is 3 m long; bin 3 covers 2.4-3.2 m; only 2.4-2.7 m is outside the final goal's radius.
     sampler = ReturnSampler(two_route_pool(), n_envs=400)
     sampler.probs = torch.tensor([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0], dtype=F64)
     out = sampler.draw(torch.ones(400, dtype=torch.bool), torch.ones(400, dtype=torch.int64))
     total = out["goal_index"] * 1.0 + out["tracker_arc"]
-    assert float(total.max()) == pytest.approx(3.0 - 1e-3, abs=1e-9)
-    assert float(total.min()) >= 2.4
+    assert float(total.min()) >= 2.4 and float(total.max()) < 2.7
     assert set(out["goal_index"].tolist()) == {2}
+    assert len(set(total.tolist())) == 400                       # a clamp to the edge would repeat one value
+    assert float(total.mean()) == pytest.approx(2.55, abs=0.02)  # uniform on what is left of the bin
+    assert float(total.max()) > 2.68
+
+
+def test_draw_redraws_starts_at_an_intermediate_goal():
+    # spec A15. Layout 1, bin 1 covers 0.8-1.6 m; leg 0 ends at 1.0 m, so 0.8-1.0 m is inside goal 0's radius.
+    sampler = ReturnSampler(two_route_pool(), n_envs=400)
+    sampler.probs = torch.tensor([0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=F64)
+    out = sampler.draw(torch.ones(400, dtype=torch.bool), torch.ones(400, dtype=torch.int64))
+    total = out["goal_index"] * 1.0 + out["tracker_arc"]
+    assert set(out["goal_index"].tolist()) == {1}
+    assert float(total.min()) >= 1.0 and float(total.max()) < 1.6
+    assert float(total.mean()) == pytest.approx(1.3, abs=0.03)
+
+
+def test_draw_redraws_the_bin_when_a_bin_has_no_valid_start():
+    # goal_radius 0.65: on layout 1 nothing from 2.35 m on is valid, so bin 3 (2.4-3.2 m) has no valid start.
+    # Redrawing only the position inside the same bin would never end; the bin is redrawn too.
+    sampler = ReturnSampler(two_route_pool(), n_envs=300, goal_radius=0.65)
+    assert sampler.goal_radius == 0.65
+    out = sampler.draw(torch.ones(300, dtype=torch.bool), torch.ones(300, dtype=torch.int64))
+    total = out["goal_index"] * 1.0 + out["tracker_arc"]
+    assert float(total.max()) < 2.35
+    gap = (out["pos"] - sampler.goals[torch.ones(300, dtype=torch.int64), out["goal_index"]]).norm(dim=-1)
+    assert float(gap.min()) > 0.65
+    assert set(out["goal_index"].tolist()) == {0, 1, 2}
+
+
+def test_draw_default_goal_radius_and_goals():
+    pool = two_route_pool()
+    sampler = ReturnSampler(pool, n_envs=1)
+    assert sampler.goal_radius == 0.3
+    assert sampler.goals.dtype == F64 and torch.equal(sampler.goals, pool.goals)
+
+
+def test_draw_only_rows_in_mask_are_redrawn():
+    # goal_radius 1.5 on layout 1 (1 m legs): no valid start exists at all.
+    layout = torch.ones(50, dtype=torch.int64)
+    sampler = ReturnSampler(two_route_pool(), n_envs=50, goal_radius=1.5)
+    out = sampler.draw(torch.zeros(50, dtype=torch.bool), layout)          # no row asked for: returns at once
+    assert out["pos"].shape == (50, 3)
+    mask = torch.zeros(50, dtype=torch.bool)
+    mask[7] = True
+    with pytest.raises(RuntimeError, match="no valid start"):
+        sampler.draw(mask, layout)
+    # with the default radius a mixed mask gives valid starts on the masked rows
+    sampler = ReturnSampler(two_route_pool(), n_envs=50, seed=5)
+    mask = torch.arange(50) % 2 == 0
+    out = sampler.draw(mask, layout)
+    gap = (out["pos"] - sampler.goals[layout, out["goal_index"]]).norm(dim=-1)
+    assert float(gap[mask].min()) > 0.3
+
+
+def test_draw_first_round_uses_the_same_random_numbers_as_before():
+    # rows whose first draw is valid keep exactly the value the pre-A15 sampler gave (same generator order:
+    # one multinomial, then one rand, per round).
+    layout = torch.zeros(200, dtype=torch.int64)
+    sampler = ReturnSampler(two_route_pool(), n_envs=200, seed=11)
+    generator = torch.Generator().manual_seed(11)
+    p = torch.full((200, 8), 1.0 / 8, dtype=F64)
+    bin = torch.multinomial(p, 1, generator=generator).squeeze(1)
+    u = torch.rand(200, generator=generator, dtype=F64)
+    first = (bin + u) * BIN_LEN
+    ok = (first < 6.0) & ((2.0 - first % 2.0) > 0.3)
+    out = sampler.draw(torch.ones(200, dtype=torch.bool), layout)
+    total = out["goal_index"] * 2.0 + out["tracker_arc"]
+    assert int(ok.sum()) > 120 and int((~ok).sum()) > 10
+    assert torch.allclose(total[ok], first[ok], atol=1e-12, rtol=0)
+    assert bool(((2.0 - total % 2.0) > 0.3).all()) and float(total.max()) < 5.7
 
 
 def test_sampler_state_roundtrip():
