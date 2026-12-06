@@ -900,3 +900,12 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   change of node, and the 18 new counts per seed are used as the main P-gpu runs' early points.
 - Also seen: job 60637 (same output directory as 60633, node b-19-13) was cancelled 14 s after it started;
   who submitted it and why was not confirmed. The SAME result at 8 257 536 shows it did not disturb seed 2.
+
+### Run-sheet step A: P-sim files on the cluster (2026-12-06, job 60914 on cca0cd4)
+
+- `p12r-psim.tgz` was uploaded and unpacked into `/scratch/$USER/p12r/psim/`. The load check (CPU job
+  60914, `fly_cpu.sbatch`) printed `PSIM load ok` and `FLY exit=0`: the cluster's Python loads the three
+  P-sim final saves (seeds 0, 1, 2).
+- Not pasted to Claude, so not confirmed here: the `sha256sum` line and the `ls` of `psim/train` and `psim/c`.
+- Seen in `squeue` at 14 h 18 min of run time: jobs 59881 and 59884 were no longer listed; the other seven
+  training jobs were running. Their end state (`sacct`) is pending.
