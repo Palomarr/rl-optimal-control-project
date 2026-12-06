@@ -414,6 +414,44 @@ Preview N on these 4090 times: **N = 116000** (249.9 GPU-h; N = 320000 would nee
 attached, so `probe.json` never held the N arithmetic (the `PROBE n=` log line was right). The JSON is now
 written once more at the end; test `test_main_writes_the_n_block_to_the_json` failed before the fix.
 
+**A100 probe (job 59472, `c12m85-a100-1`, NVIDIA A100-SXM4-40GB, commit 98a8d51, 52 min 45 s, 2026-12-06).**
+Measured with `--compile`, in which the actor runs **eager**: `PolicyLearner(compile=True)` sets
+`self.act = self.actor` (spec K4, disclosed deviation; compile-vs-eager cosine 0.726 / 0.901), so these times are
+the times of the configuration T16 runs.
+
+| | S-mlp | S-gru | P-gpu |
+|---|---|---|---|
+| s/iteration (feeds N) | 1.2023 | 1.2776 | 15.16 s per rollout of 98304 transitions |
+| collect, s/iteration | 0.2873 | 0.2847 | |
+| round, s (wm / policy update) | 2.290 (0.138 / 2.140) | 2.482 (0.269 / 2.201) | |
+| imagination, s (lidar / clearance) | 1.220 (0.070 / 0.795) | 1.282 (0.068 / 0.808) | |
+| scored save, s (of which scoring) | 129.6 (92.8) | 99.3 (90.4) | 108.4 |
+| GPU utilisation, mean | 33 % | 30 % | 24 % |
+| peak memory reserved, GB of 39.5 | 25.7 | 26.6 | 26.6 (2.2 allocated; cache kept from the S arms) |
+
+The A100 is 1.5-1.6x slower per iteration than the RTX 4090 preview (0.808 / 0.787) and its scored saves take
+1.4-1.8x as long. A1 on the A100: bare-MLP ratio 418, whole-forward ratio 324, threshold 10: pass.
+
+**N (recomputed locally with the current `n_saves`, which counts the final-iteration save; the cluster's `n`
+block was written by 98a8d51 with the old count and gave the same N, 247.9 GPU-h).** Times x 1.15, cap 250 GPU-h:
+**N = 75000**, 76 scored saves per run, G(N) = 248.2 GPU-h (N = 76000 needs 251.5; N = 320000 needs about 1058).
+N >= 20000, so no stop. Per run with the margin: S-mlp 31.95 h, S-gru 33.02 h, P-gpu 17.77 h.
+
+**Wall time and deadline.** `wall_h = 1.25 * max(33.02, 248.2 / min(C, 9))`: 41.3 h at C = 9 (the longest run
+binds). For T16 to end by the end of 2026-12-15, a start on 12-08 leaves 192 h, which holds for every C >= 2
+(C = 2: 155 h; C = 1: 310 h, which would miss). **C is still not confirmed against the queue**: batch 1 had only
+one GPU job at a time (the probe ran beside one CPU job and the interactive session), so the queue has shown
+nothing above 1. The limits read on 12-05 allow 9. If fewer than 2 GPU jobs run together in batch 2, N is lowered
+before T16 under E11's rule. The longest run (33.02 h) is at the about 33 h that 9 concurrent jobs can each
+request, so T16 relies on the self-resubmit, as noted below.
+
+**T13 on the A100: half done.** `cuda_checks` exit 0: bf16 GRU step finite with gradients on every parameter;
+resume on CUDA identical at load and at the end for both arms; sampler draw 4.2 ms = 1.7 % of a collect.
+`compile_tolerance` **did not run to a result**: CUDA out of memory, because the probe's own process still held
+27.1 GB of cached memory while its child process started (probe defect: the cache is not released before the
+T13 stage). This is not a tolerance failure and gives no A100 compile-vs-eager number. Owed: `compile_tolerance.py`
+alone on the A100 in job batch 2. The probe's exit code 1 comes only from this.
+
 **Concurrency (checked 2026-12-05 from the limits; not yet confirmed against the queue).** Association
 `rob_gy_6323-2026fa`, partition `c12m85-a100-1`: 200 nodes, each 1 A100 + 12 CPUs + 85 GB, exclusive, MaxTime
 unlimited, no Slurm limit on concurrent jobs. All 9 runs can be submitted at once.
