@@ -486,3 +486,21 @@ group.
 - The fine split uses the last 100 rounds as planned, but the s/iteration that feeds N comes from a separate
   window without inner timers, so the CUDA syncs do not inflate it.
 - The full-size local preview was not in the plan.
+
+## T15: smokes 1–4 and the launch gate
+
+**Job batch 2, prepared 2026-12-06 (not submitted yet; needs the user's yes, a push and `git pull` on the cluster).**
+- New script `scripts/p12r/hpc/gpu.sbatch`: one python command on `c12m85-a100-1` (the GPU twin of
+  `fly_cpu.sbatch`, default limit 30 min). Syntax-checked locally only; not yet run on the cluster.
+- T13 compile tolerance alone on the A100 (owed from T14, where it hit CUDA OOM inside the probe process):
+  `sbatch scripts/p12r/hpc/gpu.sbatch scripts/p12r/compile_tolerance.py --out /scratch/$USER/p12r/probe/compile-tolerance.json`
+- Part 1 fp32 gate on the A100 (owed before T16), same flags as the A14 re-run: `--gates
+  e1,e2,e3,e4,e5,e5h,gate3,e6 --half test --thresholds runs/phase12r/gate/fp32_thresholds.json`, output
+  `runs/phase12r/gate/float32-a100.json`. Inputs uploaded as one archive (`runs/p12r-gate-upload.tgz`, 57 MB):
+  the reference log, the thresholds file and the two phase 12 PPO checkpoints E6 flies.
+- Smoke 1: `sbatch --time=02:30:00 scripts/p12r/hpc/train.sbatch mlp 0 3000 /scratch/$USER/p12r/runs/smoke1-mlp-s0`
+  (expected about 1.0 h of iterations + 4 saves of about 3.7 min; the script stops 30 min before the limit).
+  Saves are at 0/1000/2000/2999, not the plan's 0/1000/2000/3000 (deviation, see T10/T14).
+- Smoke 4 (S-gru, same N) submitted together with smoke 1; whether both run at once is the first check of C >= 2.
+- Smoke 1 must also report the two A15 shares from `log.jsonl`: `step1_successes / sampler_starts` and
+  `step1_bonuses / sampler_starts`; either above 2 % means the sampler redraw fix goes into all arms before T16.
