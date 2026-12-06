@@ -705,3 +705,12 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   gp_mean is similar between the runs, but the success count is not: at 2999 it is 46 of 50 in one run and 2
   of 50 in the other, and it moves up and down inside each run. At 3000 iterations the success count of a
   single run is not a stable number; "seed" does not fix a run on this cluster.
+
+### Smoke files copied to local (2026-12-06)
+
+- `runs/phase12r/smoke1/` (gitignored) holds the user's download `p12r-smoke1b.tgz`, unpacked: smoke 1b and
+  smoke 3 `log.jsonl` and the four `score.json` each, smoke 1b `meta.json`, the launch gate's
+  `launch_gate.json` and `trajectories.npz` (150 arrays), and smoke 2's `launch_gate.json`. The local copies
+  give the same numbers as the sections above (logs 300 lines, scores, gate 0.9582 / 0.9901 / 0.0320).
+- Presentation label for these numbers: "smoke test (S-mlp, 3000 iterations)".
+- GPU utilisation and peak memory were not logged by the runs (`hardware.txt` is only the GPU name).
