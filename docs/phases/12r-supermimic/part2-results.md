@@ -786,3 +786,19 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
 - Not yet done: a run on a trained checkpoint and a run on the cluster.
 - Open (user decision pending): P-gpu saved only at the K1 counts, not at the early-snapshot counts of spec
   section 5, and the S `snap-NNNNNN` directories hold `actor.pt` only (no `score.json`).
+
+### P-gpu early snapshots (2026-12-06; user chose the short re-runs)
+
+- Why: the main P-gpu runs saved only at the K1 counts (`train.sbatch` passes only those to `--save-at`), so
+  prediction 3 had no P-gpu point between 98 304 and 4 128 768 transitions.
+- What was run: one extra P-gpu run per seed through `gpu.sbatch`, same trainer and pools, no code change, on
+  cluster commit cca0cd4: `-m dreamnav.supermimic.ppo_gpu --seed S --max-transitions 8257536 --out
+  /scratch/$USER/p12r/runs/ppo-snap-sS --save-at <(it + 1) * 4096 for it = 0, 100, ..., 2000>`, which gives 21
+  saves at rollout boundaries from 98 304 to 8 257 536 transitions.
+- Jobs: 60385 (seed 0, 42:00, node b-19-100), 60386 (seed 1, 43:08, b-19-153), 60387 (seed 2, TIMEOUT at the
+  45:00 limit with 18 of 21 saves, last 6 979 584, b-19-77). Claude's estimate of 25 to 30 minutes was too
+  low. Seed 2 continued with the same line plus `--resume` as job 60633 (20:00 limit, node b-19-15).
+- Validity check (`cmp` of `score.json` against the main run `ppo-sS` at the three counts both runs save,
+  98 304 / 4 128 768 / 8 257 536): seed 0 SAME at all three, seed 1 SAME at all three, seed 2 SAME at the
+  first two; its third did not exist yet when checked.
+- Result for seed 2 after the resume: pending.
