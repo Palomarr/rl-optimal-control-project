@@ -208,6 +208,28 @@ Linear/LayerNorm/GELU. Equivalent. (2) `_last_episode_starts` not restored: SB3'
 `episode_starts[step + 1]` and the `dones` argument only, and `ppo.py` never reads `episode_starts`, so row 0 of
 a rollout is unused. Equivalent.
 
+**Sim-hook tests on another machine (2026-12-06).** Cluster test job 59484 (CPU partition `n2c48m24`, commit
+98a8d51): 2 failed / 156 passed, both in `tests/test_sm_sim_hook.py`, both bit-exact compares.
+- `test_sim_reset_uses_sampler` compared a batch-of-1 recomputation of the subgoal with the sim's batched value
+  by `torch.equal`; the difference seen was 6.6e-20. Now `allclose(atol=1e-6)` (abeed97).
+- `test_sim_identical_without_sampler` compares a 300-step rollout with a golden recorded on the 4090 box
+  (`tests/golden/sm_sim_hook.pt`; fingerprint = CPU model and torch version in `sm_sim_hook.platform`). The
+  diagnosis "rounding differs between CPUs" is **inferred, not yet measured**: `scripts/p12r/golden_drift.py`
+  prints the first differing step, the size there and the growth, and has not yet run on the cluster. Rounding
+  drift must start near 1e-16 (fp64 state) and grow gradually; a larger first difference or a one-step jump is a
+  bug. Local self-check of the script: 0 difference unnudged; a start moved by 1 / 1000 fp64 ulps gives reward
+  differences of 2.2e-15 / 2.2e-12 that do not grow over 300 steps, and identical fp32 observations.
+- The compare is not skipped on another machine (abeed97 skipped it; replaced on the user's review): on the
+  recording fingerprint it stays bit-exact over all 300 steps and the end state; on any other fingerprint the
+  first 20 steps are compared, flags equal and `obs` / `policy_obs` / `reward` within 1e-5. Validation: a start
+  moved by 1e-13 m passes, a start moved by 1e-4 m fails, a flipped episode-end flag fails; mutants killed 4 of 4
+  (skip instead of compare; tolerance 1.0; flags not compared; tolerance 1e-3). The first mutant survived the
+  first version of the test (a skip inside the wrapped call was reported as skipped) and the test was tightened.
+- **Limit of the 20-step window:** the golden rollout's first episode end is at step 100, so on another machine
+  the window covers the first reset and the step path, not an in-rollout reset; the hook's reset path is covered
+  there only by `test_sim_reset_uses_sampler` and `test_reset_rows_override_fields`. Whether the window can
+  reach past step 107 at 1e-5 is decided from the cluster drift numbers.
+
 ## T11: runner, checkpoints, resume, in-job scoring (`dreamnav/supermimic/runner.py`)
 
 **Result.** `tests/test_sm_runner.py`: 18 passed. 25/26 mutants killed (`scripts/p12r/p2t11_mutants.sh`: the
@@ -409,6 +431,16 @@ group.
   save).
 - With the preview times the longest run (32.6 h) is close to the 33 h that 9 concurrent jobs can each request,
   so T16 would rely on the self-resubmit.
+- **Reproducibility (2026-12-06).** A run is bit-reproducible only on one node type: rounding differs between
+  CPUs and GPUs (the sim-hook golden in T10; T13 measures the same for compile vs eager). `train.sbatch` therefore
+  records the first job's partition in `OUT/partition.txt`, refuses a job for that `OUT` on any other partition
+  (exit 2) and passes `--partition` on every self-resubmit; it also logs GPU and CPU model and prints a warning
+  if they change inside the partition. Checked in isolation: first job records, same partition passes, another
+  partition is refused, a missing `SLURM_JOB_PARTITION` stops the script. Not yet run on the cluster.
+- **Part 1 fp32 gates on the A100 (owed before T16).** The fp32 equivalence gates (`scripts/p12r/gate.sh
+  float32`, A11 thresholds) were run only on the RTX 4090. They are tolerance gates, so a pass is expected, but
+  the nine runs depend on the A100. One fp32 gate run on `c12m85-a100-1` is added to job batch 2; it needs
+  `runs/phase12r/gate-ref/log.npz` (54 MB) and `runs/phase12r/gate/fp32_thresholds.json` copied to the cluster.
 
 **Deviations from the plan.**
 - `probe.sbatch` is a third script the plan did not list; the pools are built inside the GPU job (35 s locally)

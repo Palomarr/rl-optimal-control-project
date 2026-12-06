@@ -36,6 +36,15 @@ SECS=$(limit_s "$TL")
 [ -n "$SECS" ] && [ "$SECS" -gt 3600 ] || { echo "TRAIN refused: time limit '$TL' is not a time above 1 h"; exit 2; }
 WALL=$((SECS - 1800))
 mkdir -p "$OUT"
+# A run is bit-reproducible only on one node type (rounding differs between CPUs and GPUs), so every job of a run,
+# the self-resubmitted ones included, stays on the partition of its first job, recorded in OUT/partition.txt.
+PART=${SLURM_JOB_PARTITION:?}
+if [ -f "$OUT/partition.txt" ]; then
+  FIRST=$(cat "$OUT/partition.txt")
+  [ "$FIRST" = "$PART" ] || { echo "TRAIN refused: $OUT was started on partition '$FIRST', this job is on '$PART'"; exit 2; }
+else
+  echo "$PART" > "$OUT/partition.txt"
+fi
 progress() {  # iterations (S arms) or transitions (ppo) reached so far; 0 before the first save
   if [ "$ARM" = ppo ]; then
     cat "$OUT"/ckpt-*/training.json 2>/dev/null | python3 -c '
@@ -50,6 +59,12 @@ print(max(t) if t else 0)'
 }
 echo "TRAIN arm=$ARM seed=$SEED N=$N out=$OUT limit=$TL wall_limit_s=$WALL commit=$(git -C "$REPO" rev-parse HEAD)"
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader | sed 's/^/TRAIN gpu /'
+HW="$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1) | $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ *//')"
+echo "TRAIN partition=$PART node=$(hostname) hardware: $HW"
+if [ -f "$OUT/hardware.txt" ] && [ "$(cat "$OUT/hardware.txt")" != "$HW" ]; then
+  echo "TRAIN WARNING hardware changed within the partition (first job: $(cat "$OUT/hardware.txt")): this run is no longer bit-reproducible"
+fi
+[ -f "$OUT/hardware.txt" ] || echo "$HW" > "$OUT/hardware.txt"
 BEFORE=$(progress)
 echo "TRAIN progress before: $BEFORE"
 if [ "$ARM" = ppo ]; then
@@ -70,7 +85,7 @@ echo "TRAIN exit=$RC progress after: $AFTER target: $TARGET"
 if [ "$AFTER" -ge "$TARGET" ] 2>/dev/null; then
   echo "TRAIN done"
 elif [ "$RC" -eq 0 ] && [ "$AFTER" -gt "$BEFORE" ] && [ "${P12R_RESUB:-0}" -lt "${P12R_MAX_RESUB:-8}" ]; then
-  cd "$REPO" && sbatch --time="$TL" --export=ALL,P12R_RESUB=$(( ${P12R_RESUB:-0} + 1 )) \
+  cd "$REPO" && sbatch --time="$TL" --partition="$PART" --export=ALL,P12R_RESUB=$(( ${P12R_RESUB:-0} + 1 )) \
     scripts/p12r/hpc/train.sbatch "$ARM" "$SEED" "$N" "$OUT" | sed 's/^/TRAIN resubmitted: /'
 else
   echo "TRAIN STOPPED unfinished (exit $RC, no progress or resubmit cap): not resubmitted"

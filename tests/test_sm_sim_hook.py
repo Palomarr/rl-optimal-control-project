@@ -1,5 +1,6 @@
 import os
 import platform
+import sys
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,11 @@ from dreamnav.gpusim.subgoal import batched_subgoal
 GOLDEN = Path(__file__).parent / "golden" / "sm_sim_hook.pt"
 GOLDEN_PLATFORM = GOLDEN.with_suffix(".platform")
 F64 = torch.float64
+# On a machine other than the one that recorded the golden, the rollout is compared within CLOSE_ATOL over its
+# first CLOSE_STEPS steps: rounding differs between CPUs, and that drift is still far below CLOSE_ATOL there.
+CLOSE_STEPS = 20
+CLOSE_ATOL = 1e-5
+SERIES = ("obs", "policy_obs", "reward", "terminated", "truncated")
 
 
 class StubSampler:
@@ -28,13 +34,15 @@ class StubSampler:
                 "tracker_arc": torch.full((self.n,), 0.4, dtype=F64)}
 
 
-def _rollout():
+def _rollout(steps=300, after_reset=None):
     sim = GpuSim(tiny_pool(), 8, "cpu", seed=5)
     sim.reset()
+    if after_reset is not None:
+        after_reset(sim)
     generator = torch.Generator().manual_seed(11)
-    keys = ("obs", "policy_obs", "reward", "terminated", "truncated")
+    keys = SERIES
     out = {k: [] for k in keys}
-    for _ in range(300):
+    for _ in range(steps):
         action = torch.rand(8, 4, generator=generator) * 2.0 - 1.0
         obs, policy_obs, reward, terminated, truncated, _ = sim.step(action)
         for k, v in zip(keys, (obs, policy_obs, reward, terminated, truncated), strict=True):
@@ -56,22 +64,78 @@ def _fingerprint():
     return f"{cpu} | torch {torch.__version__}"
 
 
+def _assert_exact(out, golden):
+    assert set(out) == set(golden)
+    for k in golden:
+        assert out[k].dtype == golden[k].dtype, k
+        assert torch.equal(out[k], golden[k]), k
+
+
+def _assert_close(out, golden, steps=CLOSE_STEPS, atol=CLOSE_ATOL):
+    """The first `steps` steps of the rollout against the golden: flags equal, numbers within `atol`."""
+    for k in SERIES:
+        a, b = out[k][:steps], golden[k][:steps]
+        assert a.shape == b.shape and a.shape[0] == steps, k
+        assert a.dtype == b.dtype, k
+        if a.dtype == torch.bool:
+            assert torch.equal(a, b), k
+        else:
+            worst = (a.double() - b.double()).abs().max().item()
+            assert worst <= atol, (k, worst)
+
+
+def _nudge(amount):
+    def after_reset(sim):
+        sim.rigid.pos.add_(amount)
+    return after_reset
+
+
 def test_sim_identical_without_sampler():
     if os.environ.get("P12R_WRITE_GOLDEN") == "1":
         GOLDEN_PLATFORM.write_text(_fingerprint() + chr(10), encoding="utf-8")
     recorded = GOLDEN_PLATFORM.read_text(encoding="utf-8").strip()
     if recorded != _fingerprint():
-        pytest.skip(f"golden recorded on [{recorded}], this is [{_fingerprint()}]: bit-exact compare not portable")
+        # another CPU or torch build rounds differently: no bit-exact compare, the tolerance one instead
+        _assert_close(_rollout(CLOSE_STEPS), torch.load(GOLDEN, weights_only=True))
+        return
     out = _rollout()
     if os.environ.get("P12R_WRITE_GOLDEN") == "1":
         GOLDEN.parent.mkdir(exist_ok=True)
         torch.save(out, GOLDEN)
     golden = torch.load(GOLDEN, weights_only=True)
     assert int((golden["terminated"] | golden["truncated"]).sum()) >= 3
-    assert set(out) == set(golden)
-    for k in golden:
-        assert out[k].dtype == golden[k].dtype, k
-        assert torch.equal(out[k], golden[k]), k
+    _assert_exact(out, golden)
+
+
+def test_sim_close_compare_runs_on_another_machine(monkeypatch):
+    """The branch a machine with another fingerprint takes: it must compare, not skip, and pass on this code."""
+    seen = []
+    monkeypatch.setattr(sys.modules[__name__], "_fingerprint", lambda: "another machine")
+    monkeypatch.setattr(sys.modules[__name__], "_assert_close", lambda out, golden: seen.append(len(out["obs"])))
+    monkeypatch.setattr(sys.modules[__name__], "_assert_exact", lambda out, golden: seen.append("exact"))
+    monkeypatch.delenv("P12R_WRITE_GOLDEN", raising=False)
+    try:
+        test_sim_identical_without_sampler()
+    except pytest.skip.Exception:
+        pytest.fail("another machine skipped the golden compare instead of running the tolerance one")
+    assert seen == [CLOSE_STEPS]
+
+
+def test_sim_close_compare_passes_rounding_and_fails_a_moved_start():
+    golden = torch.load(GOLDEN, weights_only=True)
+    _assert_close(_rollout(CLOSE_STEPS), golden)
+    # known-good: a start moved by rounding size (1e-13 m, far above one fp64 ulp) still passes
+    rounded = _rollout(CLOSE_STEPS, _nudge(1e-13))
+    assert not torch.equal(rounded["reward"], golden["reward"][:CLOSE_STEPS])
+    _assert_close(rounded, golden)
+    # known-bad: a start moved by 0.1 mm, far less than any sampler draw would move it, fails
+    with pytest.raises(AssertionError):
+        _assert_close(_rollout(CLOSE_STEPS, _nudge(1e-4)), golden)
+    # known-bad: a flipped episode-end flag fails
+    flipped = {k: v.clone() for k, v in _rollout(CLOSE_STEPS).items()}
+    flipped["terminated"][3, 0] = True
+    with pytest.raises(AssertionError):
+        _assert_close(flipped, golden)
 
 
 def test_sim_has_no_sampler_by_default():
