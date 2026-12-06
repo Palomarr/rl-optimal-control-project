@@ -743,4 +743,11 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   are 28.5 h of training wall for S-gru and 26.0 h for S-mlp; `wall_s` leaves out start-up, scoring and
   saving (86 s of the first 1235 s in `mlp-s0`, one save included), which the 76 saves add on top. Both
   are inside the 34 h and 33 h limits if the rate holds; whether it holds late in the run is not measured.
+- Rate reading at job time 9 h 24 min 17 s (33 857 s), all nine running. Iteration, training-wall seconds per
+  iteration since 500, and job seconds per iteration counting everything (job time / iteration):
+  `mlp-s0` 25 300, 1.220, 1.338; `gru-s0` 23 340, 1.334, 1.451; `gru-s1` 24 700, 1.261, 1.371;
+  `gru-s2` 24 160, 1.283, 1.401. The rate did not slow against the 20-minute reading. Projected total at the
+  all-in rate: `mlp-s0` 27.9 h (limit 33 h), `gru-s0` 30.2 h, `gru-s1` 28.6 h, `gru-s2` 29.2 h (limit 34 h).
+  Time outside training is 2823 s in `mlp-s0` (about 8 % of the job time). `mlp-s1`, `mlp-s2` and the P-gpu
+  runs were not read.
 - Results: pending.
