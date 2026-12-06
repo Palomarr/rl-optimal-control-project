@@ -730,4 +730,11 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
 - Not covered by the smokes: the P-gpu arm (`ppo`) runs through `train.sbatch` on the cluster for the first
   time in this batch. Early check at 5 min 40 s: all nine running, no error line; each P-gpu run wrote its
   first checkpoint `ckpt-000000098304`; `mlp-s0` and `gru-s0` hold `ckpt-000000`, `log.jsonl`, `resume.pt`.
-- P-gpu speed against the 17.77 h estimate (from checkpoint times) and the results: pending.
+- Pace reading 19 min after the start (09:28:24 to 09:47:29 cluster time), all nine running:
+  - `ppo-s0`: `ckpt-000000098304` at 09:31:52, `ckpt-000004128768` at 09:42:46 = 4 030 464 transitions in
+    654 s, about 6160 per second (the interval includes one scoring pass). 307.2 M transitions at that rate
+    is about 13.9 h, inside the 17.77 h estimate and the 19 h limit. Only seed 0 was read.
+  - `mlp-s0`: iteration 730 at training wall 1061 s; `gru-s0`: iteration 690 at 1093 s (1.45 and 1.58 s per
+    iteration including start-up; the smoke's first 130 iterations took 323 s against 1.23 s per iteration
+    later). Steady rate not yet measured in these runs; the S-gru margin to its 34 h limit is the thin one.
+- Results: pending.
