@@ -787,6 +787,24 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
 - Open (user decision pending): P-gpu saved only at the K1 counts, not at the early-snapshot counts of spec
   section 5, and the S `snap-NNNNNN` directories hold `actor.pt` only (no `score.json`).
 
+### Snapshot scoring tool `scripts/p12r/score_snaps.py` (2026-12-06, commit 9569c48)
+
+- What it does: an S run writes only `actor.pt` at its early snapshot points (`snap-NNNNNN`). This tool scores
+  each such actor in the GPU simulator on C the way the run scores a K1 save (`runner.score_actor`, the
+  challenge config, the run's own dtype and actor widths, the score pool) and writes `score.json` beside it
+  in the K1 format. A snapshot that already has `score.json` is skipped, so a killed job continues where it
+  stopped. `--verify N` writes nothing: it scores the first N K1 saves again and exits 0 only if every result
+  is identical to the `score.json` the run wrote.
+- Who wrote it: local Qwen from a block with literal code; the file is identical to the block. The red tests
+  were written by Claude first.
+- Checks: `tests/test_sm_score_snaps.py` 20 passed (19 written before the delegation, 1 assertion added after
+  the mutation battery); mutation battery 45 of 45 killed (44 of 46 before: a `--verify` that overwrote the
+  stored score survived and now has an assertion; one mutant, dropping the is-a-directory test, is equivalent
+  and was removed); ruff clean; full local suite 1236 passed (run twice on 9569c48).
+- Not yet done: a run on the cluster and on a trained run. The first cluster step is the known-good check
+  `--verify 2` on one S run (it must print `VERIFY 2/2 identical`); only then are the snapshots of the six S
+  runs scored (18 per run).
+
 ### P-gpu early snapshots (2026-12-06; user chose the short re-runs)
 
 - Why: the main P-gpu runs saved only at the K1 counts (`train.sbatch` passes only those to `--save-at`), so
