@@ -647,3 +647,16 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
 - Pushed to the fork as cca0cd4 (user's yes, 2026-12-06); the cluster repo was pulled to cca0cd4. Submitted on
   it: job 59719 = smoke 1 re-run on the fixed sampler (`smoke1b-mlp-s0`), job 59720 = smoke 3, first half
   (`smoke3-mlp-s0`; to be cancelled once `ckpt-001000` exists, then resubmitted). Results: pending.
+
+### Smoke 1 re-run and smoke 3 in progress (2026-12-06, jobs 59719 / 59720 / 59773 on cca0cd4)
+
+- Local full suite on cc645d5 (docs-only after cca0cd4): 1195 passed.
+- Smoke 1b early reading (iteration 130, not final): 514 sampler starts, step-1 success share 0.00 %, step-1
+  bonus share 0.19 % (1 start); no gap, no non-finite value. Speed between two readings: 90 iterations in
+  111 s = 1.23 s per iteration (the first 130 iterations took 323 s, start-up included).
+- Smoke 3 first half, job 59720: cancelled by the user after `ckpt-001000` held `score.json` (snapshots 100 to
+  900 present). Second half: job 59773, same command, same hardware string (no hardware warning), prints
+  `TRAIN progress before: 1001`. Still owed: reaches 3000, `log.jsonl` has no gap and no duplicate.
+- Two submissions that never trained, both cancelled: 59738 (submitted while 59720 was still running, cancelled
+  after 38 s, no output file; the 59720 log had no gap at iteration 220 afterwards) and 59772 (state "user env
+  retrieval failed requeued held").
