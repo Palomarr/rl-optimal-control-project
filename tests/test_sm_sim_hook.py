@@ -1,6 +1,8 @@
 import os
+import platform
 from pathlib import Path
 
+import pytest
 import torch
 from sm_fixtures import tiny_pool
 
@@ -8,6 +10,7 @@ from dreamnav.gpusim.sim import GpuSim
 from dreamnav.gpusim.subgoal import batched_subgoal
 
 GOLDEN = Path(__file__).parent / "golden" / "sm_sim_hook.pt"
+GOLDEN_PLATFORM = GOLDEN.with_suffix(".platform")
 F64 = torch.float64
 
 
@@ -42,7 +45,23 @@ def _rollout():
     return out
 
 
+def _fingerprint():
+    """CPU model and torch version: a bit-exact golden only holds on the machine that recorded it."""
+    cpu = platform.processor()
+    try:
+        with open("/proc/cpuinfo", encoding="utf-8") as f:
+            cpu = next((x.split(":", 1)[1].strip() for x in f if x.startswith("model name")), cpu)
+    except OSError:
+        pass
+    return f"{cpu} | torch {torch.__version__}"
+
+
 def test_sim_identical_without_sampler():
+    if os.environ.get("P12R_WRITE_GOLDEN") == "1":
+        GOLDEN_PLATFORM.write_text(_fingerprint() + chr(10), encoding="utf-8")
+    recorded = GOLDEN_PLATFORM.read_text(encoding="utf-8").strip()
+    if recorded != _fingerprint():
+        pytest.skip(f"golden recorded on [{recorded}], this is [{_fingerprint()}]: bit-exact compare not portable")
     out = _rollout()
     if os.environ.get("P12R_WRITE_GOLDEN") == "1":
         GOLDEN.parent.mkdir(exist_ok=True)
@@ -105,7 +124,8 @@ def test_sim_reset_uses_sampler():
     point, _ = batched_subgoal(pool.paths[:1, 1], pool.goals[:1, 1], pos[2:3], torch.tensor([0.4], dtype=F64))
     expected = (point - pos[2:3]).to(torch.float32)[0]
     assert torch.allclose(expected, torch.tensor([0.8, 0.0, 0.0]), atol=1e-6)
-    assert torch.equal(policy_obs[2, 41:44], expected)
+    # not torch.equal: the batch-of-1 recomputation rounds differently from the sim on some CPUs (6.6e-20 seen)
+    assert torch.allclose(policy_obs[2, 41:44], expected, rtol=0.0, atol=1e-6)
 
 
 def test_sim_reset_call_ignores_sampler():
