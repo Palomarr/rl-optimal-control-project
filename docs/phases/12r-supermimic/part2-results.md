@@ -801,4 +801,9 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
 - Validity check (`cmp` of `score.json` against the main run `ppo-sS` at the three counts both runs save,
   98 304 / 4 128 768 / 8 257 536): seed 0 SAME at all three, seed 1 SAME at all three, seed 2 SAME at the
   first two; its third did not exist yet when checked.
-- Result for seed 2 after the resume: pending.
+- Result for seed 2 after the resume: job 60633 ended with `GPU exit=0`, 21 of 21 saves, and its
+  8 257 536 `score.json` is SAME as the main run's. So all nine comparisons are SAME and there are 63 saves
+  (21 per seed): the re-runs reproduce the main runs at every count both save, across the resume and the
+  change of node, and the 18 new counts per seed are used as the main P-gpu runs' early points.
+- Also seen: job 60637 (same output directory as 60633, node b-19-13) was cancelled 14 s after it started;
+  who submitted it and why was not confirmed. The SAME result at 8 257 536 shows it did not disturb seed 2.
