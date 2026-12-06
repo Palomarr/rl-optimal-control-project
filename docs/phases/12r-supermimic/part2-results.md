@@ -660,3 +660,26 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
 - Two submissions that never trained, both cancelled: 59738 (submitted while 59720 was still running, cancelled
   after 38 s, no output file; the 59720 log had no gap at iteration 220 afterwards) and 59772 (state "user env
   retrieval failed requeued held").
+
+### Smoke 1b, smoke 2, smoke 3 results (2026-12-06, on cca0cd4, fixed sampler)
+
+- **Smoke 1b (S-mlp, job 59719): reached 3000** (`TRAIN exit=0 progress after: 3000 target: 3000`, `TRAIN done`).
+  `ckpt-000000/001000/002000/002999` present, snapshots every 100 to 1900. `log.jsonl`: 300 lines, 0 to 2990,
+  no gap, no duplicate, no non-finite value. Training wall 3920 s (1.31 s per iteration), 1194 rounds,
+  156 499 968 imagined steps; episodes 45614 = 40521 success / 1116 collision / 3977 timeout.
+- **A15 shares after the fix.** Smoke 1b: step-1 success 0.01 %, step-1 bonus 0.09 % of 45613 starts. Smoke 3:
+  0.01 % and 0.13 % of 47885 starts. Before the fix: 2.09 % and 6.11 %. Both are below the 2 % line.
+- **Smoke 2 (job 59866, CPU): PASS.** Course 1350000 with `smoke1b-mlp-s0/ckpt-002999`: gp 1.0000 in PyBullet
+  and 1.0000 in the GPU sim, outcome agrees, recheck max_abs 0.0 (limit 1e-9), `FLY exit=0`. First run of
+  `launch_gate.py` on a trained checkpoint and on the cluster.
+- **Smoke 3 (jobs 59720 then 59773): PASS on the stated checks.** Resumed at 1001, reached 3000, `log.jsonl`
+  300 lines, 0 to 2990, no gap, no duplicate, no non-finite value; four checkpoints present. Training wall
+  4096 s; episodes 47889 = 43185 / 1095 / 3609.
+- **Observation, not yet explained:** smoke 1b and smoke 3 are the same arm, seed, commit and command, yet
+  their episode counts differ (45614 vs 47889). Resume bit-identity is pinned on CPU only. Whether the two runs
+  agree up to iteration 1000 (then the resume changes the run) or differ from the start (then two A100 nodes
+  are not bit-identical) is being checked from the two logs. Result: pending.
+- Launch gate: job 59867 was held ("user env retrieval failed requeued held") and cancelled; resubmitted as
+  59873. Result: pending.
+- Still to read: `score.json` gp_mean of the four smoke 1b checkpoints (only `ckpt-000000` seen: gp_mean 0.082,
+  50 of 50 collision, the untrained actor).
