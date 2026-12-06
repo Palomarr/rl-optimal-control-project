@@ -683,3 +683,25 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   59873. Result: pending.
 - Still to read: `score.json` gp_mean of the four smoke 1b checkpoints (only `ckpt-000000` seen: gp_mean 0.082,
   50 of 50 collision, the untrained actor).
+
+### Launch gate and the same-seed comparison (2026-12-06)
+
+- **Launch gate (job 59873, CPU, `smoke1b-mlp-s0/ckpt-002999`, 50 C courses): PASS.** mean gp PyBullet 0.9582,
+  GPU sim 0.9901, abs diff 0.0320 (limit 0.05); recheck max_abs 0.0 (limit 1e-9); outcomes agree on 42 of 50
+  courses; `FLY exit=0`.
+- **Same-seed comparison, smoke 1b vs smoke 3 (answers the observation above).** The two logs are equal at
+  iterations 0 and 10 and differ from iteration 20 on (298 of 300 lines), long before the kill at 1000. So the
+  difference is not caused by the resume: two jobs with the same seed on two A100 nodes are not bit-identical.
+  This comparison cannot show whether a resume on the GPU is bit-identical (that stays pinned on CPU only).
+- **Scores of the two same-seed runs (GPU sim, 50 C courses, success / collision / timeout):**
+
+  | checkpoint | smoke 1b gp_mean | smoke 1b outcomes | smoke 3 gp_mean | smoke 3 outcomes |
+  |---|---|---|---|---|
+  | 000000 | 0.0819 | 0 / 50 / 0 | 0.0819 | 0 / 50 / 0 |
+  | 001000 | 0.9478 | 37 / 0 / 13 | 0.8795 | 17 / 1 / 32 |
+  | 002000 | 0.9015 | 22 / 0 / 28 | 0.9554 | 42 / 2 / 6 |
+  | 002999 | 0.9901 | 46 / 1 / 3 | 0.9460 | 2 / 0 / 48 |
+
+  gp_mean is similar between the runs, but the success count is not: at 2999 it is 46 of 50 in one run and 2
+  of 50 in the other, and it moves up and down inside each run. At 3000 iterations the success count of a
+  single run is not a stable number; "seed" does not fix a run on this cluster.
