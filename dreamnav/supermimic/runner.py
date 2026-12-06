@@ -204,7 +204,7 @@ class Runner:
             self.iteration = it + 1
             if it % 10 == 0:
                 self._log(it)
-            if it % cfg.save_interval == 0:
+            if it % cfg.save_interval == 0 or it + 1 == cfg.max_iterations:  # the last iteration is always scored
                 self.save(it)
             if it % cfg.snapshot_interval == 0 and it <= cfg.snapshot_until and it % cfg.save_interval != 0:
                 d = self.out / f"snap-{it:06d}"

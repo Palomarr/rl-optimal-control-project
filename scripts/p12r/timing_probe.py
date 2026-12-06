@@ -51,14 +51,20 @@ TINY = {"n_envs": 64, "iterations": 60, "fine_rounds": 8, "layouts": 4, "score_l
 
 
 # ------------------------------------------------------------------ N arithmetic
+def n_saves(n: int) -> int:
+    """Scored saves of one run of n iterations: at it % 1000 == 0 and at the last iteration, n - 1."""
+    n = int(n)
+    return len(set(range(0, n, SAVE_EVERY)) | ({n - 1} if n > 0 else set()))
+
+
 def gpu_hours(n: int, t: dict, margin: float = MARGIN) -> float:
     """GPU-hours of the 9 runs (3 seeds x S-mlp, S-gru, P-gpu) at N iterations; every time carries `margin`.
 
     t: seconds per iteration (mlp_iter, gru_iter), per P-gpu rollout of 24 * 4096 transitions (ppo_rollout) and per
-    scored save (mlp_save, gru_save, ppo_save). Each run saves every 1000 iterations; P-gpu flies N * 4096 transitions.
+    scored save (mlp_save, gru_save, ppo_save). Each run saves every 1000 iterations and at its end; P-gpu flies N * 4096 transitions.
     """
     n = int(n)
-    saves = -(-n // SAVE_EVERY)
+    saves = n_saves(n)
     rollouts = -(-n // PPO_STEPS)
     per_seed = (n * (t["mlp_iter"] + t["gru_iter"]) + rollouts * t["ppo_rollout"]
                 + saves * (t["mlp_save"] + t["gru_save"] + t["ppo_save"]))
@@ -382,10 +388,10 @@ def n_table(result) -> dict:
     n = solve_n(t)
     return {"times": t, "margin": MARGIN, "cap_gpu_h": CAP_GPU_H, "n": n, "gpu_hours_at_n": gpu_hours(n, t),
             "gpu_hours_at_cap": gpu_hours(N_CAP, t), "gpu_hours_at_min": gpu_hours(N_MIN, t),
-            "per_run_hours_at_n": {"mlp": MARGIN * (n * t["mlp_iter"] + n / SAVE_EVERY * t["mlp_save"]) / 3600,
-                                   "gru": MARGIN * (n * t["gru_iter"] + n / SAVE_EVERY * t["gru_save"]) / 3600,
+            "per_run_hours_at_n": {"mlp": MARGIN * (n * t["mlp_iter"] + n_saves(n) * t["mlp_save"]) / 3600,
+                                   "gru": MARGIN * (n * t["gru_iter"] + n_saves(n) * t["gru_save"]) / 3600,
                                    "ppo": MARGIN * (n / PPO_STEPS * t["ppo_rollout"]
-                                                    + n / SAVE_EVERY * t["ppo_save"]) / 3600},
+                                                    + n_saves(n) * t["ppo_save"]) / 3600},
             "below_min": bool(n < N_MIN)}
 
 

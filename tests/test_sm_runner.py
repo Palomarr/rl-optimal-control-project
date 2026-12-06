@@ -276,6 +276,19 @@ def test_scoring_does_not_change_training(tmp_path):
     assert diff(ends[0], ends[1]) == []
 
 
+def test_final_iteration_is_saved(tmp_path):
+    r = make(tmp_path, max_iterations=24, score_pool=tiny_pool())
+    r.run()
+    out = tmp_path / "run"
+    assert sorted(p.name for p in out.iterdir() if p.name.startswith("ckpt-")) == [
+        "ckpt-000000", "ckpt-000020", "ckpt-000023"]
+    d = out / "ckpt-000023"
+    assert {"wm.pt", "actor.pt", "critic.pt", "meta.json", "score.json"} <= {p.name for p in d.iterdir()}
+    meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+    assert (meta["iteration"], meta["transitions"]) == (23, 24 * 8)
+    assert diff(torch.load(d / "actor.pt", weights_only=True), r.actor.state_dict()) == []
+
+
 def test_resume_bit_identical(tmp_path):
     a = make(tmp_path, "a", pool=two_route_pool(), max_iterations=30, **W3)
     a.run()
@@ -288,7 +301,10 @@ def test_resume_bit_identical(tmp_path):
     assert c.iteration == 17 and c.cfg.max_iterations == 30 and c.cfg.dyn_hidden == (16, 16, 16)
     assert diff(snapshot(b), snapshot(c)) == []
     c.run()
-    assert diff(snapshot(a), snapshot(c)) == []
+    # b ended at iteration 16, so it saved and scored there and drew one held-out batch that a never drew.
+    # heldout_gen feeds only that diagnostic batch; every other field must match bit for bit.
+    # test_resume_from_periodic_save covers the same-N resume, where heldout_gen matches too.
+    assert diff(snapshot(a), snapshot(c)) == ["/heldout_gen"]
     assert c.stats == a.stats
 
 

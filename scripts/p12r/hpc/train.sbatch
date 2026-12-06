@@ -53,9 +53,10 @@ nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader | 
 BEFORE=$(progress)
 echo "TRAIN progress before: $BEFORE"
 if [ "$ARM" = ppo ]; then
-  # S saves at iteration it (it % 1000 == 0) hold (it + 1) * 4096 transitions; P-gpu saves at the same counts
-  SAVE_AT=$(python3 -c "print(','.join(str((i + 1) * 4096) for i in range(0, $N, 1000)))")
-  TARGET=$(python3 -c "print(-(-(($N - 1) // 1000 * 1000 + 1) * 4096 // 98304) * 98304)")   # the last save
+  # S saves at iteration it (it % 1000 == 0, and the last one, N - 1) hold (it + 1) * 4096 transitions; P-gpu
+  # saves at the same counts
+  SAVE_AT=$(python3 -c "print(','.join(str((i + 1) * 4096) for i in sorted(set(range(0, $N, 1000)) | {$N - 1})))")
+  TARGET=$(python3 -c "print(-(-$N * 4096 // 98304) * 98304)")   # the last save = the end of the run
   py -m dreamnav.supermimic.ppo_gpu --seed "$SEED" --max-transitions $((N * 4096)) --out "$OUT" \
     --save-at "$SAVE_AT" --resume --pool "$POOLS/train.pt" --score-pool "$POOLS/score.pt"
 else

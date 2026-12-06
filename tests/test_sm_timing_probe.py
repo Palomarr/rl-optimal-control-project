@@ -22,12 +22,17 @@ TIMES = {"mlp_iter": 0.5, "gru_iter": 0.7, "ppo_rollout": 2.4, "mlp_save": 30.0,
 
 def test_gpu_hours_arithmetic():
     tp = load()
-    # N = 24000: 24 saves per run, 1000 P-gpu rollouts (24000 * 4096 transitions / (24 * 4096))
-    per_seed = 24000 * (0.5 + 0.7) + 1000 * 2.4 + 24 * (30.0 + 40.0 + 20.0)
+    # saves: every 1000 iterations from 0, plus the last iteration (n - 1)
+    assert [tp.n_saves(k) for k in (0, 1, 2, 1000, 1001, 1002, 3000, 24000)] == [0, 1, 2, 2, 2, 3, 4, 25]
+    # N = 24000: 25 saves per run, 1000 P-gpu rollouts (24000 * 4096 transitions / (24 * 4096))
+    per_seed = 24000 * (0.5 + 0.7) + 1000 * 2.4 + 25 * (30.0 + 40.0 + 20.0)
     assert tp.gpu_hours(24000, TIMES) == pytest.approx(3 * 1.15 * per_seed / 3600)
     assert tp.gpu_hours(24000, TIMES, margin=1.0) == pytest.approx(3 * per_seed / 3600)
-    more = 24001 * (0.5 + 0.7) + 1001 * 2.4 + 25 * (30.0 + 40.0 + 20.0)                  # ceil: one more of each
-    assert tp.gpu_hours(24001, TIMES, margin=1.0) == pytest.approx(3 * more / 3600)
+    more = 24002 * (0.5 + 0.7) + 1001 * 2.4 + 26 * (30.0 + 40.0 + 20.0)                  # one more rollout and save
+    assert tp.gpu_hours(24002, TIMES, margin=1.0) == pytest.approx(3 * more / 3600)
+    assert tp.n_table({"arms": {"mlp": {"s_per_iteration": 0.5, "save_s": 30.0}, "gru": {"s_per_iteration": 0.7, "save_s": 40.0}},
+                       "ppo": {"s_per_rollout": 2.4, "save_s": 20.0}})["per_run_hours_at_n"]["mlp"] == pytest.approx(
+        1.15 * (tp.solve_n(TIMES) * 0.5 + tp.n_saves(tp.solve_n(TIMES)) * 30.0) / 3600)
 
 
 def test_solve_n_is_largest_multiple_of_1000_under_the_cap():
