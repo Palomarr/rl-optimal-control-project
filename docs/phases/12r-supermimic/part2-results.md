@@ -737,4 +737,10 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   - `mlp-s0`: iteration 730 at training wall 1061 s; `gru-s0`: iteration 690 at 1093 s (1.45 and 1.58 s per
     iteration including start-up; the smoke's first 130 iterations took 323 s against 1.23 s per iteration
     later). Steady rate not yet measured in these runs; the S-gru margin to its 34 h limit is the thin one.
+- Rate reading at job time 20 min 35 s (1235 s), all nine running. Training-wall seconds per iteration since
+  iteration 500 (windows of 240 to 330 iterations, so a short sample): `mlp-s0` 1.249 (iteration 800),
+  `gru-s0` 1.369 (760), `gru-s1` 1.258 (830), `gru-s2` 1.336 (740). At the slowest rate, 75 000 iterations
+  are 28.5 h of training wall for S-gru and 26.0 h for S-mlp; `wall_s` leaves out start-up, scoring and
+  saving (86 s of the first 1235 s in `mlp-s0`, one save included), which the 76 saves add on top. Both
+  are inside the 34 h and 33 h limits if the rate holds; whether it holds late in the run is not measured.
 - Results: pending.
