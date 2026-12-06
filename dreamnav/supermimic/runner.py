@@ -117,7 +117,8 @@ class Runner:
         self.sim = GpuSim(pool, n_envs=cfg.n_envs, device=dev, dtype=self.dtype, seed=seed, config=self.env_config,
                           subgoal=True)
         self.replay = ReplayBuffer(cfg.n_envs, cfg.buffer_size, device=dev, seed=seed + 1)
-        self.sampler = ReturnSampler(pool, cfg.n_envs, device=dev, seed=seed + 2)
+        self.sampler = ReturnSampler(pool, cfg.n_envs, device=dev, seed=seed + 2,
+                                     goal_radius=self.env_config.goal_radius)
         self.sim.reset_sampler = self.sampler
         self.wm_learner = WorldModelLearner(self.dynamics, device=dev, compile=cfg.compile)
         self.imagined = ImaginedEnv(self.dynamics, pool, self.env_config, soft_s=cfg.soft_s, lidar_grad=cfg.lidar_grad)

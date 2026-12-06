@@ -2,6 +2,7 @@
 import torch
 
 BIN_LEN = 0.8        # m of route arc = 1 s at EnvConfig.max_speed_xy
+REDRAW_LIMIT = 1000  # draw rounds before giving up (spec A15)
 
 
 def _segment_lengths(path, n_points):
@@ -47,13 +48,15 @@ def route_bin(leg_len, goal_index, tracker_arc):
 
 class ReturnSampler:
     def __init__(self, pool, n_envs, v_max=560.0, gamma=0.99, horizon=20, memory=256, steepness=25.0,
-                 explore=0.5, keep=0.1, device="cpu", seed=0):
+                 explore=0.5, keep=0.1, device="cpu", seed=0, goal_radius=0.3):
         self.device = torch.device(device)
         self.n, self.v_max, self.gamma, self.horizon = int(n_envs), float(v_max), float(gamma), int(horizon)
         self.memory, self.steepness, self.explore, self.keep = float(memory), float(steepness), float(explore), float(keep)
         self.paths = pool.paths.to(self.device)
         self.path_len = pool.path_len.to(self.device)
         self.start = pool.start.to(self.device)
+        self.goals = pool.goals.to(self.device, torch.float64)
+        self.goal_radius = float(goal_radius)
         self.leg_len = leg_lengths(self.paths, self.path_len)
         self.route_len = self.leg_len.sum(1)
         layout_bins = torch.ceil(self.route_len / BIN_LEN).long()
@@ -126,20 +129,40 @@ class ReturnSampler:
         return self.explore / self.n_bins + (1.0 - self.explore - self.keep) * focus + self.keep * keep_d
 
     def draw(self, mask, layout_index) -> dict:
-        """Full-N start overrides; the caller applies only the rows in mask."""
+        """Full-N start overrides; the caller applies only the rows in mask.
+
+        Spec A15: a row in mask is drawn again (bin and position) until its start is neither within goal_radius
+        of its leg's goal nor past the route's end. Rows outside mask keep their first draw, valid or not.
+        """
         layout = layout_index.to(self.device)
+        need = mask.to(self.device).bool().clone()
         p = self.probs[None] * self.valid[layout]
         p = p / p.sum(1, keepdim=True)
-        bin = torch.multinomial(p.cpu(), 1, generator=self.generator).squeeze(1).to(self.device)
-        u = torch.rand(self.n, generator=self.generator, dtype=torch.float64).to(self.device)
         leg_len = self.leg_len[layout]
-        arc_total = torch.minimum((bin + u) * BIN_LEN, self.route_len[layout] - 1e-3)
-        leg = (leg_len.cumsum(1) <= arc_total[:, None]).sum(1).clamp(max=2)
-        arc = arc_total - _leg_begin(leg_len, leg)
-        xy = point_at_arc(self.paths[layout, leg], self.path_len[layout, leg], arc)
+        route_len = self.route_len[layout]
         start = self.start[layout]
-        pos = torch.cat([xy.to(start.dtype), start[:, 2:3]], dim=1)
-        return {"pos": pos, "goal_index": leg, "tracker_arc": arc.to(torch.float64)}
+        out = None
+        for _ in range(REDRAW_LIMIT):
+            bin = torch.multinomial(p.cpu(), 1, generator=self.generator).squeeze(1).to(self.device)
+            u = torch.rand(self.n, generator=self.generator, dtype=torch.float64).to(self.device)
+            raw = (bin + u) * BIN_LEN
+            arc_total = torch.minimum(raw, route_len - 1e-3)
+            leg = (leg_len.cumsum(1) <= arc_total[:, None]).sum(1).clamp(max=2)
+            arc = arc_total - _leg_begin(leg_len, leg)
+            xy = point_at_arc(self.paths[layout, leg], self.path_len[layout, leg], arc)
+            pos = torch.cat([xy.to(start.dtype), start[:, 2:3]], dim=1)
+            new = {"pos": pos, "goal_index": leg, "tracker_arc": arc.to(torch.float64)}
+            if out is None:
+                out = new
+            else:
+                out = {"pos": torch.where(need[:, None], new["pos"], out["pos"]),
+                       "goal_index": torch.where(need, new["goal_index"], out["goal_index"]),
+                       "tracker_arc": torch.where(need, new["tracker_arc"], out["tracker_arc"])}
+            gap = (pos.to(torch.float64) - self.goals[layout, leg]).norm(dim=-1)
+            need = need & ((gap <= self.goal_radius) | (raw >= route_len))
+            if not bool(need.any()):
+                return out
+        raise RuntimeError(f"reset sampler: no valid start after {REDRAW_LIMIT} draws for {int(need.sum())} rows")
 
     def state_dict(self) -> dict:
         return {"value": self.value.clone(), "count": self.count.clone(), "effort": self.effort.clone(),

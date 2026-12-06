@@ -127,7 +127,7 @@ def train_ppo_gpu(seed, max_transitions, out, train_ids, score_ids, s_save_trans
     rollout = N_STEPS * n_envs
     saves = set(save_transitions(s_save_transitions, N_STEPS, n_envs))
     sim = GpuSim(pool, n_envs=n_envs, device=device, dtype=torch.float32, seed=seed, config=config, subgoal=True)
-    sim.reset_sampler = ReturnSampler(pool, n_envs, seed=seed + 2, device=device)
+    sim.reset_sampler = ReturnSampler(pool, n_envs, seed=seed + 2, device=device, goal_radius=config.goal_radius)
     base = VecMonitor(SamplerVecEnv(sim, use_policy_obs=True))
     ckpt = latest_checkpoint(out) if resume else None
     if ckpt is None:
