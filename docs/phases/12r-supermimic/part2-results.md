@@ -908,4 +908,6 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   P-sim final saves (seeds 0, 1, 2).
 - Not pasted to Claude, so not confirmed here: the `sha256sum` line and the `ls` of `psim/train` and `psim/c`.
 - Seen in `squeue` at 14 h 18 min of run time: jobs 59881 and 59884 were no longer listed; the other seven
-  training jobs were running. Their end state (`sacct`) is pending.
+  training jobs were running. `sacct` for the two: both `COMPLETED`, exit code `0:0`; 59881 (P-gpu seed 0)
+  ran 13:54:42 and 59884 (P-gpu seed 1) ran 14:04:14. Their output files were not read yet (run-sheet
+  step 0 does that for all nine runs).
