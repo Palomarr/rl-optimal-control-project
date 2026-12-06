@@ -838,6 +838,48 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
 - Not yet done: a run on real run directories. It needs `FINAL.json`, and the final-test flight driver that
   writes it does not exist yet.
 
+### Final-test flight driver `scripts/p12r/final_fly.py` (2026-12-06, commit fea86f4)
+
+- What it does: it flies the final test once and writes `FINAL.json` for `final_part2.py`. Inputs: `--runs`
+  (holds `mlp-sS`, `gru-sS`, `ppo-sS`), `--select` (the `select_part2.py` outputs), `--final` (the file to
+  write, also read to continue), `--sim pybullet|gpusim`, `--psim-train` (default `runs/phase12/train`),
+  `--workers` (default 24, PyBullet only), `--device` (default `cuda`, GPU-sim only), `--courses` (default
+  1430000–1430149; for trials only).
+- `--sim pybullet` writes 24 rows: S-mlp and S-gru × 3 seeds × the picks `final` / `best_on_c` /
+  `median_of_last3` (18 rows); P-gpu final = the largest `ckpt-<12 digits>` in `RUNS/ppo-sS` (3 rows); P-sim
+  final = `PSIM_TRAIN/psim-sS/ckpt-final` (3 rows). `--sim gpusim` flies the 12 finals only, builds the layout
+  pool once, and refuses to start until all 24 PyBullet rows on the same courses are in the file.
+- Row: `{arm, seed, pick, sim, label, gp, lids, gps, outcomes}` (`gps` and `outcomes` are per course; `gp` is
+  the mean). When two picks of a run are the same save, the save is flown once and its flights are copied
+  into the second row.
+- Safety rules: the file is rewritten after every row (temporary file, then `os.replace`), so a killed job
+  continues where it stopped. A stored row is never flown again. A stored row with another save label, other
+  courses, an unknown key, or a duplicate stops the tool with an error; it never drops a row. The files of all
+  24 saves are checked before the first flight.
+- Claude's choice (the spec fixes none): the GPU-sim dtype is the run's own. S saves use the `dtype` in their
+  `meta.json` cfg; PPO saves use float32, as `ppo_gpu._save` scores them.
+- Who wrote it: local Qwen from a block with literal code; the file is identical to the block (first
+  delegation, no re-delegation). The red tests were written by Claude first.
+- Checks: `tests/test_sm_final_fly.py` 54 passed; mutation battery on a copy before the delegation: 97 of 99
+  killed. One of the other two was a defect of the battery (a search pattern that matched two lines), fixed
+  in the battery. The other survived (`list(...)` around the GPU-sim outcomes removed); one existing test was
+  made stricter (the outcomes arrive as an iterator), no test was added. After that 99 of 99 killed, on the
+  copy and again in the repository on the delegated file. ruff clean; full local suite 1345 passed.
+- Local trial (2026-12-06, on stand-in directories outside the repository, courses 1360000–1360002, which
+  are spent; scratch `FINAL.json`): the S saves were randomly initialised actors with the smoke 1b
+  `meta.json` (no trained `actor.pt` exists locally); the P-sim saves were the real
+  `runs/phase12/train/psim-s{0,1,2}/ckpt-final`; the P-gpu saves were copies of those same P-sim saves.
+  `--sim pybullet --workers 3`: 24 of 24 rows in 47 s, 4 of them copied (same save for two picks). A second
+  call flew nothing and left the file byte-identical. `--sim gpusim` with two of the three courses was
+  refused ("flown on other courses"). `--sim gpusim --device cpu`: 12 of 12 rows in 37 s; a second call flew
+  nothing. The outcomes agreed between the two simulators on all 36 flights; the per-course GP differed by at
+  most 0.02.
+- Not tried locally: a trained S actor, a real P-gpu save, `--device cuda`, 24 workers, the 150 final
+  courses (they must be flown once only), a job killed in the middle of a run (covered by tests only), and
+  `final_part2.py` on the trial file (it refuses any course list other than 1430000–1430149).
+- Not yet done: the real final test on the cluster, after the 9 runs end and `score_snaps.py` and
+  `select_part2.py` have run.
+
 ### P-gpu early snapshots (2026-12-06; user chose the short re-runs)
 
 - Why: the main P-gpu runs saved only at the K1 counts (`train.sbatch` passes only those to `--save-at`), so
