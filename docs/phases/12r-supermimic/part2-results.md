@@ -724,4 +724,6 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   (expected 31.95 / 33.02 / 17.77 h), requested 258 GPU-h, expected use 248.2 GPU-h (cap 250). Reason: a
   resubmit asks for the same limit again and would not fit the budget left near the end.
 - Command per run: `sbatch --time=HH:00:00 scripts/p12r/hpc/train.sbatch {mlp|gru|ppo} {0|1|2} 75000 /scratch/$USER/p12r/runs/<arm>-s<seed>`.
-- Job numbers and results: pending.
+- Submitted 2026-12-06 on cca0cd4, all nine accepted (pending at submission, reason Priority): seed 0 = 59879 mlp /
+  59880 gru / 59881 ppo; seed 1 = 59882 / 59883 / 59884; seed 2 = 59885 / 59886 / 59887.
+- Whether all nine started (none held) and the results: pending.
