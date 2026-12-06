@@ -110,3 +110,21 @@ plan's 16 plus 11 added). The file was written by the local Qwen delegate from a
 Bursting and the Open OnDemand web shell ended the connection at once ("Your connection to the remote server
 has been terminated"). Reading the limits needs a terminal, and starting a Jupyter session submits a CPU job,
 which the "submit no jobs" condition excludes. Waiting for the user's choice.
+
+## T8: world-model learner (`dreamnav/supermimic/wm_learner.py`)
+
+**Result.** `tests/test_sm_wm_learner.py`: 9 passed. 18/18 mutants killed (`scripts/p12r/p2t8_mutants.sh`: the
+plan's 7 plus 11 added), run on Claude's trial implementation; the Qwen delegate's file is byte-identical to it,
+so the result carries over. No takeover.
+
+**Deviations from the plan.**
+- A 9th test, `test_wm_update_passes_max_norm_one`, spies on the `optimize_step` call. The plan asks for it if the
+  "`max_norm` omitted" mutant survives; it would, because `optimize_step` defaults to 1.0 (the mutant changes
+  no behaviour).
+- `test_wm_rollout_grad_reaches_step0_through_step6` also checks the gradient of the step-7 yaw integral. The
+  plan's position check does not kill "detach `rep` between steps": the gradient still reaches step 0 through
+  `aux`.
+- `test_wm_loss_value_literal` runs in float64 (in float32 the 0.01 offset is not exact to 1e-5) and adds a
+  `drpy` case (3/16) and the four group weights (1e4, 2500, 1, 1e4).
+- `update` returns Python floats; the learner moves the dynamics to `device`; `loss` returns its per-group
+  errors keyed by group name.
