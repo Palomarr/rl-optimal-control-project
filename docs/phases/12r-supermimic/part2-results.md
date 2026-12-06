@@ -524,3 +524,23 @@ group.
 - Smoke 4 (S-gru, same N) submitted together with smoke 1; whether both run at once is the first check of C >= 2.
 - Smoke 1 must also report the two A15 shares from `log.jsonl`: `step1_successes / sampler_starts` and
   `step1_bonuses / sampler_starts`; either above 2 % means the sampler redraw fix goes into all arms before T16.
+
+**Batch 2 submitted 2026-12-06 on e8dfb34:** 59613 compile tolerance, 59614 fp32 gate, 59617 smoke 1 (S-mlp),
+59618 smoke 4 (S-gru). All four ran at the same time on four nodes, so **C >= 4** (T14 needed C >= 2). A fifth
+job, 59615 (smoke 1 submitted with a mistyped output folder), was cancelled and its folder deleted.
+
+**Smoke 2 and launch-gate tool (`scripts/p12r/launch_gate.py`, written while batch 2 ran).** Flies a runner
+checkpoint in PyBullet (CPU only, one process per course), keeps each trajectory, and compares the mean gp with
+the GPU-sim flight of the same actor on the same 50 C courses that the runner stored in the checkpoint's
+`score.json`. Deviations from the plan's wording, both disclosed here:
+- The GPU-sim side is the checkpoint's own `score.json` (`score_actor`, fp32, on the A100 at save time), not a
+  second GPU-sim flight.
+- `flight_gp` takes a flight directory, so the recheck recomputes gp with `goal_progress` from the saved
+  trajectory file instead (limit 1e-9). `fly_bullet` discards the trajectory, so the script has its own copy of
+  that loop; a test holds the copy to `fly_bullet`'s gp and outcome on course 1350000.
+- Tests: `tests/test_sm_launch_gate.py`, 6 passed. Local run with a random stand-in actor on 3 courses and 3
+  worker processes: completes, writes `launch_gate.json` and `trajectories.npz`. Not yet run on a trained
+  checkpoint or on the cluster.
+- Commands (CPU jobs, no GPU-hours), with CK=/scratch/$USER/p12r/runs/smoke1-mlp-s0/ckpt-002999:
+  smoke 2 `sbatch scripts/p12r/hpc/fly_cpu.sbatch scripts/p12r/launch_gate.py --ckpt $CK --out /scratch/$USER/p12r/smoke2 --courses 1350000 --workers 1`;
+  launch gate `sbatch scripts/p12r/hpc/fly_cpu.sbatch scripts/p12r/launch_gate.py --ckpt $CK --out /scratch/$USER/p12r/launch-gate --workers 24`.
