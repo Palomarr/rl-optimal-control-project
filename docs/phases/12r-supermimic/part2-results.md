@@ -625,3 +625,6 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   is clamped to 1 mm before the final goal, so the goal-radius test already rejects it and the second clause
   was not tested on its own. Added `test_draw_redraws_past_the_route_end_even_with_a_tiny_goal_radius`
   (goal_radius 1e-4); both mutants are now killed, 12/12. The test file now has 25 tests.
+- Pushed to the fork as cca0cd4 (user's yes, 2026-12-06); the cluster repo was pulled to cca0cd4. Submitted on
+  it: job 59719 = smoke 1 re-run on the fixed sampler (`smoke1b-mlp-s0`), job 59720 = smoke 3, first half
+  (`smoke3-mlp-s0`; to be cancelled once `ckpt-001000` exists, then resubmitted). Results: pending.
