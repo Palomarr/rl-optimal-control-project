@@ -909,5 +909,8 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
 - Not pasted to Claude, so not confirmed here: the `sha256sum` line and the `ls` of `psim/train` and `psim/c`.
 - Seen in `squeue` at 14 h 18 min of run time: jobs 59881 and 59884 were no longer listed; the other seven
   training jobs were running. `sacct` for the two: both `COMPLETED`, exit code `0:0`; 59881 (P-gpu seed 0)
-  ran 13:54:42 and 59884 (P-gpu seed 1) ran 14:04:14. Their output files were not read yet (run-sheet
-  step 0 does that for all nine runs).
+  ran 13:54:42 and 59884 (P-gpu seed 1) ran 14:04:14. The last lines of both output files
+  (pasted by the user): `TRAIN exit=0 progress after: 307200000 target: 307200000` and `TRAIN done`, on
+  cca0cd4, one A100 each (nodes b-19-159 and b-19-148). The only other line is the Stable-Baselines3
+  warning that PPO with an MLP policy on a GPU may use the GPU poorly; it is a warning, not an error.
+  The rest of run-sheet step 0 (save counts, the error-word count, all nine runs) is still owed.
