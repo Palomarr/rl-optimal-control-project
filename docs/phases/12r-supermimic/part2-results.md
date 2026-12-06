@@ -764,3 +764,25 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   - Seen in the first courses of the latest scores, not analysed: the eighth scoring course has goal progress
     near 0.30 in all three S-mlp seeds (0.309 / 0.291 / 0.304) and 0.960 in `gru-s0`.
 - Results: pending.
+
+## T17 tools (written while the T16 runs are in flight)
+
+### Selection-flight tool `scripts/p12r/select_part2.py` (2026-12-06, commit 1c89789)
+
+- What it does: for one S run it flies, in PyBullet on the selection courses C (1350000–1350049), every
+  `ceil(saves / 20)`-th K1 save from the first plus the final one, and writes the run's picks: final,
+  best-on-C (highest mean goal progress, ties to the earliest) and the median of the last 3 flown saves before
+  the final one. It rewrites its output after every save, so a killed job continues where it stopped.
+- Who wrote it: local Qwen from a block with literal code; the file is identical to the block. The red tests
+  were written by Claude first.
+- Checks: `tests/test_sm_select_part2.py` 21 passed (16 written before the delegation, 5 added after the
+  mutation battery); mutation battery 35 of 35 killed (30 of 35 before the 5 added tests; the survivors were
+  an unsorted input to the median pick, a stale stored row for a save that is not flown, the default course
+  list, the flight wrapper's score, and the printed success count); ruff clean; full local suite 1216 passed.
+- Local trial: the local copy of smoke 1b holds `meta.json` and `score.json` only, no `actor.pt`, so the tool
+  could not be tried on a trained checkpoint here. It was run on a stand-in run directory (the four smoke 1b
+  `meta.json` files with randomly initialised actors) on 3 courses with 3 workers: four saves flown in 8.4 s,
+  picks consistent with the printed scores, and a second pass flew nothing (0.1 s).
+- Not yet done: a run on a trained checkpoint and a run on the cluster.
+- Open (user decision pending): P-gpu saved only at the K1 counts, not at the early-snapshot counts of spec
+  section 5, and the S `snap-NNNNNN` directories hold `actor.pt` only (no `score.json`).
