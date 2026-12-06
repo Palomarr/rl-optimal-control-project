@@ -38,7 +38,7 @@ class PolicyLearner:
         self.actor_optimizers = build_optimizers([self.actor], lr, betas=(0.9, 0.95), device=device)
         self.critic_optimizers = build_optimizers([self.critic], lr, device=device)
         self.generator = torch.Generator().manual_seed(seed)
-        self.act = torch.compile(self.actor) if compile else self.actor
+        self.act = self.actor       # never compiled: the compiled actor fails the T13 gradient tolerance on CUDA
         self.value = torch.compile(self.critic) if compile else self.critic
 
     def update(self, start, history=None, pad=None):
@@ -46,6 +46,9 @@ class PolicyLearner:
         cuda = self.device.type == "cuda"
         self.actor.train()
         self.dynamics.eval()
+        for m in self.dynamics.modules():       # cuDNN refuses an RNN backward in eval mode; no dropout, same maths
+            if isinstance(m, torch.nn.RNNBase):
+                m.train()
         self.dynamics.requires_grad_(False)
         self.critic.requires_grad_(False)
         obs = self.env.reset(start, history, pad)

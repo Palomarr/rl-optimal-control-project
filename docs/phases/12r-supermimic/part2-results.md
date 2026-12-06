@@ -248,3 +248,54 @@ trial implementation. No takeover.
   bit-identical to an uninterrupted one; a resume without a checkpoint starts fresh.
 - The parent-parity test stubs `sampler.draw` to return `None` (no start override) instead of the course start.
 - The bit-identical resume test uses `max_steps` 10, so a rollout of 24 steps ends mid-episode.
+
+## T13: compile-vs-eager tolerance, bf16 GRU, resume on CUDA (`scripts/p12r/compile_tolerance.py`, `cuda_checks.py`)
+
+Local RTX 4090, full widths, 4096 envs, 64 collection iterations, 20 fixed WM batches and 20 fixed policy start
+batches, same weights, no optimiser step. Worst case over the batches (tolerance: rel loss ≤ 1e-3, cosine ≥ 0.999,
+rel grad-norm ≤ 1e-2). Files: `compile-tolerance-4090.json`, `compile-tolerance-4090-with-actor.json`,
+`cuda-checks-4090.json`.
+
+| arm | loss | n | rel loss | grad cosine | rel grad-norm | result |
+|---|---|---|---|---|---|---|
+| S-mlp | WM (rollout + loss compiled) | 20 | 4.8e-5 | 1.000000 | 1.1e-4 | pass |
+| S-mlp | critic (critic compiled) | 400 | 9.6e-8 | 1.000000 | 1.7e-8 | pass |
+| S-mlp | actor, **actor compiled** | 20 | 3.0e-5 | **0.726** | **0.199** | **fail** |
+| S-gru | WM (rollout + loss compiled) | 20 | 1.3e-4 | 1.000000 | 2.3e-4 | pass |
+| S-gru | critic (critic compiled) | 400 | 6.3e-8 | 1.000000 | 9.8e-9 | pass |
+| S-gru | actor, **actor compiled** | 20 | 8.5e-5 | **0.901** | **0.109** | **fail** |
+
+**Finding 1: the compiled actor fails; the actor runs eager in all 9 runs.** Diagnosis on S-mlp: eager against
+eager is exactly reproducible (all differences 0); compiling only the critic leaves the actor loss and gradient
+exactly equal; compiling only the actor gives the failing row. So the mismatch comes from the compiled actor
+module, and the loss agrees while the gradient through the imagined rollout does not. By the plan's rule
+`PolicyLearner(compile=True)` now compiles the critic only (`self.act = self.actor`); the world model's
+`rollout` / `loss` and the critic stay compiled. With that configuration every row passes (the actor rows are
+then exactly 0 difference). The cause inside the compiled actor was not investigated further.
+
+**Finding 2: S-gru crashed on CUDA.** `PolicyLearner.update` put the dynamics in eval mode, and cuDNN refuses an
+RNN backward in eval mode (`cudnn RNN backward can only be called in training mode`), so the S-gru actor step
+could not run on a GPU at all; the CPU tests could not see it. Fix: the `nn.RNNBase` submodules of the dynamics
+are put back in training mode after `dynamics.eval()` (the GRU has no dropout, so the maths is the same; the
+normalisers stay in eval). Test: `test_gru_policy_update_backward_on_cuda` (skipped without CUDA; failed before
+the fix).
+
+**bf16 GRU.** `GruDynamics` forward + backward on CUDA under its bf16 autocast, B = 2048, 3 chained steps: loss
+and all gradients finite, every parameter has a gradient. No fp32 fallback; T5's block is unchanged. The hidden
+state comes back as `float16`.
+
+**Resume on CUDA.** For S-mlp and S-gru (widths 16, `two_route_pool`): 17 iterations, resume, run to 30. The
+resumed state equals the saved one, the optimiser state is on CUDA, the held-out generator is a CUDA generator,
+and the end state is bit-identical to an uninterrupted 30-iteration run. Closes T11's open item.
+
+**Sampler draw cost (T10's open item).** At 4096 envs `ReturnSampler.draw` (CPU multinomial) takes 2.4 ms, 1.5 %
+of one collection iteration (153 ms). Left as is.
+
+**Deviations from the plan.**
+- The script does not build the learners with `compile=True`; it compiles the same callables itself and swaps
+  them in, so both modes share one set of weights. `--only` picks what is compiled (default: the production set).
+- `optimize_step` is replaced by a recorder (backward, no clipping, no step) so the learners' own `update` code
+  path is the one measured.
+- 4 tests instead of 1: the CPU tiny test, a known-bad test of `compare`, the CUDA GRU test, and
+  `test_policy_learner_compiles_the_critic_only`.
+- Not done here: the A100 repeat (T14's probe job).
