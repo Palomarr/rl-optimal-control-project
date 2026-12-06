@@ -577,7 +577,7 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   the 50-course A100 calibration is similar, pos10_32 is at or above the 0.10 m line and A16's case 3 applies
   (reported, the user decides). The rule is not changed because of this.
 - A100 command: `sbatch --time=00:45:00 scripts/p12r/hpc/gpu.sbatch scripts/p12r/diag/e6_fp32.py --out
-  runs/phase12r/gate/e6-fp32-a100.json`. Result: pending.
+  runs/phase12r/gate/e6-fp32-a100.json`. Submitted as job 59694 on 995474b (2026-12-06). Result: pending.
 
 ### Smoke 1 mid-run reading (2026-12-06, iteration 1880 of 3000; not the final A15 numbers)
 
