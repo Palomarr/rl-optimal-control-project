@@ -797,7 +797,7 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   is identical to the `score.json` the run wrote.
 - Who wrote it: local Qwen from a block with literal code; the file is identical to the block. The red tests
   were written by Claude first.
-- Checks: `tests/test_sm_score_snaps.py` 20 passed (19 written before the delegation, 1 assertion added after
+- Checks: `tests/test_sm_score_snaps.py` 20 passed (written before the delegation; one assertion added after
   the mutation battery); mutation battery 45 of 45 killed (44 of 46 before: a `--verify` that overwrote the
   stored score survived and now has an assertion; one mutant, dropping the is-a-directory test, is equivalent
   and was removed); ruff clean; full local suite 1236 passed (run twice on 9569c48).
