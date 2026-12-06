@@ -577,7 +577,23 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   the 50-course A100 calibration is similar, pos10_32 is at or above the 0.10 m line and A16's case 3 applies
   (reported, the user decides). The rule is not changed because of this.
 - A100 command: `sbatch --time=00:45:00 scripts/p12r/hpc/gpu.sbatch scripts/p12r/diag/e6_fp32.py --out
-  runs/phase12r/gate/e6-fp32-a100.json`. Submitted as job 59694 on 995474b (2026-12-06). Result: pending.
+  runs/phase12r/gate/e6-fp32-a100.json`. Submitted as job 59694 on 995474b (2026-12-06). Result below.
+- **A100 result (job 59694, judged 1350000–1350049, calibration 1420000–1420049):** `E6FP32 verdict=USER
+  misses=3 max_miss=1.531e-02 pos10_32=0.246`. Calibration fp32-vs-fp64 10-step gap: final policy max 2.353e-2 m,
+  median 2.100e-3 m; n0200000 max 7.849e-3 m, median 6.365e-4 m. pos10_32 = 0.01 + 10 x 2.353e-2 = 0.246 m, at
+  or above 0.10 m, so A16's PASS case does not apply; no miss is 0.10 m or more, so STOP does not apply; this is
+  case 3 (the user decides).
+- Final policy: frac10 at 1 cm = 0.94 in fp32 (47/50), 1.00 in fp64. The three misses are 1350005 (1.017e-2 m),
+  1350036 (1.531e-2 m), 1350038 (1.110e-2 m); in all three bullet, fp32 and fp64 end in success with gp 1.000.
+  On each, the bullet-vs-fp32 gap is about 2e-7 m at step 1 and grows to about 1e-2 m by step 10; the fp64 gap
+  at step 10 is 2e-7 to 1.2e-3 m. n0200000: frac10 at 1 cm = 1.00 in both, no miss.
+- Goal progress, bullet minus fp32. Final policy: mean +0.0388, of which +0.0293 from 2 outcome flips
+  (1350015 and 1350035: success in bullet and fp64, collision in fp32) and +0.0095 from the rest; the largest
+  non-flip difference is 0.4505 on 1350020 (timeout in bullet at 0.774, timeout in fp32 at 0.324, success in
+  fp64). n0200000: mean +0.0101, one flip (1350017: collision in bullet, timeout in fp32 and fp64), largest
+  non-flip difference 0.1708 (1350031). Neither mean is a tested claim; 50 courses, one seed.
+- Decision: pending (the user's).
+
 
 ### Smoke 1 mid-run reading (2026-12-06, iteration 1880 of 3000; not the final A15 numbers)
 
