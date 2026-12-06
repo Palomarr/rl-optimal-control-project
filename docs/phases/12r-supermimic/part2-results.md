@@ -84,3 +84,29 @@ seven Part 1 geometry functions; this is how "golden file bytes" in the plan was
   `|(a_x, a_y)|` instead of `sqrt(1 - a_z^2)`. In float32, `1 - a_z^2` rounds to 0 within about 3e-4 rad of
   level and the second form then loses the radius part of the gradient (5e-6 instead of -0.12 at a 2e-4 rad
   tilt). A mutant that removed this guard survived the first test list; this test kills it.
+
+## T7: imagined environment (`dreamnav/supermimic/imagine.py`)
+
+**Result.** `tests/test_sm_imagine.py`: 17 passed. 27/27 mutants killed (`scripts/p12r/p2t7_mutants.sh`: the
+plan's 16 plus 11 added). The file was written by the local Qwen delegate from a literal block
+(`scripts/p12r/p2t7_block.md`) and is byte-identical to Claude's trial implementation; no takeover.
+
+**Deviations from the plan.**
+- `lidar_ranges_grad` is used where the plan says `lidar_ranges` (T6 outcome).
+- The constant-velocity test starts at x = -1.7, so the lookahead subgoal is clamped at the waypoint. From the
+  plan's start the subgoal does not change over the step and the test could not fail.
+- The layout pool is moved to the dynamics' device in `__init__`.
+- The GRU burn-in runs under `no_grad`.
+
+**Asserts added inside the plan's 17 tests.**
+- The dynamics receives the raw (unclipped) action.
+- The reward formula is checked at the floor, including the clearance term.
+- `tracker_leg` is checked after a goal advance.
+- `lidar_grad=False` gives ranges with no gradient.
+- Burn-in with a partly padded history.
+- Gradients are finite at exactly level attitude (a `SlideDyn` test double).
+
+**A100 concurrency check (asked for early, 2026-12-05): not run.** No interactive session was running on Cloud
+Bursting and the Open OnDemand web shell ended the connection at once ("Your connection to the remote server
+has been terminated"). Reading the limits needs a terminal, and starting a Jupyter session submits a CPU job,
+which the "submit no jobs" condition excludes. Waiting for the user's choice.
