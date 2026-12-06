@@ -368,3 +368,15 @@ def test_sampler_state_roundtrip():
     _record(b, [5, 5, 5, 5], [1.0, 1.0, 1.0, 1.0])
     assert torch.equal(a.value, b.value) and torch.equal(a.probs, b.probs)
     assert torch.equal(a.draw(mask, layout)["pos"], b.draw(mask, layout)["pos"])
+
+
+def test_draw_redraws_past_the_route_end_even_with_a_tiny_goal_radius():
+    # spec A15, second clause. With goal_radius 1e-4 the clamp point (1 mm before the end) is outside the radius,
+    # so only the unclamped-arc test rejects draws past the 3 m end of layout 1 (bin 3 covers 2.4-3.2 m).
+    sampler = ReturnSampler(two_route_pool(), n_envs=400, goal_radius=1e-4)
+    sampler.probs = torch.tensor([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0], dtype=F64)
+    out = sampler.draw(torch.ones(400, dtype=torch.bool), torch.ones(400, dtype=torch.int64))
+    total = out["goal_index"] * 1.0 + out["tracker_arc"]
+    assert float(total.min()) >= 2.4 and float(total.max()) < 3.0
+    assert len(set(total.tolist())) == 400                       # no pile-up at the clamp point
+    assert float(total.mean()) == pytest.approx(2.7, abs=0.03)   # uniform on 2.4-3.0 m

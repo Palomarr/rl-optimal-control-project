@@ -587,3 +587,41 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   (about 1.27 s per iteration); 750 rounds; episodes 24702 = 20294 success / 946 collision / 3462 timeout.
 - Snapshots every 100 present up to 1900 (smoke 1) and 1800 (smoke 4); `ckpt-000000` and `ckpt-001000` hold
   `score.json` in smoke 1.
+
+### Smokes 1 and 4 final (2026-12-06, jobs 59617 / 59618 on e8dfb34, old sampler)
+
+- Both reached 3000 (`TRAIN exit=0 progress after: 3000 target: 3000`, `TRAIN done`). Each run holds
+  `ckpt-000000`, `ckpt-001000`, `ckpt-002000`, `ckpt-002999` with `score.json`, and snapshots every 100 up to
+  1900 (the 1000 and 2000 marks are the checkpoints). `log.jsonl`: 300 lines, iteration 0 to 2990 in steps of
+  10, no gap, no duplicate, no non-finite value.
+- Smoke 1 (S-mlp): training wall 3704 s (1.23 s per iteration), 1194 rounds, 156 499 968 imagined steps;
+  episodes 46920 = 41702 success / 1113 collision / 4105 timeout.
+- Smoke 4 (S-gru): training wall 3968 s (1.32 s per iteration), 1194 rounds, 156 499 968 imagined steps;
+  episodes 47001 = 42192 success / 971 collision / 3838 timeout.
+- **A15 shares (final).** Smoke 1: 979 / 46916 = 2.09 % step-1 success, 2865 / 46916 = 6.11 % step-1 bonus.
+  Smoke 4: 981 / 46981 = 2.09 %, 2997 / 46981 = 6.38 %. All four are above the pre-registered 2 % line, so
+  the sampler redraw fix goes into all arms before T16.
+- Not yet read from these runs: GPU utilisation and peak memory (`hardware.txt`), the `score.json` curves.
+
+### A15 sampler redraw fix (2026-12-06)
+
+- Red tests and the delegation block: d741190. Fix: b329e51 (`reset_sampler.py`, `runner.py`, `ppo_gpu.py`).
+  Qwen made the six edits (run 20261206T015551-3ea2); the diff equals the block. `data/` and `runs/` were
+  parked for the run and restored.
+- **Order of events, disclosed:** the block was written and the delegate was started after the mid-run reading
+  (iteration 1880) and before the final shares were seen; A15 said `reset_sampler.py` stays unchanged until the
+  smoke decision. The fix was committed only after the final shares above were in. It was never on the cluster
+  during smokes 1 and 4.
+- Rule implemented: a row in the reset mask is drawn again (bin and position, one `multinomial` then one
+  `rand` per round) until its start is more than `goal_radius` from its leg's goal and its unclamped arc is
+  below the route length; rows outside the mask keep their first draw; `RuntimeError("... no valid start ...")`
+  after 1000 rounds. The radius comes from the env config in both S arms (runner) and P-gpu.
+- Gates: the three red test files 56 passed; full suite 1194 passed; ruff 319 (unchanged).
+- Smokes 1 and 4 ran on the old sampler. The user chose (2026-12-06) to re-run smoke 1 on the fixed sampler
+  before the launch gate: output `/scratch/$USER/p12r/runs/smoke1b-mlp-s0`; the old run is kept as the record
+  of the A15 shares. Smoke 3 (kill and resume) also runs on the fixed code. Smoke 4 is not re-run unless asked.
+- Mutation battery (Claude, 12 mutants, the three test files): 10 killed at first. Two survived: "no
+  route-end rejection" and "clamped arc in the route-end test". Cause: with the 0.3 m radius a draw past the end
+  is clamped to 1 mm before the final goal, so the goal-radius test already rejects it and the second clause
+  was not tested on its own. Added `test_draw_redraws_past_the_route_end_even_with_a_tiny_goal_radius`
+  (goal_radius 1e-4); both mutants are now killed, 12/12. The test file now has 25 tests.
