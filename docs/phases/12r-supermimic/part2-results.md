@@ -229,6 +229,26 @@ a rollout is unused. Equivalent.
   the window covers the first reset and the step path, not an in-rollout reset; the hook's reset path is covered
   there only by `test_sim_reset_uses_sampler` and `test_reset_rows_override_fields`. Whether the window can
   reach past step 107 at 1e-5 is decided from the cluster drift numbers.
+- **Cluster drift numbers (job 59608, 2026-12-06, Intel Xeon 2.80 GHz vs the Ryzen 9 9900X golden, same torch).**
+  Verdict: rounding, not a bug, with one correction to the rule above.
+  - `obs` / `policy_obs`: bit-identical for steps 0-10; first difference at step 11 is one fp32 ulp (2.9e-11 on
+    3.8e-4, 1 of 352 values). It then grows about 4x per step with no jump from zero to large (largest one-step
+    factor x32 at 4.7e-10): above 1e-6 at step 18, 1e-5 at step 21, 1e-3 at step 24, order 1 by step 50. The
+    rollout uses random actions, so the drone tumbles and small differences are amplified; the local nudge
+    self-check moved only the position, which the dynamics do not amplify, so it said nothing about this growth.
+  - `reward` differs at step 0 by 5.96e-7, far above the "near 1e-16" the rule above expected. **The rule was
+    wrong on this point:** the progress term uses `distance_after` computed in fp32 (`sim.py:215`, square and sum
+    of 3 fp32 values) and weight 5.0, so one fp32 ulp of a distance in [1, 2) m is 5 x 2^-23 = 5.96e-7 and in
+    [2, 4) m is 1.19e-6, exactly the two sizes seen; they do not grow over the first 20 steps. The term was found
+    by reading the code; the fp32 sum rounding differently on the two CPUs is the inferred cause, not measured.
+    `distance_after` does not feed the fp64 state except through the `reached` test at the goal radius.
+  - First differing episode end: step 92 (golden's first end is step 100).
+  - **Window decision:** it cannot reach past step 107. The difference passes 1e-5 at step 21 and is 5.7e-6 at
+    step 20, so the 20-step window at 1e-5 is kept and its margin on this CPU is small (under 2x at step 20); a
+    third CPU type could fail it. The in-rollout reset stays covered on another machine only by the two reset
+    tests named above.
+- Test re-run on the cluster (job 59598, commit 3684d1d): 163 passed, 0 failed, 1 skipped (the CUDA-only
+  compile-tolerance test, on a CPU job).
 
 ## T11: runner, checkpoints, resume, in-job scoring (`dreamnav/supermimic/runner.py`)
 
