@@ -2,7 +2,7 @@
 #SBATCH --job-name=p12r-fly
 #SBATCH --account=rob_gy_6323-2026fa
 #SBATCH --partition=n2c48m24
-#SBATCH --cpus-per-task=48
+#SBATCH --cpus-per-task=24
 #SBATCH --mem=20G
 #SBATCH --time=04:00:00
 #SBATCH --output=%x-%j.out

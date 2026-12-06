@@ -310,7 +310,7 @@ and the finish-date check are added here after job batch 1.
   with `--compile` and `--resume` when `OUT/resume.pt` exists. `--wall-limit` is the job's time limit minus 30 min,
   read from `squeue -o %l`; a limit of 1 h or less is refused. An unfinished run that made progress resubmits
   itself with the same time limit, at most `P12R_MAX_RESUB` (default 8) times.
-- `scripts/p12r/hpc/fly_cpu.sbatch <python args>` on `n2c48m24` (48 CPUs).
+- `scripts/p12r/hpc/fly_cpu.sbatch <python args>` on `n2c48m24` (24 CPUs: its nodes have 24 CPUs and 23.5 GB, not 48; the first submission with 48 was refused).
 - `scripts/p12r/hpc/probe.sbatch` (`--time 01:30:00`): builds the pools into `/scratch/$USER/p12r-pools`, then runs
   the probe and writes `/scratch/$USER/p12r/probe/probe.json`.
 - `scripts/p12r/timing_probe.py` with `tests/test_sm_timing_probe.py` (7 tests; 8 planted mutants of the N
