@@ -1051,10 +1051,39 @@ machine, so nothing was re-flown.
   match between the code and the flights, not a tested result; a test needs actor weights (cluster).
 - No code was changed.
 
-### Step 3: early-snapshot scoring (2026-12-07, GPU jobs 63264 to 63269): in flight
+#### Cluster test of the cause (2026-12-07, CPU job 63363, `park_probe.py` as of d52fc13, 50 C courses per save)
+
+Job 63363: COMPLETED, 00:01:01, `FLY exit=0`, cluster repo on dfb8a07. This version of the probe describes only
+the timeouts that end with goal 3 as the next goal and under 0.35 m from it.
+
+| save | outcomes | timeouts at goal 3 and under 0.35 m |
+|---|---|---|
+| `mlp-s0` `ckpt-074999` (final) | 49 timeout, 1 collision | 0 of 49 |
+| `gru-s2` `ckpt-074999` (final) | 50 timeout | 0 of 50 |
+| `mlp-s1` `ckpt-052000` | 46 success, 4 timeout | 4 of 4 |
+
+- **`mlp-s1` `ckpt-052000`: the 4 timeouts are the parking described above.** End distance to goal 3 min /
+  median / max 0.3012 / 0.3030 / 0.3043 m; closest ever (median) 0.3005 m; soft success probability at the end
+  (median) 0.45. Last 50 steps (medians): move 0.0006 m per step, |action xyz| 0.005, action toward goal 3
+  -0.002. Distance at steps 100/150/200/300/450/600: course 1350004 0.499, 0.304, 0.304, 0.303, 0.303, 0.303;
+  course 1350012 2.004, 0.303, 0.304, 0.303, 0.304, 0.304; course 1350017 1.643, 0.303, 0.303, 0.301, 0.301,
+  0.301. The 46 successes take 165 steps (median) and move 0.0087 m in their last step.
+- **The two final saves do not fit it.** None of their 99 timeouts ends at goal 3 within 0.35 m, so the probe
+  printed nothing about where they end (all `nan`). The cause above is confirmed for 4 flights of one
+  mid-run save and is NOT confirmed for the 290-of-300 timeouts of the final saves; where those flights stop
+  is not known from this job.
+- Next: the same job with the probe as of 6d635fc, which describes every timeout and prints the goal index at
+  the end. Result: pending.
+
+### Step 3: early-snapshot scoring (2026-12-07, GPU jobs 63264 to 63269)
 
 All six were requeued once by Slurm before writing any output (`scontrol show job 63264`: `Restarts=1`,
-`JobState=CONFIGURING`; no `p12r-gpu-6326*.out` file existed at that time). Result: pending.
+`JobState=CONFIGURING`; no `p12r-gpu-6326*.out` file existed at that time).
+
+`sacct -X` afterwards: 63265 to 63269 COMPLETED, exit 0:0, elapsed 00:29:18 / 00:29:35 / 00:29:21 / 00:30:01 /
+00:29:36. 63264 (`mlp-s0`) was not in that listing; `mlp-s0` was submitted again as job 63604 (`--time=00:45:00`).
+Not yet read: the `SNAPS scored` and `GPU exit` lines of the five finished jobs, the state of 63264, the result
+of 63604, and the `score.json` count per run (18 each). Result: pending those.
 
 ## T18: method vs paper (draft, written while the T16 runs are in flight)
 
