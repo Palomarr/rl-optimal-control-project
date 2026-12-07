@@ -74,10 +74,10 @@ def main(argv=None) -> int:
         for ckpt in a.ckpt:
             rows = pool.map(fly, [(ckpt, lid) for lid in lids])
             out = [r for r in rows if r["outcome"] == "timeout"]
-            near = [r for r in out if r["index_end"] == 2 and r["d_end"] < 0.35]
+            near = out; print("PARK   goal index at the end of the timeouts:", dict(Counter(r["index_end"] for r in out)))
             ok = [r for r in rows if r["outcome"] == "success"]
             print(f"PARK ckpt={ckpt} flights={len(rows)} outcomes={dict(Counter(r['outcome'] for r in rows))}")
-            print(f"PARK   timeouts at goal 3 and within 0.35 m at the end: {len(near)} of {len(out)}")
+            print(f"PARK   timeouts summarised below: {len(near)} of {len(out)}")
             print("PARK   those: end distance min/median/max %.4f / %.4f / %.4f m; closest ever (median) %.4f m; "
                   "soft success prob at the end (median) %.2f" % (
                       min([r["d_end"] for r in near], default=float("nan")), med(near, "d_end"),
