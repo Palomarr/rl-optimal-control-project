@@ -947,6 +947,20 @@ labelled "smoke test (S-mlp, 3000 iterations)" and "not the main results".
   307200000 target: 307200000` and `TRAIN done`; the only other line is the same Stable-Baselines3 GPU
   warning as for seeds 0 and 1. Run-sheet step 0 still checks its saves.
 
+## T17: run-sheet steps 1 to 9 (outputs pasted by the user)
+
+### Step 1: tools on the cluster (2026-12-07)
+
+`git log --oneline -1` in `/scratch/$USER/p12r-repo` after the pull: `dfb8a07` (required: `14c7f40` or later);
+`scripts/p12r/final_fly.py` is present.
+
+### Step 2: known-good check of the snapshot scorer (2026-12-07, job 63251 on dfb8a07, one A100)
+
+`score_snaps.py --run .../runs/mlp-s0 --score-pool .../p12r-pools/score.pt --verify 2` printed
+`VERIFY ckpt-000000 same=True max_gp_diff=0`, `VERIFY ckpt-001000 same=True max_gp_diff=0`,
+`VERIFY 2/2 identical`, `GPU exit=0`. **Pass.** The check covers two saves of one run (`mlp-s0`); the job's
+elapsed time was not read.
+
 ## T18: method vs paper (draft, written while the T16 runs are in flight)
 
 Draft of 2026-12-06. The "SuperMimic" column is a one-line summary; the full upstream citations (file and
