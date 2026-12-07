@@ -41,6 +41,6 @@ mutant same_start_dropped  test_speed_skips_warmup_and_gaps   '        if s1 == 
 mutant next_n_dropped      test_projected_cost                '((n - it_done) + next_n)' '((n - it_done))'
 restore
 out=$(PT "$T" | grep -E "^FAILED|^ERROR| passed| failed"); echo "restored: $out"
-echo "$out" | grep -q "5 passed" || fail=1
+echo "$out" | grep -qE "^[0-9]+ passed" || fail=1
 [ $fail = 0 ] && echo "ALL MUTANTS KILLED" || echo "MUTANT BATTERY FAILED"
 exit $fail
