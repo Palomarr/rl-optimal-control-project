@@ -1109,6 +1109,33 @@ Distance to goal 3 at steps 100/150/200/300/450/600, first three timeouts of eac
   compares different runs, so it is a lead, not a result.
 - No code was changed. No fix is proposed here.
 
+#### Candidate cause of the 0.41 to 0.44 m hover (2026-12-07, read from the code, NOT tested)
+
+Checked by reading: the actor is deterministic in all four paths (imagined rollouts `policy_learner.py:58`,
+GPU-sim collection `runner.py:152`, GPU-sim scoring `runner.py:78`, PyBullet `actor_policy.py:24`); no noise,
+no observation clamp; the goal displacement is built the same way on the last leg; the training log counts
+success by the same hard rule as scoring. So none of those explains the hover.
+
+- **Candidate: the actor is pushed away from the soft success region.** The actor maximises
+  `sum gamma^t * survival * reward + gamma^32 * V * survival` (`policy_learner.py:54-64`), and `survival` is
+  multiplied by `1 - p_succ` each step (`imagine.py:107-109`). The +5 goal bonus has no gradient
+  (`imagine.py:110,116`). So, to the gradient, a soft success only ends the episode and removes the future
+  return; when that future return F (mostly the critic's V) is positive, each step near the goal costs
+  `p_succ(d) * F`. The only pull inwards with a gradient is progress, 5 per metre, counted once. Balance over the
+  32-step horizon: `5 = 32 * (p_succ / 0.015) * F`, so `p_succ = 0.0023 / F`: 0.41 m for F = 4, 0.44 m for
+  F = 30. The stop distance moves only with log F, which would fit the near-equal distance over courses and
+  runs, and a small or negative F would give the 0.30 m parking of `mlp-s1` 52 000.
+- **Candidate for the 98 % training successes:** in training the actor is updated after every environment step
+  (`runner.py:199-203`), so one training episode is flown by up to 600 successive actors, a score flight by
+  one frozen actor. Not tested.
+- Test written, not yet run on the cluster: `scripts/p12r/diag/hover_probe.py` (e49a102). It asks the saved
+  actor for its action at the park state with only the goal distance changed (0.20 to 0.80 m). The candidate
+  predicts an action away from the goal inside the park distance and toward it outside; an action near zero
+  on both sides (a dead zone) would speak against it. It also prints `Policy/return` over training and the
+  episode counters of the last 2000 iterations from `log.jsonl`. Locally run only with an all-zero actor and a
+  random actor (2 courses) and a made-up log, so the numbers of a real parked flight are untested here.
+  Result: pending.
+
 ### Step 3: early-snapshot scoring (2026-12-07, GPU jobs 63264 to 63269)
 
 All six were requeued once by Slurm before writing any output (`scontrol show job 63264`: `Restarts=1`,
