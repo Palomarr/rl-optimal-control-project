@@ -821,6 +821,12 @@ Facts.
 - `REPO`, the virtual environment and `OUT` live on `/root/autodl-tmp` (the 30 GB system disk is too small to
   be relied on); the ledger file lives on the system disk under `/root`, outside `OUT`.
 - GPU size: `P12R_GPU_GB=40` for both runs.
+- Billing mode: pay-as-you-go (`按量计费`) only. The prepaid day/week/month mode reserves the card but bills
+  whether or not the instance is on, which the launcher's ledger does not model.
+- The account balance is not a hard stop (price page): when it runs out the instance keeps running and
+  billing, and above 50 yuan of arrears the platform may delete the data. The launcher's cap stays the
+  control; the user may also top up no more than the cap, as a second line.
+- Payment is by WeChat Pay, Alipay or bank transfer; the price page lists PayPal as not yet available.
 
 Proposed changes to 13.3.
 1. *Power-off command.* `sudo -n poweroff` becomes AutoDL's own `/usr/bin/shutdown` (the help pages give the
