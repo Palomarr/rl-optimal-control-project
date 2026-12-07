@@ -1025,6 +1025,32 @@ What these numbers show, without an explanation yet:
   would fit every flight stopping at the same point short of the last goal; that is a guess until the
   outcomes are read.
 
+### Diagnosis of the end-of-course timeouts (2026-12-07, local, no new flights)
+
+Data: the 50 saved PyBullet trajectories of the launch gate (`runs/phase12r/smoke1/launch-gate/trajectories.npz`,
+`smoke1b-mlp-s0` `ckpt-002999`) and the stored GPU-sim scores of `smoke3-mlp-s0`. No actor weights are on this
+machine, so nothing was re-flown.
+
+- **The flights park just outside the last goal's radius.** Of the 10 PyBullet timeouts, 6 have gp 0.959 to
+  0.969; all 6 passed goals 1 and 2 and end 0.302 to 0.313 m from goal 3 (success needs under 0.300 m,
+  `env.py:240`). They slow down on the approach (course 1350034: 0.411 m at step 160, 0.373 m at 200, 0.302 m
+  at 300) and then hold: 0.302 m from step 300 to step 600, moving about 1 mm per step. The other 4 timeouts
+  stop 2.4 to 4.5 m away and are a different failure.
+- **It is not a PyBullet-only effect.** The GPU sim's own score of `smoke3-mlp-s0` `ckpt-002999` is 48 timeouts
+  and 2 successes with gp 0.958 to 0.970 on 47 of the 48; `ckpt-002000` of the same run is 42 successes.
+- **What in the code matches this.** In imagined training (`imagine.py:107-116`) success is a soft probability
+  `sigmoid((1 - d / 0.3) / 0.05)`: 0.50 at 0.300 m, 0.47 at 0.302 m, 0.21 at 0.320 m. The actor's return is cut
+  off by that probability (`policy_learner.py:61-62`), so in imagination a drone holding at 0.302 m "ends" the
+  episode within a few steps and pays no more time cost. The +5 goal bonus is given only inside 0.300 m and is
+  coded with no gradient (`imagine.py:110`), so nothing in the actor's gradient pulls it across the line; the
+  progress reward for the last 2 mm is 0.01. The simulators use the hard rule, so the same flight is a timeout.
+- **Not explained:** the training log counts 98 % of the GPU-sim training episodes of `smoke3-mlp-s0` as
+  successes in its last 240 iterations, while the score flight of the same save has 2 of 50. Training episodes
+  start at sampled route points, score flights at the course start; whether that is the reason is not tested.
+  Timeouts are also under-counted per episode (one timeout lasts 600 steps). The cause above is therefore a
+  match between the code and the flights, not a tested result; a test needs actor weights (cluster).
+- No code was changed.
+
 ### Step 3: early-snapshot scoring (2026-12-07, GPU jobs 63264 to 63269): in flight
 
 All six were requeued once by Slurm before writing any output (`scontrol show job 63264`: `Restarts=1`,
