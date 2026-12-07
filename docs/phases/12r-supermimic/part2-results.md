@@ -977,8 +977,46 @@ job-to-run mapping was not read from the files):
 | 63274 | `gru-s1` | `ckpt-074999` | `ckpt-008000` | `ckpt-072000` |
 | 63276 | `gru-s2` | `ckpt-074999` | `ckpt-004000` | `ckpt-064000` |
 
-In four of the six runs the save that scores best on C is from the first 16 000 of 75 000 iterations. The
-scores behind these picks have not been read yet, so the size of the gap to the final save is not known.
+The `args:` line of each output file confirms the job-to-run mapping in the table above.
+
+Per-save scores on the 50 courses of C, flown in PyBullet (`SELECT ckpt-… gp=… success=…/50` lines of the six
+jobs). Each cell is mean gp / successes of 50:
+
+| save | `mlp-s0` | `mlp-s1` | `mlp-s2` | `gru-s0` | `gru-s1` | `gru-s2` |
+|---|---|---|---|---|---|---|
+| 000000 | 0.0811 / 0 | 0.0182 / 0 | 0.0162 / 0 | 0.0127 / 0 | 0.0009 / 0 | 0.0424 / 0 |
+| 004000 | 0.9744 / 19 | 0.9216 / 16 | 0.9574 / 9 | 0.9705 / 43 | 0.9371 / 5 | 0.9857 / 31 |
+| 008000 | 0.9687 / 10 | 0.9656 / 8 | 0.8301 / 0 | 0.9474 / 13 | 0.9832 / 44 | 0.9641 / 11 |
+| 012000 | 0.9506 / 3 | 0.9611 / 21 | 0.9497 / 13 | 0.8366 / 0 | 0.9665 / 6 | 0.9739 / 16 |
+| 016000 | 0.8884 / 2 | 0.9672 / 5 | 0.9609 / 13 | 0.8919 / 0 | 0.9447 / 19 | 0.8979 / 8 |
+| 020000 | 0.8969 / 2 | 0.9748 / 27 | 0.9579 / 21 | 0.9830 / 38 | 0.8779 / 0 | 0.8840 / 5 |
+| 024000 | 0.9289 / 1 | 0.9584 / 5 | 0.9564 / 14 | 0.9541 / 26 | 0.9780 / 42 | 0.9535 / 1 |
+| 028000 | 0.9332 / 0 | 0.8844 / 0 | 0.9176 / 7 | 0.9443 / 13 | 0.8075 / 0 | 0.9229 / 0 |
+| 032000 | 0.9672 / 26 | 0.9118 / 23 | 0.9397 / 0 | 0.9694 / 7 | 0.8790 / 4 | 0.9318 / 0 |
+| 036000 | 0.9217 / 0 | 0.9010 / 0 | 0.9192 / 0 | 0.9844 / 35 | 0.9415 / 0 | 0.8940 / 1 |
+| 040000 | 0.9196 / 0 | 0.9139 / 0 | 0.8823 / 0 | 0.9419 / 17 | 0.9312 / 23 | 0.9085 / 3 |
+| 044000 | 0.9503 / 0 | 0.9268 / 0 | 0.8950 / 0 | 0.9066 / 0 | 0.8809 / 0 | 0.8421 / 0 |
+| 048000 | 0.8879 / 24 | 0.9927 / 39 | 0.8773 / 0 | 0.9794 / 21 | 0.9300 / 1 | 0.9671 / 15 |
+| 052000 | 0.9243 / 0 | 0.9972 / 46 | 0.8735 / 1 | 0.8704 / 1 | 0.8685 / 0 | 0.9066 / 1 |
+| 056000 | 0.9248 / 0 | 0.9405 / 0 | 0.9278 / 1 | 0.9347 / 0 | 0.9355 / 0 | 0.8413 / 0 |
+| 060000 | 0.8730 / 1 | 0.9075 / 0 | 0.8934 / 10 | 0.8961 / 0 | 0.9238 / 1 | 0.9220 / 0 |
+| 064000 | 0.9735 / 29 | 0.9083 / 0 | 0.9337 / 0 | 0.9185 / 3 | 0.9416 / 1 | 0.9362 / 31 |
+| 068000 | 0.9115 / 0 | 0.9320 / 0 | 0.9364 / 1 | 0.9343 / 1 | 0.9123 / 1 | 0.9515 / 4 |
+| 072000 | 0.9387 / 1 | 0.9339 / 0 | 0.9140 / 1 | 0.9150 / 1 | 0.9330 / 0 | 0.9205 / 0 |
+| 074999 | 0.9336 / 0 | 0.8649 / 0 | 0.9331 / 3 | 0.9227 / 1 | 0.9071 / 0 | 0.9384 / 0 |
+
+What these numbers show, without an explanation yet:
+- **The final saves almost never finish a course in PyBullet.** Successes at `ckpt-074999`: 0, 0, 3, 1, 0, 0
+  of 50 (4 of 300), while mean gp is 0.86 to 0.94 (S-mlp mean 0.9105, S-gru mean 0.9227).
+- The success count is not stable from save to save: within one run it moves between 0 and 46 of 50 over
+  4000 iterations (`mlp-s1`: 39 and 46 at 48 000 and 52 000, then 0 for every later save).
+- Successes are more frequent early: over the last five saves of all six runs (60 000 to 74 999) there are
+  90 successes of 1500 flights.
+- `best_on_c` is picked on mean gp, and in four of six runs it is a save from the first 16 000 iterations.
+- Not read yet: how the non-successes end (timeout or collision) and where they stop. Some rows have a very
+  small spread at a gp near 0.95 with no success (`mlp-s0` 44 000: gp 0.9503, se 0.0010, 0 of 50), which
+  would fit every flight stopping at the same point short of the last goal; that is a guess until the
+  outcomes are read.
 
 ### Step 3: early-snapshot scoring (2026-12-07, GPU jobs 63264 to 63269): in flight
 
