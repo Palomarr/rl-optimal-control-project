@@ -503,7 +503,7 @@ Phase 13 (`docs/phases/13-frozen-gru-speed/results.md` on main 331370e) does not
 - *Reported with it (no gate).* Per course: id, the three outcomes (PyBullet, fp32, fp64), goal progress in each, the first env step at which the fp32-vs-PyBullet position gap exceeds 1 cm with the gap one step earlier (gradual growth or a jump), and whether the |Δ mean gp| of the final policy (0.039 on the A100, above the PyBullet self-noise spread of 0.021) comes from the outcome-flip courses alone or from many courses. The misses' ids are compared with the known rounding-sensitive courses 1350019 and 1350033.
 - *Not changed.* `gate.py` THRESHOLDS and `fp32_thresholds.json` stay as they are; the A100 gate log stands as recorded, with E6 judged by this amendment.
 
-## 12. Amendment: two short diagnostic runs on the success term (2026-12-07, DRAFT rev 2 after adversarial review, awaiting user approval)
+## 12. Amendment: two short diagnostic runs on the success term (2026-12-07, rev 3: variant N approved by the user with five additions, written in below; variant B awaits the user)
 
 **Why.** The saved actors of all six S runs stop short of goal 3 and hold there (part2-results.md,
 "Diagnosis of the end-of-course timeouts"; about 0.41 m from 20 000 iterations on, about 0.30 m in early
@@ -566,3 +566,28 @@ the cluster before submission).
 The probes are run and reported for both variants whatever the verdict. One seed at 11 % of the main length
 cannot show what a full-length run would score, and the 0.41 m hover of the main runs appeared only from
 20 000 iterations on.
+
+**User additions (2026-12-07), part of the approval.**
+1. *Control.* Main run `mlp-s0` (job 59879), saves over the same iterations: same arm, seed, pools and
+   settings, so the switch is the only difference. (Named above as the reference; it is the control.)
+2. *"Parked" as a number.* Fixed above: a timeout with gp >= 0.90. The user's example was a final distance
+   to goal 3 of 0.3 to 0.6 m; `score.json` stores only `gp` and `outcome`, and the control's saves cannot be
+   rescored with a new field, so the gp rule is used for the verdict and the distances come from
+   `park_probe.py` on `ckpt-007999` of each run (reported: share of timeouts ending 0.3 to 0.6 m from goal 3).
+3. *Switch off is bit-identical.* A test runs a fixed number of training iterations on CPU with both switches
+   off and compares actor, critic and dynamics weights and the logged scalars, bit for bit, against values
+   pinned from the code before this change (commit b388d64). The log keys of a switch-off run do not change.
+4. *After the last goal in imagination.* With either switch on, each policy update also logs
+   `Imag/final_reached` (share of imagined rollouts whose `goal_index` is 3 at the end of the horizon) and
+   `Imag/final_dist_after` (mean distance to goal 3 at the end of the horizon over those rollouts; NaN-free:
+   0 when none). Computed without gradient; they do not enter any loss.
+5. *What "parking removed" leads to, decided now.* A full rerun of all arms does not fit (76.05 GPU-h left,
+   27 to 33 h per run). If a variant's verdict is "parking removed": two full-length S-mlp runs (seeds 0 and
+   1, N = 75000) with that variant, labelled exploratory, reported beside and not in place of the main
+   results, for the 12-18 report; about 62.6 GPU-h at the limits, which fits after the diagnostics (7.5) and
+   step 7 (0.5). If both variants pass, N is used (closer to the paper). If neither passes, no long run. Any
+   other verdict: the user decides. The long runs are submitted only after the user sees the reading.
+
+**Unchanged.** The pre-registered final test is flown on the nine main runs as planned, without waiting for
+these runs. One seed at 8000 iterations tests a mechanism; it is not a replacement result, and the slides and
+the report say so.
