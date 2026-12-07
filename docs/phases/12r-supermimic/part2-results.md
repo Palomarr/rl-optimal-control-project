@@ -1212,7 +1212,38 @@ Read by the user after job 63604 ended (2026-12-07):
 - `ls $R/mlp-s0/snap-*/score.json | wc -l` gives 18. **Step 3 passes for all six S runs.**
 - Step 5 preconditions read at the same time: `ls $W/select` shows the six files `gru-s0.json` … `mlp-s2.json`;
   `ls $W/final` shows nothing (no earlier `FINAL.json`).
-- Step 6 (final test in PyBullet) submitted by the user with the run-sheet line: job 63732. Result pending.
+- Step 6 (final test in PyBullet) submitted by the user with the run-sheet line: job 63732. Result below.
+
+### Step 6: final test in PyBullet (2026-12-07, CPU job 63732, courses 1430000–1430149, flown once)
+
+Output of `grep -E "^FINAL|FLY exit" p12r-fly-63732.out`, pasted by the user after the job ended. It ends
+with `FINAL pybullet rows 24/24` and `FLY exit=0`; all 24 rows say `(flown)`, none copied. **Step 6 passes.**
+
+Success out of 150 courses (mean goal progress in brackets):
+
+| Run | final save | best on C | median of last 3 |
+|---|---|---|---|
+| S-mlp s0 | 1 (0.9013), ckpt-074999 | 63 (0.9552), ckpt-004000 | 2 (0.9129), ckpt-072000 |
+| S-mlp s1 | 0 (0.8146), ckpt-074999 | 131 (0.9854), ckpt-052000 | 4 (0.8782), ckpt-068000 |
+| S-mlp s2 | 9 (0.8715), ckpt-074999 | 50 (0.9636), ckpt-016000 | 0 (0.8916), ckpt-064000 |
+| S-gru s0 | 1 (0.9051), ckpt-074999 | 90 (0.9756), ckpt-036000 | 5 (0.8959), ckpt-064000 |
+| S-gru s1 | 0 (0.8812), ckpt-074999 | 113 (0.9822), ckpt-008000 | 0 (0.8836), ckpt-072000 |
+| S-gru s2 | 0 (0.9018), ckpt-074999 | 92 (0.9563), ckpt-004000 | 76 (0.9381), ckpt-064000 |
+| P-gpu s0 | 129 (0.9178), ckpt-000307200000 | – | – |
+| P-gpu s1 | 136 (0.9411), ckpt-000307200000 | – | – |
+| P-gpu s2 | 141 (0.9624), ckpt-000307200000 | – | – |
+| P-sim s0 | 139 (0.9650), ckpt-final | – | – |
+| P-sim s1 | 140 (0.9686), ckpt-final | – | – |
+| P-sim s2 | 136 (0.9508), ckpt-final | – | – |
+
+Pooled over the three seeds (of 450): S-mlp final 10 (2.2 %), best on C 244 (54.2 %), median of last 3
+6 (1.3 %); S-gru final 1 (0.2 %), best on C 295 (65.6 %), median of last 3 81 (18.0 %); P-gpu 406 (90.2 %);
+P-sim 415 (92.2 %).
+
+Reading, limited to what these lines show: the final S saves almost never succeed on the final-test courses
+although their mean goal progress is 0.81 to 0.91, in line with the end-of-course timeouts seen on C. These
+lines do not give the outcome breakdown, so the share of timeouts near goal 3 on these courses is not known
+from them. The predictions table comes from step 8 (`final_part2.py`), after step 7.
 
 ## T18: method vs paper (draft, written while the T16 runs are in flight)
 
