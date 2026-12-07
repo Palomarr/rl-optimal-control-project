@@ -1037,7 +1037,7 @@ machine, so nothing was re-flown.
   at 300) and then hold: 0.302 m from step 300 to step 600, moving about 1 mm per step. The other 4 timeouts
   stop 2.4 to 4.5 m away and are a different failure.
 - **It is not a PyBullet-only effect.** The GPU sim's own score of `smoke3-mlp-s0` `ckpt-002999` is 48 timeouts
-  and 2 successes with gp 0.958 to 0.970 on 47 of the 48; `ckpt-002000` of the same run is 42 successes.
+  and 2 successes with gp 0.957 to 0.979 on 45 of the 48; `ckpt-002000` of the same run is 42 successes.
 - **What in the code matches this.** In imagined training (`imagine.py:107-116`) success is a soft probability
   `sigmoid((1 - d / 0.3) / 0.05)`: 0.50 at 0.300 m, 0.47 at 0.302 m, 0.21 at 0.320 m. The actor's return is cut
   off by that probability (`policy_learner.py:61-62`), so in imagination a drone holding at 0.302 m "ends" the
