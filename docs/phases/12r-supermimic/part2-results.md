@@ -1245,6 +1245,14 @@ although their mean goal progress is 0.81 to 0.91, in line with the end-of-cours
 lines do not give the outcome breakdown, so the share of timeouts near goal 3 on these courses is not known
 from them. The predictions table comes from step 8 (`final_part2.py`), after step 7.
 
+### Variant N diagnostic submitted (2026-12-07, spec section 12)
+
+- Cluster repo pulled to 9d14f6d (`git log --oneline -1` pasted by the user).
+- Control saves scored: `ls $R/mlp-s0/ckpt-00{3,4,5,6,7,8}000/score.json` lists all six files.
+- Submitted by the user: `sbatch --time=03:45:00 scripts/p12r/hpc/train.sbatch mlp 0 8000 $R/diag-mlp-s0-nosucc nosucc`
+  -> job 63788. Result pending.
+- Step 7 (final test in the GPU simulator): no output received yet at this point.
+
 ## T18: method vs paper (draft, written while the T16 runs are in flight)
 
 Draft of 2026-12-06. The "SuperMimic" column is a one-line summary; the full upstream citations (file and
