@@ -592,7 +592,7 @@ cannot show what a full-length run would score, and the 0.41 m hover of the main
 these runs. One seed at 8000 iterations tests a mechanism; it is not a replacement result, and the slides and
 the report say so.
 
-## 13. Amendment: the long section 12 runs may use a rented A100 (2026-12-07, rev 4: approved by the user with one condition and four changes, written in below, then adversarially reviewed; the cap in dollars and the GPU model await the provider choice)
+## 13. Amendment: the long section 12 runs may use a rented A100 (2026-12-07, rev 5: rev 4 approved by the user with one condition and four changes and adversarially reviewed; provider = AutoDL chosen by the user, 13.9 added, its three launcher changes await the user)
 
 **Why.** On 2026-12-07 the Cloud Bursting A100 partition took over 40 minutes to start a node for two of our
 jobs (63788 requeued twice, 63795 once). The two long runs of section 12 need about 27 h each and the report
@@ -799,3 +799,45 @@ ruff at the baseline; the full suite. Live smokes = the six checks of 13.5 on th
    80 GB, and what a powered-off machine bills and keeps there (13.3).
 4. The reading in 13.6? Yes, with the primary measure named there and the exploratory statement.
 5. An extra rented control run? No. Replaced by the comparison with the cluster diagnostic in 13.6.
+
+**13.9 Provider: AutoDL (user, 2026-12-07). Items 1 to 3 below change 13.3 and are PROPOSED: they await the user's approval. The rest records facts.**
+
+Source of the facts: AutoDL's own help pages (`autodl.com/docs/`: price, instance_data, save_money, ssh,
+daemon, network_turbo, env), read 2026-12-07. The hourly rate (about 3.45 yuan for an A100-PCIE-40GB) comes
+from third-party price pages of November and December 2026; the rate on the order screen is the one used.
+
+Facts.
+- The machine is a container, pay-as-you-go, billed by the second from power-on to shutdown, whether or not
+  the GPU is used. Login is `root` over SSH on a host and port shown in the console; a public key is added in
+  the console. The user registers, pays and holds the key (13.1 unchanged).
+- A shut-down instance stops billing and keeps its system disk (30 GB) and data disk (`/root/autodl-tmp`,
+  50 GB free of charge). After 15 days of continuous shutdown the instance is released and its data erased.
+  So `P12R_POWEROFF_KEEPS_DISK=1` holds on AutoDL, and no deletion is needed to stop the billing.
+- The GPU is not reserved while the instance is shut down. A restart can wait for a free card. The help pages
+  do not say whether a restart can land on another GPU model; the launcher's hardware check of 13.1 covers it.
+- `tmux` and `rsync` are not preinstalled (`apt-get install -y tmux rsync`). GitHub is reached through
+  AutoDL's proxy (`source /etc/network_turbo`, no credential involved, no promise of stability); the launcher's
+  setup turns it on only for `git clone` and `pip`, and unsets it before any training command.
+- `REPO`, the virtual environment and `OUT` live on `/root/autodl-tmp` (the 30 GB system disk is too small to
+  be relied on); the ledger file lives on the system disk under `/root`, outside `OUT`.
+- GPU size: `P12R_GPU_GB=40` for both runs.
+
+Proposed changes to 13.3.
+1. *Power-off command.* `sudo -n poweroff` becomes AutoDL's own `/usr/bin/shutdown` (the help pages give the
+   full path). The launcher takes the command from `P12R_POWEROFF_CMD` (default `/usr/bin/shutdown`) and
+   refuses to start if its first word is not an executable file, unless `P12R_NO_POWEROFF=1`. The `sudo -n
+   true` check is dropped: the login is root.
+2. *Clock of the ledger.* In a container the kernel's boot id and up-time can be the host's, not the
+   instance's, and then 13.3's "highest up-time per boot id" would count the host's weeks. The ledger keys on
+   the start time of process 1 of the container instead: once a minute the launcher writes that start time
+   and the seconds since it; hours so far = the highest value seen for each start time, summed. Before check 1
+   of 13.5, a new check 0: the user reads the power-on time from the console, and the launcher's figure must
+   agree with it within 2 minutes. If it does not, the ledger falls back to counting only the minutes in which
+   the launcher itself was alive, and the user enters the rest in `P12R_SPENT`.
+3. *Money unit.* `P12R_RATE`, `P12R_CAP` and `P12R_SPENT` are in yuan. Default cap = 86.25 times the rate on
+   the order screen (297.56 yuan at 3.45 per hour). "Dollars" in 13.3 reads "yuan" for these runs.
+
+Unchanged: the condition of the approval (no instance is started before the reading of job 63788), one card
+for both runs, the checks of 13.5 (check 6 uses a restart from the console; if no card is free at that
+moment the user decides whether to wait), 13.4, 13.6, 13.7. 13.7 gains one test: the ledger sum keyed on the
+process-1 start time, against a planted defect.
