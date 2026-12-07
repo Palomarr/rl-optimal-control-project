@@ -79,7 +79,8 @@ def crossing(sweep):
 
 
 def show_log(path):
-    rows = [json.loads(x) for x in open(path, encoding="utf-8") if x.strip()]
+    with open(path, encoding="utf-8") as f:
+        rows = [json.loads(x) for x in f if x.strip()]
     print(f"HOVER log={path} lines={len(rows)} last iteration={rows[-1]['iteration']}")
     keys = [k for k in ("Policy/return", "Policy/term_prob", "Policy/value_loss", "reward_mean") if k in rows[-1]]
     seen = set()
@@ -88,12 +89,11 @@ def show_log(path):
         if r["iteration"] in seen:
             continue
         seen.add(r["iteration"])
-        print("HOVER   it %6d: %s" % (r["iteration"], ", ".join(f"{k} {r[k]:.4g}" for k in keys)))
+        print(f"HOVER   it {r['iteration']:6d}: " + ", ".join(f"{k} {r[k]:.4g}" for k in keys))
     a = min(rows, key=lambda q: abs(q["iteration"] - (rows[-1]["iteration"] - 2000)))
     names = ("episodes", "successes", "collisions", "timeouts", "sampler_starts", "step1_successes")
-    print("HOVER   counters over iterations %d..%d: %s" % (
-        a["iteration"], rows[-1]["iteration"],
-        ", ".join(f"{k} {rows[-1][k] - a[k]}" for k in names if k in rows[-1])))
+    print(f"HOVER   counters over iterations {a['iteration']}..{rows[-1]['iteration']}: "
+          + ", ".join(f"{k} {rows[-1][k] - a[k]}" for k in names if k in rows[-1]))
 
 
 def main(argv=None) -> int:
@@ -117,15 +117,14 @@ def main(argv=None) -> int:
                   f"last-leg timeouts={len(park)}")
             if not park:
                 continue
-            print("HOVER   at the park state (medians): distance %.4f m, speed %.4f m/s, action toward goal %+.4f" % (
-                np.median([r["d_end"] for r in park]), np.median([r["speed"] for r in park]),
-                np.median([r["at_park"] for r in park])))
-            cross = [crossing(r["sweep"]) for r in park]
-            print("HOVER   sign change away->toward at d (min/median/max over flights): %.2f / %.2f / %.2f m; "
-                  "flights with none: %d" % (np.nanmin(cross) if not np.all(np.isnan(cross)) else float("nan"),
-                                             np.nanmedian(cross) if not np.all(np.isnan(cross)) else float("nan"),
-                                             np.nanmax(cross) if not np.all(np.isnan(cross)) else float("nan"),
-                                             int(np.isnan(cross).sum())))
+            dist, speed, act = (float(np.median([r[k] for r in park])) for k in ("d_end", "speed", "at_park"))
+            print(f"HOVER   at the park state (medians): distance {dist:.4f} m, speed {speed:.4f} m/s, "
+                  f"action toward goal {act:+.4f}")
+            cross = np.asarray([crossing(r["sweep"]) for r in park])
+            ok = cross[~np.isnan(cross)]
+            lo, mid, hi = (ok.min(), float(np.median(ok)), ok.max()) if len(ok) else (float("nan"),) * 3
+            print(f"HOVER   sign change away->toward at d (min/median/max over flights): {lo:.2f} / {mid:.2f} / "
+                  f"{hi:.2f} m; flights with none: {len(cross) - len(ok)}")
             table = np.asarray([r["sweep"] for r in park])
             lo, mid, hi = table.min(0), np.median(table, 0), table.max(0)
             for k in range(0, len(GRID), 6):
