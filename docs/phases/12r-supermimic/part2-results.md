@@ -1252,6 +1252,11 @@ from them. The predictions table comes from step 8 (`final_part2.py`), after ste
 - Submitted by the user: `sbatch --time=03:45:00 scripts/p12r/hpc/train.sbatch mlp 0 8000 $R/diag-mlp-s0-nosucc nosucc`
   -> job 63788. Result pending.
 - Step 7 (final test in the GPU simulator): no output received yet at this point.
+- Start confirmed (pasted by the user, 2026-12-07 evening): `TRAIN arm=mlp seed=0 N=8000
+  out=/scratch/ys4035/p12r/runs/diag-mlp-s0-nosucc limit=3:45:00 wall_limit_s=11700
+  commit=9d14f6d618c56a6d6ad0aa6e662dc0f4da919a0b`, `TRAIN variant=nosucc flags=--no-success-term`,
+  `NVIDIA A100-SXM4-40GB`, partition `c12m85-a100-1`, node b-19-21, `progress before: 0`. `squeue` at that
+  moment: 63788 running, 6:25 elapsed; 63795 (step 7) still pending on priority, no output file yet.
 
 ## T18: method vs paper (draft, written while the T16 runs are in flight)
 

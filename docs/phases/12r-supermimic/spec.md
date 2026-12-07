@@ -592,7 +592,7 @@ cannot show what a full-length run would score, and the 0.41 m hover of the main
 these runs. One seed at 8000 iterations tests a mechanism; it is not a replacement result, and the slides and
 the report say so.
 
-## 13. Amendment: the long section 12 runs may use a rented A100 (2026-12-07, DRAFT rev 2 after adversarial review, awaits the user)
+## 13. Amendment: the long section 12 runs may use a rented A100 (2026-12-07, rev 4: approved by the user with one condition and four changes, written in below, then adversarially reviewed; the cap in dollars and the GPU model await the provider choice)
 
 **Why.** On 2026-12-07 the Cloud Bursting A100 partition took over 40 minutes to start a node for two of our
 jobs (63788 requeued twice, 63795 once). The two long runs of section 12 need about 27 h each and the report
@@ -603,11 +603,18 @@ and 1, N = 75000, variant N only; variant B has no flag in the code) may be trai
 one NVIDIA A100. §P2.0's "Cloud Bursting only" stays in force for everything else: the nine main runs, the
 section 12 diagnostic (job 63788), the final test, and every flight on the final-test courses. The course
 rule that §P2.0 cites forbids the Torch cluster; a rented machine is not Torch. The 300 GPU-hour budget is
-not touched; the cost is the user's own money, under a cap the user states (question 2).
+not touched; the cost is the user's own money, under the cap of 13.3.
+
+**Condition of the approval (user, 2026-12-07).** No machine is rented and no money is committed before the
+reading of the cluster diagnostic (job 63788) exists. The reading is section 12's, fixed there before the run:
+- verdict "parking removed in the first 8000 iterations": the rental may start;
+- verdict "parking not removed": nothing is rented;
+- anything else: it goes back to the user, and nothing is rented until the user decides.
+Work that costs nothing (the plan, the launcher, its tests and gates) may be done before the reading.
 
 **Method-vs-paper table.** One row changes for these two runs only. **L2' (env count / hardware):** "4096
-envs of the Part 1 torch simulator on one GPU: an A100 (40 or 80 GB) on a rented machine, software as in
-`env.txt` (13.1)", against L2's "A100 40 GB on HPC Cloud Bursting". Verdict: identical in method, different
+envs of the Part 1 torch simulator on one GPU: an A100 of one memory size, the same for both runs (13.1), on
+a rented machine, software as in `env.txt` (13.1)", against L2's "A100 40 GB on HPC Cloud Bursting". Verdict: identical in method, different
 machine. No other row changes: same Python command, same flags, same N, same seeds.
 
 **Commit.** The runs use the code of job 63788: `9d14f6d`. The launcher refuses unless the tree is clean and
@@ -615,8 +622,11 @@ machine. No other row changes: same Python command, same flags, same N, same see
 both commits are written to `env.txt`. The branch is on the public fork before the machine is rented.
 
 **13.1 Machine and environment.**
-- The launcher refuses unless exactly one GPU is visible and its `nvidia-smi` name contains `A100`; the exact
-  name and memory go to `OUT/hardware.txt`. Resuming a run on a different machine is refused unless the user
+- **One GPU model for both runs.** The user names it with the provider, before anything is rented: A100
+  40 GB (the cluster's card, preferred) or A100 80 GB (only if the provider has no 40 GB); never one run on
+  each. The launcher takes the size as a required setting (`P12R_GPU_GB` = 40 or 80) and refuses unless
+  exactly one GPU is visible, its `nvidia-smi` name contains `A100`, and its memory matches that size; the
+  exact name and memory go to `OUT/hardware.txt`. Resuming a run on a different machine is refused unless the user
   approves it, and such a run is labelled.
 - At least 20 GB of free disk (about 5 GB per run plus the environment); `gcc` present (`torch.compile`
   needs a C compiler); `tmux`, `rsync`.
@@ -639,64 +649,153 @@ both commits are written to `env.txt`. The branch is on the public fork before t
 route of run-sheet step 9, loaded with `weights_only=True`, compared tensor by tensor with the rebuilt ones,
 the result is recorded, and the cluster's files are used.
 
-**13.3 Launcher** `scripts/p12r/cloud/train_cloud.sh ARM SEED N OUT [VARIANT]`, run inside `tmux`:
-- runs the command of `train.sbatch` lines 87 to 88 with `--wall-limit 0` (0 = no limit, `runner.py` 221;
-  the cluster's three S-mlp runs each finished in one stretch);
+**13.3 Launcher** `scripts/p12r/cloud/train_cloud.sh ARM SEED N OUT [VARIANT]`, run inside `tmux`. A second
+run on the same machine is named in advance with `P12R_NEXT="ARM SEED N OUT VARIANT"`: the launcher starts
+it, with `P12R_NEXT` empty, only when the first run has finished all N iterations. The "last run" below is
+the run with no `P12R_NEXT`, or any run that stops unfinished.
+- runs the command of `train.sbatch` lines 87 to 88 with `--wall-limit` set from the spending cap (see
+  "Spending cap" below; the cluster's three S-mlp runs each finished in one stretch);
 - `--print-command` prints that command and exits. A test compares it, token by token, with the command
   parsed out of `train.sbatch`, for VARIANT empty and `nosucc`. The only differences allowed are the values
   after `--out`, `--pool`, `--score-pool` and `--wall-limit`. The test is checked against a planted
   difference (a dropped `--compile`, and a wrong flag for `nosucc`);
 - same refusals as `train.sbatch` for an unknown VARIANT and for VARIANT with `ppo`;
 - **crash restart, which is new behaviour.** `train.sbatch` resubmits only after a clean wall-limit stop and
-  never after a crash. With no wall limit, every restart here follows a crash. The launcher restarts with
-  `--resume` only if the iteration in `resume.pt` is higher than at the previous start, at most 8 times.
+  never after a crash. Here a restart is made only after a non-zero exit of the training command, with
+  `--resume`, only if the iteration in `resume.pt` is higher than at the previous start, at most 8 times.
+  An exit of 0 before iteration N is the cap's hard stop (below) and is never restarted.
   `resume.pt` is written at saves (every 1000 iterations), so a restart redoes up to 999 iterations, and two
   crashes inside the same 1000 iterations stop the launcher. Every restart is written to
   `OUT/restarts.txt` with the time and the iteration, and a run with any restart is marked in the report:
   no main run was restarted, and resume bit-identity on CUDA was shown only at toy width (T13), not at
   full size.
+- **Spending cap, enforced by the launcher (user, 2026-12-07).** The launcher refuses to start without the
+  hourly rate (`P12R_RATE`, dollars per hour) and the cap (`P12R_CAP`, dollars). The cap is the user's
+  figure; unless the user states another, it is 69 GPU-hours (66 for the two runs, 3 for the checks) times
+  the rate, plus 25 % for restarts and idle time, i.e. 86.25 times the rate. With two machines the user
+  divides the cap between them and each launcher enforces its share.
+  - *Cost so far.* Once a minute the launcher writes the machine's boot id and up-time to a ledger file
+    outside `OUT`. Hours so far = the highest up-time seen for each boot id, summed over boot ids: powered-on
+    time counts whether or not a run is going (setup, checks, idle, both runs), powered-off time does not.
+    Cost so far = rate times those hours, plus `P12R_SPENT` (default 0), the dollars the user adds for
+    anything the ledger cannot see: an earlier machine, a boot in which the launcher never ran, or
+    powered-off time that the provider bills.
+  - *Hard stop.* At every start and every restart the launcher recomputes the time the cap still pays for
+    and passes it as `--wall-limit`, less 75 minutes (60 for the wait for `PULLED` below, 15 for the last
+    save, the manifest and the last pull). If that leaves less than 600 seconds the launcher does not
+    start the run: 0 means "no limit" to the runner (`runner.py` 221). At the limit the runner stops by
+    itself with exit 0 and writes `resume.pt` (`runner.py` 221 to 224), as a cluster wall-limit stop does;
+    the launcher writes `OUT/cap-stop.txt` and does not restart.
+  - *Projected stop.* The launcher takes its own samples, once a minute, of the clock and of the iteration
+    in the last line of `log.jsonl` (the log has no clock time, and its `wall_s` leaves out saving and
+    scoring). Speed = seconds per iteration over the samples of the last 1000 iterations, leaving out the
+    first 100 iterations after each start (compile warm-up); no projection is made before 200 iterations
+    of samples exist. Every 10 minutes: projected cost = cost so far + rate times remaining iterations
+    times speed, where remaining iterations include the N of `P12R_NEXT` if it is set. If that passes the
+    cap, the launcher waits for the next save, stops the run just after that save's `resume.pt` is written
+    (it is written after the save's `score.json`, atomically: `runner.py` 261 to 266, 285 to 287), writes
+    `OUT/cap-stop.txt` with the numbers, and does not restart or start `P12R_NEXT`. The run can be resumed
+    if the user raises the cap; it then counts as a restarted run.
+- **Manifest.** When a run finishes or stops for good, the launcher writes `OUT/MANIFEST.sha256` last, after
+  `cap-stop.txt` and `restarts.txt`: the `sha256sum` of every file in `OUT` except the manifest itself,
+  `PULLED`, `shutdown.txt` and `resume.pt.tmp`.
+- **Shutdown when the work ends.** The launcher deletes `OUT/PULLED` at every start. After the manifest of
+  the last run it waits for `OUT/PULLED`, which the PC's pull writes over SSH once its copy matches the
+  manifest (13.4); the file must contain the sha256 of the current `MANIFEST.sha256`, or it is ignored. Then
+  it powers the machine off (`sudo -n poweroff`; the launcher refuses to start if `sudo -n true` fails,
+  unless the user sets `P12R_NO_POWEROFF=1`, which means the user stops the machine by hand). If `PULLED`
+  has not appeared after 60 minutes it powers off anyway, but only where the user has confirmed with the
+  provider that a powered-off machine keeps its disk (`P12R_POWEROFF_KEEPS_DISK=1`); otherwise it keeps
+  waiting and writes that to `OUT/shutdown.txt`. That wait bills without a bound, so the PC's pull prints a
+  warning on every pass in which the machine is up and no training command is running; the same warning
+  covers a reboot, after which no launcher is left to power the machine off. Whether a powered-off machine
+  still bills, and whether it must be deleted in the provider's console to stop billing, differs by
+  provider: the user checks this when choosing one, and deleting the machine stays the user's step.
 
 **13.4 Copies off the machine.** Every 30 minutes the user's PC pulls `OUT` with `rsync` over SSH, excluding
 `resume.pt.tmp`; the pull starts from the PC, so no credential sits on the rented machine. At the end the
-launcher writes a `sha256sum` manifest of every file in `OUT`; the PC copy must match it before the machine
-is deleted. Pulled `.pt` files are only ever loaded with `weights_only=True`. The saves then go to
+launcher writes the manifest of 13.3; the PC copy must match it before the machine is deleted; when it
+matches, the pull writes `OUT/PULLED` on the machine with the manifest's sha256, which lets the launcher
+power it off (13.3). Each pass of the pull also asks the machine whether a training command is running and
+prints the warning of 13.3 if none is. Pulled `.pt` files are only ever loaded with `weights_only=True`. The saves then go to
 `/scratch/$USER/p12r/runs/` on the cluster by the route of run-sheet step 9, for the CPU flights of 13.6.
 
 **13.5 Checks before a long run (all must pass; each is recorded in part2-results.md).**
 1. Pools: 13.2.
-2. Timing: 300 iterations of S-mlp seed 0, variant N, into a throwaway directory. The measure is the wall
-   time between the `log.jsonl` lines of iterations 100 and 290 (after compile warm-up, no save in between),
-   divided by 190. Cluster: about 1.2 s. Above 1.5 s: stop and ask the user. GPU memory:
+2. Timing: 300 iterations of S-mlp seed 0, variant N, into a throwaway directory. The measure is the
+   difference of the `wall_s` field between the `log.jsonl` lines of iterations 100 and 290 (after compile
+   warm-up, no save in between), divided by 190. Cluster: about 1.2 s. Above 1.5 s: stop and ask the user. GPU memory:
    `nvidia-smi --query-gpu=memory.used` sampled every 10 s during the run; the maximum is recorded; above
    36 GB: stop and ask the user.
 3. Kill and resume, testing the launcher and not bit-identity: a throwaway run with N = 2300 is killed
-   between iterations 1100 and 1900; the launcher must restart it by itself from iteration 1000, reach 2300,
+   between iterations 1100 and 1900; the launcher must restart it by itself from the `resume.pt` of the save at iteration 1000, reach 2300,
    write exactly one line in `restarts.txt`, and leave `log.jsonl` with no missing and no repeated iteration.
 4. One pull to the PC completes and the manifest check of 13.4 passes on the throwaway run.
+5. Cap stop: a throwaway run in a new directory with N = 2300 and a cap set so that the projection passes
+   it between iterations 300 and 900 must stop by itself just after the save of iteration 1000 (`ckpt-001000`
+   present, `ckpt-002000` absent), write `cap-stop.txt`, not restart, and leave a `resume.pt` from which
+   `--resume` with a raised cap reaches 2300. Separately, with a cap whose paid time less 75 minutes is under
+   600 seconds, the launcher must refuse to start.
+6. Power-off, last: after the pull has written `PULLED` for the run of check 5, the machine must be
+   unreachable by SSH from the PC within 5 minutes; a `PULLED` left from an earlier pull, with another
+   manifest's sha256, must not trigger it. If the provider cannot start a powered-off machine again, the user
+   decides before this check whether to make it on a separate short rental.
 
 **13.6 How the rented runs are read (proposed; section 12 item 5 fixes only seeds, N and the label).**
-- Measures, fixed before the runs: (a) the in-run GPU-simulator `score.json` of all 76 saves; (b) PyBullet
-  flights on the C courses with `select_part2.py`, exactly as run-sheet step 4 did for the main runs, on a
-  Cloud Bursting CPU partition; (c) the share of parked flights, with section 12's definition (timeout with
-  goal progress at least 0.90). Control: the main runs mlp-s0 and mlp-s1, same measures, same saves.
+- **Primary measure, named before the runs (user, 2026-12-07):** the number of successes in the PyBullet
+  flights on the C courses, at the save picked by the main runs' selection rule (§5: a stride of
+  ceil(saves / 20) plus the final save, 20 saves of the 76, are flown on C in PyBullet with
+  `select_part2.py`, as run-sheet step 4 did, on a Cloud Bursting CPU partition; the pick is the save with
+  the highest mean goal progress, ties to the earlier save, `best_on_c` in `select_part2.py` 51 to 53). The
+  pick is by goal progress and the primary number is the successes at that save; its mean goal progress is
+  given beside it. A parked save can have high goal progress, so the pick is not always the save with the
+  most successes; this is the rule the main runs used and it is not changed. It is given for each
+  rented run beside the same number of its control, main runs mlp-s0 and mlp-s1. This number is the result;
+  where a supporting number points the other way, the report says so and the primary number still stands.
+- **Supporting numbers:** (a) the in-run GPU-simulator `score.json` of all 76 saves; (b) the share of parked
+  flights, with section 12's definition and no other (a timeout with goal progress at least 0.90), in the
+  flights of the primary measure and in (a). Same numbers for the controls, same saves.
+- **Exploratory, and why.** The C courses were already used to select the saves of the main runs, and the
+  primary number is taken at the save that did best of 20 flown saves on those same courses, so it is biased upward, for the
+  rented runs and the controls alike. No pass or fail threshold is set: two seeds do not carry one. The
+  report states both points.
+- **Machine against variant, without a control run (user, 2026-12-07; replaces the optional 27 GPU-hour
+  run).** The rented seed-0 run and the cluster diagnostic (job 63788) share code (`9d14f6d` under
+  `dreamnav/`), seed, pools and variant; the total length N only ends the loop (`runner.py` 199, 222), so
+  their first 8000 iterations are the same procedure on two machines. They will not match bit for bit.
+  Compared: the diagnostic's saves `ckpt-003000` … `ckpt-007000`, `ckpt-007999` against the rented run's
+  `ckpt-003000` … `ckpt-008000`, on successes of 50 and parked of 50 from `score.json`.
+  1. Section 12's reading rule is applied to the rented run's six saves; the verdict is set beside the
+     diagnostic's.
+  2. Per rented save, whether its success count and its parked count lie inside the diagnostic's
+     save-to-save swing (lowest to highest of its six saves, each count separately); reported as a count
+     of six for each.
+  The comparison is made when the rented run passes iteration 8000 (about 3 hours in) and is shown to the
+  user then; the run goes on unless the user stops it. Limits, stated in the report: it covers only the
+  first 8000 of 75000 iterations; the swing comes from six saves of one run, so a save from the same
+  process can fall just outside it by chance; and there is no such comparison for seed 1.
 - The final-test courses 1430000–1430149 were flown once (job 63732) and are not flown for these runs.
 - Reported beside the main runs, never in place of them, never pooled with cluster seeds in a
   pre-registered row, labelled exploratory and with the hardware and `env.txt` differences.
 - **Stated caveat in the report:** these runs differ from their controls in two things at once, the variant
   and the machine. The 8000-iteration diagnostic on the cluster (job 63788) is the only same-machine
-  comparison. No bit-level claim is made in either direction: two same-seed jobs on two A100 nodes of the
+  comparison, and the comparison above covers the machine only over those 8000 iterations. No bit-level claim is made in either direction: two same-seed jobs on two A100 nodes of the
   same cluster partition already differed from iteration 20 (part2-results.md, launch gate).
 - Wall-clock time on the rented machine is not used in any speed claim.
 - Two runs use two machines, or one machine one after the other. Two runs on one card are not allowed.
 
 **13.7 Gates.** `bash -n` on the launcher; the command-equality test of 13.3 with its planted-defect checks;
-ruff at the baseline; the full suite. Live smokes = the four checks of 13.5 on the rented machine.
+tests of the ledger sum, the wall-limit arithmetic (with the under-600-seconds refusal), the restart rule
+(exit 0 is not restarted) and the `PULLED` sha256 check, each run against a planted defect;
+ruff at the baseline; the full suite. Live smokes = the six checks of 13.5 on the rented machine.
 
-**13.8 Questions for the user.**
-1. Approve this section (rented A100 for the two long section 12 runs only)?
-2. Spending cap in dollars (two runs are about 55 to 66 GPU-hours, the checks about 3)?
+**13.8 Questions for the user (answered 2026-12-07 unless marked open).**
+1. Approve this section? Yes, on the condition written under "Condition of the approval", and with one GPU
+   model for both runs (13.1).
+2. Spending cap? The user's figure; the formula and the launcher's enforcement are in 13.3. **Open:** the
+   figure in dollars, which needs the provider's hourly rate.
 3. Provider: the user's choice; any plain Linux machine with one A100, SSH, `tmux`, `rsync` and `gcc` fits.
-   The user creates the account, pays, and holds the SSH key.
-4. Is the reading in 13.6 (measures a to c, controls mlp-s0 and mlp-s1) what the user wants?
-5. Optional, about 27 GPU-hours more: one rented run of the unchanged code (seed 0) would separate the
-   machine from the variant. Not included unless the user asks for it.
+   The user creates the account, pays, and holds the SSH key. **Open:** the provider, and with it 40 or
+   80 GB, and what a powered-off machine bills and keeps there (13.3).
+4. The reading in 13.6? Yes, with the primary measure named there and the exploratory statement.
+5. An extra rented control run? No. Replaced by the comparison with the cluster diagnostic in 13.6.
