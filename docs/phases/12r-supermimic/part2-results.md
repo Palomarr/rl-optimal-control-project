@@ -1205,6 +1205,15 @@ Read by the user later on 2026-12-07:
   (`SNAPS scored`, `GPU exit=0`, count 18).
 - GPU time of step 3 from the elapsed times: the five finished jobs 2.46 GPU-h (147.85 min); 63604 at most 0.75.
 
+Read by the user after job 63604 ended (2026-12-07):
+
+- `p12r-gpu-63604.out` has `SNAPS scored 18` and `GPU exit=0`; `sacct -X`: COMPLETED, elapsed 00:29:12
+  (0.49 GPU-h; step 3 in total 2.95 GPU-h from the elapsed times).
+- `ls $R/mlp-s0/snap-*/score.json | wc -l` gives 18. **Step 3 passes for all six S runs.**
+- Step 5 preconditions read at the same time: `ls $W/select` shows the six files `gru-s0.json` … `mlp-s2.json`;
+  `ls $W/final` shows nothing (no earlier `FINAL.json`).
+- Step 6 (final test in PyBullet) submitted by the user with the run-sheet line: job 63732. Result pending.
+
 ## T18: method vs paper (draft, written while the T16 runs are in flight)
 
 Draft of 2026-12-06. The "SuperMimic" column is a one-line summary; the full upstream citations (file and
