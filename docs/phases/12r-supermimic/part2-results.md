@@ -1013,7 +1013,14 @@ What these numbers show, without an explanation yet:
 - Successes are more frequent early: over the last five saves of all six runs (60 000 to 74 999) there are
   90 successes of 1500 flights.
 - `best_on_c` is picked on mean gp, and in four of six runs it is a save from the first 16 000 iterations.
-- Not read yet: how the non-successes end (timeout or collision) and where they stop. Some rows have a very
+- How the final saves' flights end (read from `$W/select/*.json`, 2026-12-07): **290 of 300 are timeouts**, 6
+  collisions, 4 successes. Per run, outcome counts and the gp of the non-successes (min / median / max):
+  `mlp-s0` 49 timeout, 1 collision, 0.345 / 0.951 / 0.972; `mlp-s1` 50 timeout, 0.271 / 0.944 / 0.958;
+  `mlp-s2` 46 timeout, 1 collision, 3 success, 0.309 / 0.952 / 0.971; `gru-s0` 48 timeout, 1 collision,
+  1 success, 0.307 / 0.952 / 0.970; `gru-s1` 47 timeout, 3 collisions, 0.389 / 0.944 / 0.966; `gru-s2`
+  50 timeout, 0.604 / 0.951 / 0.969. In every run the median non-success stops at gp 0.94 to 0.95 and none
+  passes 0.973: the flights get close to the end of the course and time out there. Why is not known.
+- Read before the outcome breakdown above: Some rows have a very
   small spread at a gp near 0.95 with no success (`mlp-s0` 44 000: gp 0.9503, se 0.0010, 0 of 50), which
   would fit every flight stopping at the same point short of the last goal; that is a guess until the
   outcomes are read.
