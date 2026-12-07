@@ -1,8 +1,11 @@
+import hashlib
 import json
 import math
 import shutil
+from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 from sm_fixtures import tiny_pool, two_route_pool
 
@@ -429,3 +432,88 @@ def test_heldout_does_not_change_training(tmp_path):
     assert (tmp_path / "held" / "ckpt-000020" / "wm_heldout.json").read_text(encoding="utf-8") != "{}"
     ends[1]["heldout_gen"] = ends[0]["heldout_gen"]           # the only state the held-out draw may advance
     assert diff(ends[0], ends[1]) == []
+
+
+# ---------------------------------------------------------------- spec section 12 (variant N)
+def _sha(sd):
+    h = hashlib.sha256()
+    for k in sorted(sd):
+        h.update(k.encode())
+        h.update(sd[k].detach().cpu().numpy().tobytes())
+    return h.hexdigest()
+
+
+def test_switch_off_is_bit_identical_to_the_main_run_code(tmp_path):
+    # tests/sm_switch_off_pin.json was written by this same recipe on the code of commit b388d64 (the code of
+    # the nine main runs), before the switch existed. Bit-exact on the machine that wrote it (WSL, CPU).
+    pin = json.loads((Path(__file__).parent / "sm_switch_off_pin.json").read_text(encoding="utf-8"))
+    r = make(tmp_path, "pin", pool=two_route_pool(), max_iterations=30, **W3)
+    assert r.cfg.no_success_term is False and r.imagined.no_success_term is False
+    r.run()
+    lines = [{k: v for k, v in x.items() if k != "wall_s"} for x in log_lines(tmp_path / "pin")]
+    assert [sorted(x) for x in lines] == [sorted(x) for x in pin["log"]]
+    assert lines == pin["log"]
+    assert _sha(r.actor.state_dict()) == pin["actor"]
+    assert _sha(r.critic.state_dict()) == pin["critic"]
+    assert _sha(r.dynamics.state_dict()) == pin["wm"]
+
+
+def test_no_success_term_reaches_env_log_and_meta(tmp_path):
+    r = make(tmp_path, max_iterations=16, no_success_term=True)
+    assert r.imagined.no_success_term is True
+    r.run()
+    line = log_lines(tmp_path / "run")[-1]
+    assert 0.0 <= line["Imag/final_reached"] <= 1.0 and math.isfinite(line["Imag/final_dist_after"])
+    meta = json.loads((tmp_path / "run" / "ckpt-000015" / "meta.json").read_text(encoding="utf-8"))
+    assert meta["cfg"]["no_success_term"] is True
+    c = Runner.resume(str(tmp_path / "run"), max_iterations=20, pool=tiny_pool(), env_config=ENV)
+    assert c.cfg.no_success_term is True and c.imagined.no_success_term is True
+
+
+def test_resume_fills_cfg_keys_missing_from_an_old_resume_file(tmp_path):
+    b = make(tmp_path, "b", max_iterations=12)
+    b.run()
+    path = tmp_path / "b" / "resume.pt"
+    state = torch.load(path, map_location="cpu", weights_only=True)
+    del state["cfg"]["no_success_term"]
+    torch.save(state, path)
+    c = Runner.resume(str(tmp_path / "b"), max_iterations=30, pool=tiny_pool(), env_config=ENV)
+    assert c.cfg.no_success_term is False and c.iteration == 12
+
+
+class _FakeRunner:
+    made = None
+    resume_cfg = None
+
+    def __init__(self, cfg, pool=None, score_pool=None):
+        self.cfg = cfg
+        _FakeRunner.made.append(self)
+
+    @classmethod
+    def resume(cls, out, max_iterations=None, pool=None, score_pool=None):
+        return cls(cls.resume_cfg)
+
+    def run(self):
+        pass
+
+
+def test_cli_no_success_term_flag(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner_mod, "Runner", _FakeRunner)
+    _FakeRunner.made = []
+    base = ["--max-iterations", "1", "--out", str(tmp_path / "x"), "--device", "cpu"]
+    runner_mod.main(base)
+    runner_mod.main([*base, "--no-success-term"])
+    assert [r.cfg.no_success_term for r in _FakeRunner.made] == [False, True]
+
+
+@pytest.mark.parametrize("saved, flag", [(False, True), (True, False)])
+def test_cli_refuses_a_resume_whose_switch_differs(tmp_path, monkeypatch, saved, flag):
+    monkeypatch.setattr(runner_mod, "Runner", _FakeRunner)
+    _FakeRunner.made = []
+    _FakeRunner.resume_cfg = RunnerCfg(no_success_term=saved)
+    (tmp_path / "resume.pt").write_bytes(b"")
+    argv = ["--max-iterations", "1", "--out", str(tmp_path), "--device", "cpu", "--resume"]
+    with pytest.raises(SystemExit, match="no-success-term"):
+        runner_mod.main(argv + (["--no-success-term"] if flag else []))
+    _FakeRunner.resume_cfg = RunnerCfg(no_success_term=flag)
+    runner_mod.main(argv + (["--no-success-term"] if flag else []))

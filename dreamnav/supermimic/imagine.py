@@ -21,11 +21,13 @@ class ImaginedEnv:
     probability instead.
     """
 
-    def __init__(self, dynamics, pool, config: EnvConfig, soft_s: float = 0.01, lidar_grad: bool = True):
+    def __init__(self, dynamics, pool, config: EnvConfig, soft_s: float = 0.01, lidar_grad: bool = True,
+                 no_success_term: bool = False):
         self.dynamics = dynamics
         self.config = config
         self.soft_s = float(soft_s)
         self.lidar_grad = bool(lidar_grad)
+        self.no_success_term = bool(no_success_term)
         pool = pool.to(next(dynamics.parameters()).device)
         self.W = pool.W.float()
         self.goals = pool.goals.float()
@@ -107,6 +109,8 @@ class ImaginedEnv:
         p_succ = (torch.sigmoid((1 - d_final / cfg.goal_radius) / SUCCESS_SHARPNESS)
                   * (self.goal_index >= 2).float())
         term_prob = 1 - (1 - p_coll) * (1 - p_succ)
+        if self.no_success_term:
+            term_prob = p_coll
         # 3. reward; the goal bonus is hard and carries no gradient
         reached = (d_after.detach() < cfg.goal_radius) & (self.goal_index < 3)
         smooth = ((a_c - self.last_action) ** 2).sum(-1)
@@ -120,3 +124,11 @@ class ImaginedEnv:
         self.last_action = a_c
         self.goal_index = self.goal_index + reached.long()
         return self._obs(lidar), reward, term_prob
+
+    def final_goal_stats(self) -> dict:
+        """Share of rollouts past goal 3 and their mean distance to goal 3 (0 when none); no gradient."""
+        with torch.no_grad():
+            done = self.goal_index >= 3
+            dist = (self.goals[self.layout_index, 2] - self.aux[:, 0:3]).norm(dim=-1)
+            mean = float(dist[done].mean()) if bool(done.any()) else 0.0
+            return {"Imag/final_reached": float(done.float().mean()), "Imag/final_dist_after": mean}

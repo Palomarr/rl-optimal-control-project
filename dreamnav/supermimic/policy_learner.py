@@ -83,5 +83,8 @@ class PolicyLearner:
                 value_loss = ((returns[idx] - self.value(x[idx])) ** 2).mean()
                 optimize_step(self.critic_optimizers, value_loss, self.critic.parameters(), max_norm=1.0)
                 losses.append(value_loss.detach())
-        return {"Policy/return": ret.mean().item(), "Policy/grad_norm": float(norm),
-                "Policy/value_loss": torch.stack(losses).mean().item(), "Policy/term_prob": dones.mean().item()}
+        log = {"Policy/return": ret.mean().item(), "Policy/grad_norm": float(norm),
+               "Policy/value_loss": torch.stack(losses).mean().item(), "Policy/term_prob": dones.mean().item()}
+        if getattr(self.env, "no_success_term", False):
+            log.update(self.env.final_goal_stats())
+        return log

@@ -9,7 +9,8 @@
 #SBATCH --output=%x-%j.out
 #SBATCH --error=%x-%j.out
 # Phase 12r Part 2 T14/T16: one training run. Submit from the repo root at the pushed commit:
-#   sbatch --time=HH:MM:SS scripts/p12r/hpc/train.sbatch ARM SEED N OUT      ARM = mlp | gru | ppo
+#   sbatch --time=HH:MM:SS scripts/p12r/hpc/train.sbatch ARM SEED N OUT [VARIANT]     ARM = mlp | gru | ppo
+# VARIANT (spec section 12, S arms only): empty = the code of the main runs; nosucc = --no-success-term.
 # S arms stop 30 min before the job's time limit (--wall-limit) and write resume.pt; P-gpu resumes from its last
 # checkpoint. An unfinished run that made progress resubmits itself with the same time limit (at most
 # P12R_MAX_RESUB times, default 8). The budget is charged for --time x 1 GPU, so always pass --time.
@@ -24,7 +25,13 @@ if [ "${P12R_SELFTEST:-0}" = 1 ]; then   # P12R_SELFTEST=1 bash scripts/p12r/hpc
   for t in 30 30:10 12:00:00 1-09 1-09:30 1-09:30:05 UNLIMITED ""; do echo "$t => $(limit_s "$t")"; done
   exit 0
 fi
-ARM=${1:?ARM} SEED=${2:?SEED} N=${3:?N} OUT=${4:?OUT}
+ARM=${1:?ARM} SEED=${2:?SEED} N=${3:?N} OUT=${4:?OUT} VARIANT=${5:-}
+case "$VARIANT" in
+  "") FLAGS="" ;;
+  nosucc) FLAGS="--no-success-term" ;;
+  *) echo "TRAIN refused: unknown VARIANT '$VARIANT' (empty or nosucc)"; exit 2 ;;
+esac
+[ -z "$VARIANT" ] || [ "$ARM" != ppo ] || { echo "TRAIN refused: VARIANT is for the S arms, not ppo"; exit 2; }
 P12R=${P12R:-/scratch/$USER/p12r}
 POOLS=${P12R_POOLS:-/scratch/$USER/p12r-pools}
 REPO=$SLURM_SUBMIT_DIR
@@ -58,6 +65,7 @@ print(max(t) if t else 0)'
   fi
 }
 echo "TRAIN arm=$ARM seed=$SEED N=$N out=$OUT limit=$TL wall_limit_s=$WALL commit=$(git -C "$REPO" rev-parse HEAD)"
+[ -z "$VARIANT" ] || echo "TRAIN variant=$VARIANT flags=$FLAGS"
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader | sed 's/^/TRAIN gpu /'
 HW="$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1) | $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ *//')"
 echo "TRAIN partition=$PART node=$(hostname) hardware: $HW"
@@ -77,7 +85,7 @@ if [ "$ARM" = ppo ]; then
 else
   TARGET=$N
   py -m dreamnav.supermimic.runner --arm "$ARM" --seed "$SEED" --max-iterations "$N" --out "$OUT" --resume \
-    --pool "$POOLS/train.pt" --score-pool "$POOLS/score.pt" --wall-limit "$WALL" --compile
+    --pool "$POOLS/train.pt" --score-pool "$POOLS/score.pt" --wall-limit "$WALL" --compile $FLAGS
 fi
 RC=$?
 AFTER=$(progress)
@@ -86,7 +94,7 @@ if [ "$AFTER" -ge "$TARGET" ] 2>/dev/null; then
   echo "TRAIN done"
 elif [ "$RC" -eq 0 ] && [ "$AFTER" -gt "$BEFORE" ] && [ "${P12R_RESUB:-0}" -lt "${P12R_MAX_RESUB:-8}" ]; then
   cd "$REPO" && sbatch --time="$TL" --partition="$PART" --export=ALL,P12R_RESUB=$(( ${P12R_RESUB:-0} + 1 )) \
-    scripts/p12r/hpc/train.sbatch "$ARM" "$SEED" "$N" "$OUT" | sed 's/^/TRAIN resubmitted: /'
+    scripts/p12r/hpc/train.sbatch "$ARM" "$SEED" "$N" "$OUT" "$VARIANT" | sed 's/^/TRAIN resubmitted: /'
 else
   echo "TRAIN STOPPED unfinished (exit $RC, no progress or resubmit cap): not resubmitted"
 fi

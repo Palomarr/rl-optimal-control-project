@@ -336,3 +336,20 @@ def test_optimizer_betas_and_lr():
     assert learner.critic_optimizers[0].defaults["betas"] == (0.9, 0.999)
     assert learner.actor_optimizers[0].defaults["lr"] == 2e-4 and learner.critic_optimizers[0].defaults["lr"] == 2e-4
     assert learner.horizon == 1 and learner.gamma == 0.99 and learner.lam == 0.95
+
+
+def test_log_keys_without_switch_and_imag_keys_with_it():
+    # spec section 12 additions 3 and 4: a switch-off update logs the four old keys only.
+    base = {"Policy/return", "Policy/grad_norm", "Policy/value_loss", "Policy/term_prob"}
+    learner, env, *_ = make([1.0, 2.0], [0.0, 0.0])
+    assert set(learner.update({})) == base
+    learner, env, *_ = make([1.0, 2.0], [0.0, 0.0])
+    env.no_success_term = False
+    env.final_goal_stats = lambda: {"Imag/final_reached": 0.25, "Imag/final_dist_after": 0.5}
+    assert set(learner.update({})) == base
+    learner, env, *_ = make([1.0, 2.0], [0.0, 0.0])
+    env.no_success_term = True
+    env.final_goal_stats = lambda: {"Imag/final_reached": 0.25, "Imag/final_dist_after": 0.5}
+    log = learner.update({})
+    assert set(log) == base | {"Imag/final_reached", "Imag/final_dist_after"}
+    assert (log["Imag/final_reached"], log["Imag/final_dist_after"]) == (0.25, 0.5)

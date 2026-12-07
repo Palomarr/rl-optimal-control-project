@@ -356,3 +356,39 @@ def test_step_grad_reaches_action():
     (g_level,) = torch.autograd.grad(obs3["policy"].sum() + obs3["critic"].sum() + reward3.sum() + term3.sum(), action)
     assert bool(torch.isfinite(g_level).all())
     assert float(g_level[0, 0:3].abs().min()) > 0
+
+
+def test_no_success_term_drops_p_succ_from_term_prob():
+    # spec section 12 variant N: term_prob = p_coll; p_succ is still computed; the reward does not change.
+    rows = [[-2.0, 0.0, 0.085], [0.0, BOX_FACE_Y - CYL_RADIUS - 0.005, 1.0], [2.75, 0.0, 1.0]]
+    on, off = make_env(no_success_term=True), make_env()
+    assert on.no_success_term is True and off.no_success_term is False
+    on.reset(make_row(rows, goal_index=[0, 0, 2]))
+    off.reset(make_row(rows, goal_index=[0, 0, 2]))
+    _, r_on, term_on = on.step(torch.zeros(3, 4))
+    _, r_off, term_off = off.step(torch.zeros(3, 4))
+    t = on.last_terms
+    assert float(t["p_succ"][2]) > 0.05
+    assert torch.equal(term_on, t["p_coll"])
+    assert float(term_off[2]) > float(term_on[2]) + 0.05
+    assert torch.equal(term_on[:2], term_off[:2])
+    assert torch.equal(r_on, r_off)
+    assert torch.equal(on.goal_index, off.goal_index)
+
+
+def test_final_goal_stats():
+    # spec section 12 addition 4: share of rollouts past goal 3 and their mean distance to goal 3.
+    env = make_env(no_success_term=True)
+    env.reset(make_row([[2.9, 0.0, 1.0], [0.0, 0.0, 1.0]], goal_index=[2, 0]))
+    env.step(torch.zeros(2, 4))
+    assert env.goal_index.tolist() == [3, 0]
+    stats = env.final_goal_stats()
+    assert set(stats) == {"Imag/final_reached", "Imag/final_dist_after"}
+    assert all(type(v) is float for v in stats.values())
+    expected = float((env.goals[0, 2] - env.aux[0, 0:3]).norm())
+    assert 0.0 < expected < 0.3
+    assert stats["Imag/final_reached"] == 0.5
+    assert abs(stats["Imag/final_dist_after"] - expected) < 1e-6
+    env.reset(make_row([[2.0, 0.0, 1.0], [0.0, 0.0, 1.0]], goal_index=[2, 0]))
+    env.step(torch.zeros(2, 4))
+    assert env.final_goal_stats() == {"Imag/final_reached": 0.0, "Imag/final_dist_after": 0.0}

@@ -58,6 +58,7 @@ class RunnerCfg:
     dtype: str = "float32"
     device: str = "cuda"
     wall_limit_s: float = 0.0
+    no_success_term: bool = False
 
 
 def _outcome(success, collision):
@@ -121,7 +122,8 @@ class Runner:
                                      goal_radius=self.env_config.goal_radius)
         self.sim.reset_sampler = self.sampler
         self.wm_learner = WorldModelLearner(self.dynamics, device=dev, compile=cfg.compile)
-        self.imagined = ImaginedEnv(self.dynamics, pool, self.env_config, soft_s=cfg.soft_s, lidar_grad=cfg.lidar_grad)
+        self.imagined = ImaginedEnv(self.dynamics, pool, self.env_config, soft_s=cfg.soft_s, lidar_grad=cfg.lidar_grad,
+                                    no_success_term=cfg.no_success_term)
         self.policy_learner = PolicyLearner(self.actor, self.critic, self.imagined, self.dynamics, horizon=cfg.horizon,
                                             device=dev, seed=seed + 3, compile=cfg.compile)
         self.heldout_gen = torch.Generator(dev)
@@ -291,6 +293,8 @@ class Runner:
         state = torch.load(out / "resume.pt", map_location="cpu", weights_only=True)
         raw = dict(state["cfg"])
         for f in dataclasses.fields(RunnerCfg):
+            if f.name not in raw:
+                raw[f.name] = f.default
             if isinstance(raw[f.name], list):
                 raw[f.name] = tuple(raw[f.name])
         raw["out"] = str(out)
@@ -342,16 +346,20 @@ def main(argv=None):
     p.add_argument("--n-envs", type=int, default=4096)
     p.add_argument("--device", default="cuda")
     p.add_argument("--compile", action="store_true")
+    p.add_argument("--no-success-term", action="store_true", help="spec section 12 variant N: term_prob = p_coll")
     a = p.parse_args(argv)
     pool = LayoutPool.load(a.pool) if a.pool else None
     score_pool = LayoutPool.load(a.score_pool) if a.score_pool else None
     if a.resume and (Path(a.out) / "resume.pt").exists():
         runner = Runner.resume(a.out, max_iterations=a.max_iterations, pool=pool, score_pool=score_pool)
+        if bool(runner.cfg.no_success_term) != a.no_success_term:
+            raise SystemExit(f"--no-success-term is {a.no_success_term} but {a.out}/resume.pt was written with "
+                             f"no_success_term={runner.cfg.no_success_term}")
         runner.cfg.wall_limit_s = a.wall_limit
     else:
         cfg = RunnerCfg(arm=a.arm, seed=a.seed, n_envs=a.n_envs, max_iterations=a.max_iterations, out=a.out,
                         train_ids=tuple(range(*POOL_SPAN)), score_ids=SCORE_IDS, compile=a.compile,
-                        device=a.device, wall_limit_s=a.wall_limit)
+                        device=a.device, wall_limit_s=a.wall_limit, no_success_term=a.no_success_term)
         runner = Runner(cfg, pool=pool, score_pool=score_pool)
     runner.run()
 
