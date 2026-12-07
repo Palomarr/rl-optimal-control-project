@@ -927,6 +927,10 @@ labelled "smoke test (S-mlp, 3000 iterations)" and "not the main results".
   cca0cd4, one A100 each (nodes b-19-159 and b-19-148). The only other line is the Stable-Baselines3
   warning that PPO with an MLP policy on a GPU may use the GPU poorly; it is a warning, not an error.
   The rest of run-sheet step 0 (save counts, the error-word count, all nine runs) is still owed.
+- Seen in `squeue` at 15 h 20 min of run time: job 59887 was no longer listed; the six S jobs (59879, 59880,
+  59882, 59883, 59885, 59886) were running. `sacct -X` for 59887 (P-gpu seed 2): `COMPLETED`, elapsed
+  14:23:46. Its output file and step count were not pasted, so the step count is not confirmed here;
+  run-sheet step 0 checks its saves.
 
 ## T18: method vs paper (draft, written while the T16 runs are in flight)
 
@@ -1099,7 +1103,8 @@ N = 320000 about 1058 GPU-h. Per run with the 1.15 margin: S-mlp 31.95 h, S-gru 
 | Batch 3 projected from the 9.4-hour rate reading (`mlp-s0` 27.9 h; `gru` 30.2 / 28.6 / 29.2 h; P-gpu 14.0 to 14.6 h) | about 214, if `mlp-s1` and `mlp-s2` match `mlp-s0` (they were not read) | projection, computed here |
 | Batch 3 actual: `ppo-s0` | 13.91 (13:54:42, COMPLETED, 307 200 000 of 307 200 000) | measured |
 | Batch 3 actual: `ppo-s1` | 14.07 (14:04:14, COMPLETED, 307 200 000 of 307 200 000) | measured |
-| Batch 3 actual: the other seven runs | PENDING (after T16) | |
+| Batch 3 actual: `ppo-s2` | 14.40 (14:23:46, COMPLETED; step count not yet read) | measured |
+| Batch 3 actual: the six S runs | PENDING (after T16) | |
 | P-gpu early-snapshot re-runs: jobs 60385 (42:00), 60386 (43:08), 60387 (45:00, timeout) | 2.17 | recorded |
 | P-gpu early-snapshot re-runs: job 60633 (seed 2 resume, limit 20:00) | NOT FOUND (elapsed not recorded; at most 0.33) | |
 | Job 60637 (cancelled after 14 s) | under 0.01 | recorded |
