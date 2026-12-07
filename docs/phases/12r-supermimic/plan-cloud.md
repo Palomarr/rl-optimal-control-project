@@ -663,7 +663,8 @@ per step and stops at the first failure):
    /root/autodl-tmp/repo` and `git checkout yikai-supermimic` (the fork URL is taken by Claude from
    `git remote get-url yikai` when writing the block); `python3.12 -m venv /root/autodl-tmp/venv`;
    `pip install --index-url https://download.pytorch.org/whl/cu132 torch==2.15.0`; then
-   `pip install -r` the lock file without its line starting `torch==`; then `unset http_proxy https_proxy`.
+   `pip install -r` the lock file without its line starting `torch==` and without any line containing
+   ` @ file://` (a path of the cluster); then `unset http_proxy https_proxy`.
 3. `pip freeze | diff - scripts/p12r/cloud/requirements.lock > /root/p12r-freeze-diff.txt`; print the number
    of differing lines (reported, not a failure).
 4. Pools: `PYTHONPATH=REPO python scripts/p12r/timing_probe.py --build-pools` with the output directory

@@ -1454,3 +1454,23 @@ Selection flights, the PyBullet final test and the report tool run on the CPU pa
 - PENDING (after T16/T17): elapsed times and resubmits of seven runs; rounds and imagined steps per run;
   whether the value clamp ever bound; GPU-hours of steps 2, 3, 7; the final budget reading; D1's thresholds.
 - Not re-read for this draft: the three E9 branches in `reset_sampler.py` (cited by test results only).
+
+### Rented machine: cluster reference
+
+Pasted by the user from the cluster on 2026-12-07 (plan-cloud T0), read inside the overlay the runs use.
+
+| Item | Value |
+|---|---|
+| Python | 3.12.16 (GCC 15.3.0) |
+| torch / CUDA / cuDNN | 2.15.0+cu132 / 13.2 / 92600 |
+| GPU and driver of job 63788 | NVIDIA A100-SXM4-40GB, 40960 MiB, driver 610.43.02 |
+| CPU | Intel(R) Xeon(R) CPU @ 2.80GHz |
+| `train.pt` sha256 | `0b5c560abc19720159538bf3e6f34aa9059b4da04cd1e135c7440afefae2ca37` |
+| `score.pt` sha256 | `5982a22b3c2d5d2727b72cfcb907f50a0f624b5140b8c27cc595b0e759230270` |
+| `pip freeze` | 57 lines, saved unchanged as `scripts/p12r/cloud/requirements.lock` |
+
+Two lines of the freeze cannot be installed as they stand on another machine: `torch==2.15.0+cu132` (installed
+from the cu132 index instead) and `packaging @ file:///home/conda/...` (a path that exists only on the cluster;
+pip brings its own `packaging`). `setup_cloud.sh` leaves both out; the freeze comparison then reports them.
+The cluster card is the SXM4 form of the A100 and AutoDL offers the PCIE form: the same chip, and section 13
+already makes no bit-for-bit claim between machines.
