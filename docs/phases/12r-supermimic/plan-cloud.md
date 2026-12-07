@@ -1,4 +1,4 @@
-# Phase 12r rented-A100 launcher: implementation plan (rev 2, 2026-12-07, awaits the user's approval)
+# Phase 12r rented-A100 launcher: implementation plan (rev 2, 2026-12-07, APPROVED by the user 2026-12-07 with its five choices)
 
 > **For agentic workers:** executed task by task under the "Delegate protocol" of `plan-part2.md` (lines
 > 184 to 200), with the file prefix `pc` in place of `p2` (`scripts/p12r/pct<N>_block.md`, `pct<N>.sha`,
@@ -774,3 +774,7 @@ section 13 changed):
 8. New test `test_cap_pending_sigterm_after_save`: the projected stop waits for the next save, ends the
    training process itself, and is marked as a cap stop. Rev 1 left this path to the paid live check 5.
 9. The idle check of `pull_cloud.sh` uses a pattern that cannot match its own remote shell.
+
+AutoDL image chosen by the user (2026-12-07): PyTorch 2.12.1 / Python 3.12 (ubuntu22.04) / CUDA 13.0. The
+image's own torch is not used: `setup_cloud.sh` builds a venv with torch 2.15.0 cu132, whose wheel carries its
+own CUDA libraries; live check 2 is where the host driver is shown to accept it.
