@@ -592,7 +592,7 @@ cannot show what a full-length run would score, and the 0.41 m hover of the main
 these runs. One seed at 8000 iterations tests a mechanism; it is not a replacement result, and the slides and
 the report say so.
 
-## 13. Amendment: the long section 12 runs may use a rented A100 (2026-12-07, rev 5: rev 4 approved by the user with one condition and four changes and adversarially reviewed; provider = AutoDL chosen by the user, 13.9 added, its three launcher changes await the user)
+## 13. Amendment: the long section 12 runs may use a rented A100 (2026-12-07, rev 5: rev 4 approved by the user with one condition and four changes and adversarially reviewed; provider = AutoDL chosen by the user, 13.9 added, its three launcher changes approved by the user 2026-12-07)
 
 **Why.** On 2026-12-07 the Cloud Bursting A100 partition took over 40 minutes to start a node for two of our
 jobs (63788 requeued twice, 63795 once). The two long runs of section 12 need about 27 h each and the report
@@ -800,7 +800,7 @@ ruff at the baseline; the full suite. Live smokes = the six checks of 13.5 on th
 4. The reading in 13.6? Yes, with the primary measure named there and the exploratory statement.
 5. An extra rented control run? No. Replaced by the comparison with the cluster diagnostic in 13.6.
 
-**13.9 Provider: AutoDL (user, 2026-12-07). Items 1 to 3 below change 13.3 and are PROPOSED: they await the user's approval. The rest records facts.**
+**13.9 Provider: AutoDL (user, 2026-12-07). Items 1 to 3 below change 13.3 and were APPROVED by the user on 2026-12-07. The rest records facts.**
 
 Source of the facts: AutoDL's own help pages (`autodl.com/docs/`: price, instance_data, save_money, ssh,
 daemon, network_turbo, env), read 2026-12-07. The hourly rate (about 3.45 yuan for an A100-PCIE-40GB) comes
@@ -828,7 +828,7 @@ Facts.
   control; the user may also top up no more than the cap, as a second line.
 - Payment is by WeChat Pay, Alipay or bank transfer; the price page lists PayPal as not yet available.
 
-Proposed changes to 13.3.
+Changes to 13.3 (approved).
 1. *Power-off command.* `sudo -n poweroff` becomes AutoDL's own `/usr/bin/shutdown` (the help pages give the
    full path). The launcher takes the command from `P12R_POWEROFF_CMD` (default `/usr/bin/shutdown`) and
    refuses to start if its first word is not an executable file, unless `P12R_NO_POWEROFF=1`. The `sudo -n
