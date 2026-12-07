@@ -1194,8 +1194,16 @@ All six were requeued once by Slurm before writing any output (`scontrol show jo
 
 `sacct -X` afterwards: 63265 to 63269 COMPLETED, exit 0:0, elapsed 00:29:18 / 00:29:35 / 00:29:21 / 00:30:01 /
 00:29:36. 63264 (`mlp-s0`) was not in that listing; `mlp-s0` was submitted again as job 63604 (`--time=00:45:00`).
-Not yet read: the `SNAPS scored` and `GPU exit` lines of the five finished jobs, the state of 63264, the result
-of 63604, and the `score.json` count per run (18 each). Result: pending those.
+Read by the user later on 2026-12-07:
+
+- Jobs 63265 to 63269: each output file has `SNAPS scored 18` and `GPU exit=0`.
+- `score.json` count per run: `mlp-s1`, `mlp-s2`, `gru-s0`, `gru-s1`, `gru-s2` 18 each. **Five of six runs pass.**
+- Job 63264 (`mlp-s0`): `sacct -X` gives CANCELLED, exit 0:0, elapsed 00:00:00; it has no output file and used
+  no GPU time.
+- Job 63604 (`mlp-s0`, submitted again): RUNNING at that reading, elapsed 00:25:45; `mlp-s0` had 15 of 18
+  `score.json` files. No `p12r-gpu-63604.out` line matched yet. **`mlp-s0`: pending the end of 63604**
+  (`SNAPS scored`, `GPU exit=0`, count 18).
+- GPU time of step 3 from the elapsed times: the five finished jobs 2.46 GPU-h (147.85 min); 63604 at most 0.75.
 
 ## T18: method vs paper (draft, written while the T16 runs are in flight)
 
