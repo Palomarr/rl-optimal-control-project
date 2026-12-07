@@ -36,10 +36,18 @@ def load_log(root, run):
     return [json.loads(line) for line in (root / "runs" / run / "log.jsonl").read_text().splitlines()]
 
 
-def finish(fig, title, subtitle, path, sub_y=0.915):
-    fig.suptitle(title, x=0.02, y=0.99, ha="left", va="top", fontsize=14, fontweight="bold")
-    fig.text(0.02, sub_y, subtitle, ha="left", va="top", fontsize=10, color=INK2)
-    fig.savefig(path)
+SLIDES = False  # --slides: no title or subtitle inside the image, smaller canvas so the text reads larger
+SLIDE_SCALE = 0.75
+
+
+def finish(fig, title, subtitle, path, sub_y=0.915, slide_scale=None):
+    if SLIDES:
+        fig.set_size_inches(*(fig.get_size_inches() * (slide_scale or SLIDE_SCALE)))
+        fig.savefig(path, bbox_inches="tight", pad_inches=0.12)
+    else:
+        fig.suptitle(title, x=0.02, y=0.99, ha="left", va="top", fontsize=14, fontweight="bold")
+        fig.text(0.02, sub_y, subtitle, ha="left", va="top", fontsize=10, color=INK2)
+        fig.savefig(path)
     plt.close(fig)
     print("wrote", path)
 
@@ -152,11 +160,12 @@ def fig4(root, out):
     ax.grid(axis="y", visible=False)
     ax.legend(loc="lower left", fontsize=10)
     agree = sum(x == y for x, y in zip(ob, og))
-    fig.text(0.02, 0.855,
-             f"Mean goal progress: PyBullet {b.mean():.4f}, GPU simulator {g.mean():.4f}; difference "
-             f"{abs(b.mean() - g.mean()):.4f} (limit {gate['gp_limit']}). Outcomes agree on {agree} of {len(b)} "
-             f"courses.\nNot drawn: {len(same)} courses where both simulators give success with goal progress 1.0. "
-             "Bold = outcomes differ.", ha="left", va="top", fontsize=10, color=INK)
+    if not SLIDES:
+        fig.text(0.02, 0.855,
+                 f"Mean goal progress: PyBullet {b.mean():.4f}, GPU simulator {g.mean():.4f}; difference "
+                 f"{abs(b.mean() - g.mean()):.4f} (limit {gate['gp_limit']}). Outcomes agree on {agree} of {len(b)} "
+                 f"courses.\nNot drawn: {len(same)} courses where both simulators give success with goal progress 1.0. "
+                 "Bold = outcomes differ.", ha="left", va="top", fontsize=10, color=INK)
     fig.subplots_adjust(left=0.13, right=0.74, top=0.74, bottom=0.11)
     finish(fig, "Launch gate: the trained policy flies almost the same in PyBullet as in the GPU simulator",
            f"{SMOKE}, run 1, checkpoint 2999 · {len(b)} courses flown in both simulators · not the main results",
@@ -172,6 +181,8 @@ def fig5(out):
     left = 0.0
     for name, sec, color in parts:
         ax.barh(0, sec, left=left, height=0.5, color=color, edgecolor="white", linewidth=2)
+        if SLIDES and name == "other imagination":  # one line is wider than its bar segment once the title is gone
+            name = "other\nimagination"
         label = f"{name}\n{sec:.3f} s ({100 * sec / ROUND_S:.1f}%)"
         if sec > 0.2:
             ax.text(left + sec / 2, 0, label, ha="center", va="center", fontsize=10,
@@ -192,14 +203,18 @@ def fig5(out):
     fig.subplots_adjust(left=0.03, right=0.97, top=0.74, bottom=0.2)
     finish(fig, "Where one training round spends its time",
            "S-mlp, timing probe on one A100 (job 59472), before the smoke tests · not the main results",
-           out / "smoke-fig5.png", sub_y=0.87)
+           out / "smoke-fig5.png", sub_y=0.87, slide_scale=1.0)  # in-bar labels need the full width
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path("runs/phase12r/smoke1"))
     parser.add_argument("--out", type=Path, default=Path("docs/phases/12r-supermimic"))
+    parser.add_argument("--slides", action="store_true",
+                        help="slide variant: no title or subtitle inside the image")
     args = parser.parse_args()
+    global SLIDES
+    SLIDES = args.slides
     fig1(args.root, args.out)
     fig2(args.root, args.out)
     fig3(args.root, args.out)
