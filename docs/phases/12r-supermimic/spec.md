@@ -592,84 +592,111 @@ cannot show what a full-length run would score, and the 0.41 m hover of the main
 these runs. One seed at 8000 iterations tests a mechanism; it is not a replacement result, and the slides and
 the report say so.
 
-## 13. Amendment: the long section 12 runs may use a rented A100 (2026-12-07, DRAFT rev 1, awaits the user)
+## 13. Amendment: the long section 12 runs may use a rented A100 (2026-12-07, DRAFT rev 2 after adversarial review, awaits the user)
 
 **Why.** On 2026-12-07 the Cloud Bursting A100 partition took over 40 minutes to start a node for two of our
-jobs (63788 requeued twice, 63795 once; 82 nodes in `alloc#`). The two long runs of section 12 need about
-27 h each and the report is due 2026-12-18. The user asked for a way to run them on a rented A100.
+jobs (63788 requeued twice, 63795 once). The two long runs of section 12 need about 27 h each and the report
+is due 2026-12-18. The user asked for a way to run them on a rented A100.
 
-**What this section allows, and nothing else.** The two full-length S-mlp runs of section 12 (seeds 0 and 1,
-N = 75000, the variant that section 12 selects) may be trained on a rented machine with one NVIDIA A100
-(40 or 80 GB). §P2.0's "Cloud Bursting only" stays in force for everything else: the nine main runs, the
+**What this section allows, and nothing else.** The two full-length S-mlp runs of section 12 item 5 (seeds 0
+and 1, N = 75000, variant N only; variant B has no flag in the code) may be trained on a rented machine with
+one NVIDIA A100. §P2.0's "Cloud Bursting only" stays in force for everything else: the nine main runs, the
 section 12 diagnostic (job 63788), the final test, and every flight on the final-test courses. The course
 rule that §P2.0 cites forbids the Torch cluster; a rented machine is not Torch. The 300 GPU-hour budget is
 not touched; the cost is the user's own money, under a cap the user states (question 2).
 
-**The method does not change.** Same commit, same Python command, same flags, same N, same seeds as section
-12 names. No row of the §3.1 method-vs-paper table changes, so no new row is added.
+**Method-vs-paper table.** One row changes for these two runs only. **L2' (env count / hardware):** "4096
+envs of the Part 1 torch simulator on one GPU: an A100 (40 or 80 GB) on a rented machine, software as in
+`env.txt` (13.1)", against L2's "A100 40 GB on HPC Cloud Bursting". Verdict: identical in method, different
+machine. No other row changes: same Python command, same flags, same N, same seeds.
+
+**Commit.** The runs use the code of job 63788: `9d14f6d`. The launcher refuses unless the tree is clean and
+`git diff --quiet 9d14f6d HEAD -- dreamnav/` passes (later commits may touch only scripts, tests and docs);
+both commits are written to `env.txt`. The branch is on the public fork before the machine is rented.
 
 **13.1 Machine and environment.**
-- The launcher refuses to start unless `nvidia-smi --query-gpu=name` contains `A100`.
-- Python 3.12 in a plain virtual environment; `torch==2.15.0` from the `cu132` index and the pins of
-  `scripts/p12r/hpc/setup_env.sh` lines 27 to 32, installed from one requirements file added to the repo so
-  the cluster and the rented machine read the same list.
-- Written to `OUT/env.txt` before training: GPU name and memory, driver version, `torch.__version__`,
-  `torch.version.cuda`, cuDNN version, CPU model, `pip freeze`, the commit. The same four version lines are
-  read once from a Cloud Bursting job (one command for the user) and recorded beside them; differences are
-  reported, not hidden.
-- The repo comes from the public fork by `git clone` over https. Nothing of the user's is put on the rented
-  machine: no NYU login, no GitHub token, no SSH private key.
+- The launcher refuses unless exactly one GPU is visible and its `nvidia-smi` name contains `A100`; the exact
+  name and memory go to `OUT/hardware.txt`. Resuming a run on a different machine is refused unless the user
+  approves it, and such a run is labelled.
+- At least 20 GB of free disk (about 5 GB per run plus the environment); `gcc` present (`torch.compile`
+  needs a C compiler); `tmux`, `rsync`.
+- Python 3.12 in a plain virtual environment. The package list is a lock file added to the repo, made from
+  `pip freeze` inside the cluster overlay (one command for the user; the text is pasted or brought over by
+  the route of run-sheet step 9), because `setup_env.sh` line 32 holds ranges, not pins. `torch==2.15.0`
+  comes from the `cu132` index. The repo is not installed with `pip install -e .`; the launcher does
+  `cd REPO` and sets `PYTHONPATH=REPO`, as `train.sbatch` line 40 does.
+- Written to `OUT/env.txt` before training: Python version with patch level, driver version,
+  `torch.__version__`, `torch.version.cuda`, cuDNN version, CPU model, the full `pip freeze`, the commits.
+  The same lines are read once from a Cloud Bursting job and recorded; every difference is reported.
+- Nothing of the user's is put on the rented machine: no NYU login, no GitHub token, no private key. The
+  user reaches it with an SSH key made for this machine only, without agent forwarding. The repo comes from
+  the public fork by `git clone` over https.
 
 **13.2 Inputs.** The two pool files are rebuilt on the rented machine with
-`scripts/p12r/timing_probe.py --build-pools`. Their `sha256sum` must equal that of the cluster's
-`/scratch/$USER/p12r-pools/train.pt` and `score.pt` (read once by the user). If they differ, no run starts;
-the cluster's two files are copied over instead and the difference is recorded.
+`scripts/p12r/timing_probe.py --build-pools`. Their `sha256sum` is compared with the cluster's
+`/scratch/$USER/p12r-pools/train.pt` and `score.pt` (read once by the user, pasted as text). If they differ
+(possible: `np.hypot` can depend on the CPU), no run starts; the cluster's two files are brought over by the
+route of run-sheet step 9, loaded with `weights_only=True`, compared tensor by tensor with the rebuilt ones,
+the result is recorded, and the cluster's files are used.
 
 **13.3 Launcher** `scripts/p12r/cloud/train_cloud.sh ARM SEED N OUT [VARIANT]`, run inside `tmux`:
-- runs exactly the command of `train.sbatch` lines 87 to 88 with `--wall-limit 0` (no limit: the cluster's
-  three S-mlp runs each finished in one stretch, and so should these);
-- `--print-command` prints that command and exits; a test compares it, token by token, with the command
-  parsed out of `train.sbatch`, so the two launchers cannot drift apart (the test is checked against a
-  planted difference);
+- runs the command of `train.sbatch` lines 87 to 88 with `--wall-limit 0` (0 = no limit, `runner.py` 221;
+  the cluster's three S-mlp runs each finished in one stretch);
+- `--print-command` prints that command and exits. A test compares it, token by token, with the command
+  parsed out of `train.sbatch`, for VARIANT empty and `nosucc`. The only differences allowed are the values
+  after `--out`, `--pool`, `--score-pool` and `--wall-limit`. The test is checked against a planted
+  difference (a dropped `--compile`, and a wrong flag for `nosucc`);
 - same refusals as `train.sbatch` for an unknown VARIANT and for VARIANT with `ppo`;
-- if the process ends before N: restart with `--resume`, only if the iteration in `resume.pt` advanced, at
-  most 8 times (the `P12R_MAX_RESUB` rule). Every restart is written to `OUT/restarts.txt` with the time and
-  the iteration. A run with any restart is marked as such in the report: resume is pinned bit-identical on
-  CPU only (§ T13 results), and no main run was restarted.
+- **crash restart, which is new behaviour.** `train.sbatch` resubmits only after a clean wall-limit stop and
+  never after a crash. With no wall limit, every restart here follows a crash. The launcher restarts with
+  `--resume` only if the iteration in `resume.pt` is higher than at the previous start, at most 8 times.
+  `resume.pt` is written at saves (every 1000 iterations), so a restart redoes up to 999 iterations, and two
+  crashes inside the same 1000 iterations stop the launcher. Every restart is written to
+  `OUT/restarts.txt` with the time and the iteration, and a run with any restart is marked in the report:
+  no main run was restarted, and resume bit-identity on CUDA was shown only at toy width (T13), not at
+  full size.
 
-**13.4 Copies off the machine.** A rented machine can be taken away. Every 30 minutes the user's PC pulls
-`OUT` (saves, snapshots, `log.jsonl`, `resume.pt`, `env.txt`, `restarts.txt`) with `rsync` over SSH; the
-pull is started from the PC, so no credential sits on the rented machine. At the end: `sha256sum` of every
-`actor.pt` on both sides must agree before the machine is deleted. Then the saves go to
-`/scratch/$USER/p12r/runs/` on the cluster for the CPU flights.
+**13.4 Copies off the machine.** Every 30 minutes the user's PC pulls `OUT` with `rsync` over SSH, excluding
+`resume.pt.tmp`; the pull starts from the PC, so no credential sits on the rented machine. At the end the
+launcher writes a `sha256sum` manifest of every file in `OUT`; the PC copy must match it before the machine
+is deleted. Pulled `.pt` files are only ever loaded with `weights_only=True`. The saves then go to
+`/scratch/$USER/p12r/runs/` on the cluster by the route of run-sheet step 9, for the CPU flights of 13.6.
 
 **13.5 Checks before a long run (all must pass; each is recorded in part2-results.md).**
-1. Pool checksums equal (13.2).
-2. Timing: 200 iterations of S-mlp seed 0 into a throwaway directory. Expected about 1.2 s per iteration
-   (cluster: 1.20 probe, 1.22 production). Above 1.5 s: stop and ask the user. Peak GPU memory is read and
-   must be under the card's memory (cluster: 25.7 GB).
-3. Kill and resume: a second throwaway run is killed after iteration 100 and before 200; the launcher must
-   restart it by itself, reach 200, write one line in `restarts.txt`, and leave `log.jsonl` with no missing
-   and no repeated iteration. This tests the launcher, not bit-identity.
-4. One pull to the PC completes and the checksums of the throwaway saves agree.
+1. Pools: 13.2.
+2. Timing: 300 iterations of S-mlp seed 0, variant N, into a throwaway directory. The measure is the wall
+   time between the `log.jsonl` lines of iterations 100 and 290 (after compile warm-up, no save in between),
+   divided by 190. Cluster: about 1.2 s. Above 1.5 s: stop and ask the user. GPU memory:
+   `nvidia-smi --query-gpu=memory.used` sampled every 10 s during the run; the maximum is recorded; above
+   36 GB: stop and ask the user.
+3. Kill and resume, testing the launcher and not bit-identity: a throwaway run with N = 2300 is killed
+   between iterations 1100 and 1900; the launcher must restart it by itself from iteration 1000, reach 2300,
+   write exactly one line in `restarts.txt`, and leave `log.jsonl` with no missing and no repeated iteration.
+4. One pull to the PC completes and the manifest check of 13.4 passes on the throwaway run.
 
-**13.6 How the rented runs are read.**
-- They are the exploratory runs of section 12: reported beside the main runs, never in place of them, never
-  pooled with cluster seeds in a pre-registered row, and labelled with the hardware and `env.txt` differences.
-- No bit-level claim is made in either direction: two same-seed jobs on two A100 nodes of the same cluster
-  partition already differed from iteration 20 (part2-results.md, launch gate).
-- Their comparison is against the cluster's main S-mlp runs of the same seeds, by the measures section 12
-  fixes. The final-test courses 1430000–1430149 were flown once (job 63732) and are **not** flown again for
-  these runs; section 12's reading rule and courses apply unchanged.
-- Two runs use two machines (or one after the other). Two runs on one 80 GB card are not allowed here: the
-  speed and the effect on results are not measured.
+**13.6 How the rented runs are read (proposed; section 12 item 5 fixes only seeds, N and the label).**
+- Measures, fixed before the runs: (a) the in-run GPU-simulator `score.json` of all 76 saves; (b) PyBullet
+  flights on the C courses with `select_part2.py`, exactly as run-sheet step 4 did for the main runs, on a
+  Cloud Bursting CPU partition; (c) the share of parked flights, with section 12's definition (timeout with
+  goal progress at least 0.90). Control: the main runs mlp-s0 and mlp-s1, same measures, same saves.
+- The final-test courses 1430000–1430149 were flown once (job 63732) and are not flown for these runs.
+- Reported beside the main runs, never in place of them, never pooled with cluster seeds in a
+  pre-registered row, labelled exploratory and with the hardware and `env.txt` differences.
+- **Stated caveat in the report:** these runs differ from their controls in two things at once, the variant
+  and the machine. The 8000-iteration diagnostic on the cluster (job 63788) is the only same-machine
+  comparison. No bit-level claim is made in either direction: two same-seed jobs on two A100 nodes of the
+  same cluster partition already differed from iteration 20 (part2-results.md, launch gate).
+- Wall-clock time on the rented machine is not used in any speed claim.
+- Two runs use two machines, or one machine one after the other. Two runs on one card are not allowed.
 
-**13.7 Gates.** `bash -n` on the launcher; the command-equality test of 13.3 with its planted-defect check;
+**13.7 Gates.** `bash -n` on the launcher; the command-equality test of 13.3 with its planted-defect checks;
 ruff at the baseline; the full suite. Live smokes = the four checks of 13.5 on the rented machine.
 
 **13.8 Questions for the user.**
 1. Approve this section (rented A100 for the two long section 12 runs only)?
-2. Spending cap in dollars for the rented machines (two runs are about 55 to 66 GPU-hours plus about 2 for
-   the checks)?
-3. The provider is the user's choice; any plain Linux machine with one A100, SSH and `tmux` fits. The user
-   creates the account, pays, and holds the SSH key.
+2. Spending cap in dollars (two runs are about 55 to 66 GPU-hours, the checks about 3)?
+3. Provider: the user's choice; any plain Linux machine with one A100, SSH, `tmux`, `rsync` and `gcc` fits.
+   The user creates the account, pays, and holds the SSH key.
+4. Is the reading in 13.6 (measures a to c, controls mlp-s0 and mlp-s1) what the user wants?
+5. Optional, about 27 GPU-hours more: one rented run of the unchanged code (seed 0) would separate the
+   machine from the variant. Not included unless the user asks for it.
