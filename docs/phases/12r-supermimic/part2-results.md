@@ -914,3 +914,196 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
   cca0cd4, one A100 each (nodes b-19-159 and b-19-148). The only other line is the Stable-Baselines3
   warning that PPO with an MLP policy on a GPU may use the GPU poorly; it is a warning, not an error.
   The rest of run-sheet step 0 (save counts, the error-word count, all nine runs) is still owed.
+
+## T18: method vs paper (draft, written while the T16 runs are in flight)
+
+Draft of 2026-12-06. The "SuperMimic" column is a one-line summary; the full upstream citations (file and
+line in `github.com/HybridRobotics/supermimic` at `5fb92297ab4f`) are in spec §3.1 and are not repeated here.
+The "Ours as realised" column gives the value in the code on `cca0cd4` (the commit the 9 runs train on) with
+`file:line`, and the measurement where this document has one. Paths are relative to `dreamnav/supermimic/`
+unless they start with another folder. Status values: **identical**, **scale**, **TASK** (adaptation forced
+by the task), **ours** (our addition); "disclosed" marks a difference from the spec's "Ours" column, listed
+again below the errata table.
+
+**Outer loop**
+
+| # | Item | SuperMimic | Ours as realised | Status |
+|---|---|---|---|---|
+| L1 | Iteration | One sim step of all envs, then train if `Ratio` fires; training blocks collection | `run()`: `collect()` then `ratio(it)` rounds, in one loop (`runner.py:194–203`); one 10 Hz navigation step of all envs per iteration | identical |
+| L2 | Env count | 4096, MuJoCo Warp, one GPU | `n_envs = 4096` (`runner.py:38`), the Part 1 torch simulator in fp32, one A100-SXM4-40GB per run (T16). Peak memory reserved in the A100 probe: 25.7 GB (S-mlp), 26.6 GB (S-gru) of 39.5 | identical (sim: Part 1) |
+| L3 | Collection actor | Deterministic fp32 actor, no action noise | `self.actor(policy_obs, policy_obs[:, 41:44]).float()` with no autocast and no noise (`runner.py:152`) | identical |
+| L4 | Replay | Circular FIFO, 1000 steps per env; raw action, prev_action, flags, context | `ReplayBuffer(n_envs, 1000)` (`replay.py:18`, `runner.py:41`) = 4 096 000 rows. Fields: 20-d sim state, raw action, prev_action, layout_index, goal_index, tracker leg and arc, terminated, truncated (`replay.py:5–8`). `resume.pt` is 716 MB (T14) | identical |
+| L5 | Training cadence | `Ratio`, replay_ratio 16 → 0.4 rounds per iteration at 4096 envs | `Ratio(4096 / 10 / 2048 / 8 * 16)` = 0.4 (`ratio.py:5`). Measured: 1194 rounds in 3000 iterations (smokes 1, 1b, 4). The `ratio == 0` and `ratio < 0` branches of upstream are left out (unused at 0.4; T10) | identical |
+| L6 | Warm-up | Train once 8 transitions per env exist; `Ratio`'s first round is skipped | A round is skipped while `replay.num_transitions < 8` (`runner.py:200–202`, `wm_horizon = 8` at `runner.py:47`); `Ratio` returns 1 on its first call (`ratio.py:11–13`) | identical |
+| L7 | One round | 10 world-model batches, 1 policy batch, then the critic fit | `train_round()`: 10 WM batches (`runner.py:45`, `:174–175`), then one `PolicyLearner.update` = 1 actor step and the critic fit (`runner.py:184`, `policy_learner.py:44–85`) | identical |
+
+**World model**
+
+| # | Item | SuperMimic | Ours as realised | Status |
+|---|---|---|---|---|
+| W0 | Sim context / DR | Dynamics, critic and replay carry sim_ctx; three DR events | No context input and no DR: the dynamics input is `[state_norm(rep), action_norm(a·scale)]` only (`nets.py:33`) | TASK (Q6 a) |
+| W1 | Network | MLP (2048, 2048, 2048), Linear → LayerNorm → GELU, bf16 autocast | S-mlp: `build_mlp(15 + 4, (2048, 2048, 2048), 10)` (`nets.py:12–19`, `:25–30`, `runner.py:50`), bf16 autocast on CUDA (`nets.py:34`). S-gru (A5; spec §4): encoder 15 → 128 → 64 (SiLU), GRU 68 → 128, linear head → 10 (`nets.py:47–49`), bf16 autocast (`nets.py:53`); bf16 GRU forward + backward finite on the 4090 and the A100 (T13, T14) | identical (S-mlp); ours (S-gru core) |
+| W2 | Input normalisation | rsl_rl `EmpiricalNormalization`, updated from every collected sim step | Port in `normalization.py`: eps 1e-2 added to the std (`:9`, `:17`), update only in training mode (`:21`), the running mean/var formula (`:23–30`). No separate `std` buffer: `forward` takes `sqrt(var)`, the same number. Updated once per collected step and never from imagined data (`runner.py:164–167`). Action scale (0.8, 0.8, 0.4, 0.6) (`nets.py:9`) | identical |
+| W3 | State | gencoord `[z, g_b, v_b, w_b, qj, vj]`, xy and yaw as pose | 15-d rep `[z, g_b 3, v_b 3, w_b 3, wrap(yaw_target − yaw), integral_rpy_e[2], (rpy − last_rpy) 3]`, pose = xyz + quaternion + yaw_target (8-d aux) (`rep.py:14`, `:42–61`, `:86–94`) | TASK |
+| W4 | Prediction | Acceleration-level residual, semi-implicit pose integration with c = (dec+1)/(2·dec) | 10-d residual `[Δv_b, Δw_b, Δint_yaw, Δ(rpy − last_rpy)]`; pose integrated with `C_SUB = 25/48` (`rep.py:15`, `:78–79`); yaw_target closed form, 6 steps of `clip(a3)·0.6/60` (`rep.py:80–81`, `nets.py:36`). **T3 c check** (true deltas, 819 200 transitions per policy): position RMS 0.00576 m (random) / 0.00299 m (P-sim) at 25/48, against 0.00616 / 0.00329 at 1/2 and 0.02016 / 0.01070 at 1; criterion met. Orientation RMS 0.0693 / 0.0526 rad at 25/48, above the 0.02 nominal (report-only): the orientation loss has a floor a perfect delta predictor cannot remove. Yaw-target closed form: max error 2.86e-6 / 1.43e-6, fails the 1e-6 bound as written, passes 5e-6 (fp32 rounding) | TASK |
+| W5 | Loss | Rollout over k = 8 frames (7 predicted steps), width-weighted group MSE | 7 open-loop steps from frame 0 (`wm_learner.py:21–29`), loss = Σ(mse·w·width)/Σ width (`wm_learner.py:35–37`). Groups (name, width, nominal): root_pos 3, 0.01; root_ori 9 (rotation matrix × √0.5), 0.02; int_yaw 1, 1.0; drpy 3, 0.01 (`rep.py:16`, `:97–103`); weight = 1/nominal² = 1e4, 2500, 1, 1e4 (`wm_learner.py:15`; T8). No direct term on v_b, w_b, z, g_b | identical + TASK (T2) |
+| W6 | Window validity | No done in frames 0..L−2 | Same rule (`replay.py:55–58`) | identical |
+| W7 | Learned heads | None; reward, observation, termination analytic | None. `ImaginedEnv.step` computes reward, observation and termination probability from the predicted state and the layout (`imagine.py:88–122`) | identical |
+| W8 | Optimiser | Muon on hidden Linear weights, Adam (0.9, 0.999) on the rest, lr 2e-4, clip norm 1.0 | `build_optimizers` (`optim.py:7–23`): Adam lr 2e-4, betas (0.9, 0.999); Muon lr 2e-4, weight decay 0.1, momentum 0.95, Nesterov, `match_rms_adamw`. Clip by norm 1.0 (`wm_learner.py:47`). In S-gru only the encoder is an `nn.Sequential` and it has two Linears, so no weight goes to Muon and everything is on Adam (`nets.py:47–49`, `optim.py:14`) | identical |
+| W9 | Batch | 10 × 2048 windows | `wm_batches = 10`, `wm_batch = 2048` (`runner.py:45–46`) | identical |
+
+**Policy (actor)**
+
+| # | Item | SuperMimic | Ours as realised | Status |
+|---|---|---|---|---|
+| P1 | Network | Goal encoder (2048, 1024, 512, 256) → 32 with tanh; decoder same widths on [z, obs]; no output squash | `MultiEncoderAE`: encoder 3 → (2048, 1024, 512, 256) → 32, tanh; decoder 32 + 44 → same widths → 4, no squash (`nets.py:60–72`, `runner.py:51`). One task, so no latent-BC term | identical |
+| P1b | Action clip | None; dynamics and replay use the raw action | Dynamics and replay get the raw action (`runner.py:152–154`, `imagine.py:94`); the reward and the yaw-target use `clip(a, −1, 1)` (`imagine.py:91`, `:112`, `nets.py:36`); the simulator clips as the env does | TASK (T8) |
+| P2 | Actor obs | `rep_state`, history 1, no noise | The 44-d env observation: 32 lidar rays, world v, euler, world ω, subgoal − pos; history 1, no noise (`imagine.py:82`) | TASK (T3) |
+| P2b | Actor normalisers | obs normaliser + one goal normaliser, updated from collected steps only | `obs_norm` (44) and `goal_norm` (3) (`nets.py:65–66`), updated in `collect` only (`runner.py:166–167`) | identical |
+| P3 | Goal / reference advance | 10 reference frames, advance one per step | Goal input = the subgoal vector `obs[41:44]` (`runner.py:152`, `imagine.py:86`). In imagination the goal index advances when d < `goal_radius` 0.3 m, hard and without gradient (`imagine.py:111`, `:121`); the subgoal arc is tracked from the detached position (`imagine.py:76–80`). The 5·reached bonus has no gradient (`imagine.py:116`) | TASK (T9) |
+| P4 | Distribution | Deterministic, no entropy term | Same: loss = −mean(return) (`policy_learner.py:66`) | identical |
+| P5 | Imagination | Detached start; BPTT through dynamics, reward, termination and obs, including the action-rate term; bf16 in imagination, fp32 in collection; WM frozen | Start detached (`imagine.py:40–47`); the carried last action is not detached (`imagine.py:120`); actor under bf16 autocast (`policy_learner.py:57–58`), dynamics under its own (`nets.py:34`, `:53`); dynamics and critic frozen with `requires_grad_(False)` (`policy_learner.py:52–53`). Clearance gradient = the envelope gradient `soft_clearance` and the lidar = `lidar_ranges_grad` (T6: 100 % of poses under 5 % relative error against finite differences; lidar 99.9 %). Disclosed: the GRU submodule stays in training mode during the actor step because cuDNN refuses an RNN backward in eval mode (`policy_learner.py:49–51`; no dropout, same maths; T13 finding 2) | identical |
+| P6 | Horizon, starts | H = 32, B = 4096, uniform starts from the buffer | `horizon = 32`, `policy_batch = 4096` (`runner.py:48–49`), starts `replay.sample(1, 4096)` (`runner.py:183`). S-gru: `sample_causal(6, 4096)`, 5 burn-in frames, teacher-forced, under `no_grad` (`runner.py:28`, `:179`, `imagine.py:50–59`). Imagined steps per round 131 072; 156 499 968 in the 3000-iteration smokes | identical |
+| P7 | Return | Σ γ^t·S_t·r_t + γ^H·S_H·clamp(V, max = v_max); critic frozen | `policy_learner.py:61–65`, clamp at `V_MAX` (`:64`) | identical |
+| P8 | γ | 0.99 | 0.99 (`policy_learner.py:30`) | identical |
+| P9 | Optimiser | Muon on hidden Linear weights, Adam (0.9, 0.95) on the rest, lr 2e-4, clip norm 1.0 then value 0.1 | `build_optimizers([actor], 2e-4, betas=(0.9, 0.95))` (`policy_learner.py:38`), `max_norm=1.0, clip_value=0.1` (`policy_learner.py:67`, `optim.py:32–34`) | identical |
+| P10 | LR schedule | None in code | None | identical |
+
+**Critic**
+
+| # | Item | SuperMimic | Ours as realised | Status |
+|---|---|---|---|---|
+| C1 | Network | MLP (256, 128) → 1, input not normalised | `build_mlp(53, (256, 128), 1)` (`nets.py:75–77`, `runner.py:52`), no input normalisation. Input 53 = rep 15 + body-frame subgoal 3 + lidar 32 + goal-index one-hot 3 (`imagine.py:83–85`). The one-hot and the body frame are not in spec C1 (E10, E14) | TASK (T6); one-hot: ours, disclosed |
+| C2 | Target | GAE with soft dones, λ = 0.95, current critic under `no_grad`, no target net | `gae_returns(γ 0.99, λ 0.95)` on termination probabilities, under `no_grad` (`policy_learner.py:10–24`, `:70–76`) | identical |
+| C3 | Clamp | v_max = 10, max side only, on the bootstrap and the GAE targets | `V_MAX = 560.0` (`policy_learner.py:7`), max side only, on the bootstrap (`:64`) and the targets (`:76`). As the spec discloses, a realistic V is about 65, so the clamp is not expected to bind. Whether it ever bound in the 9 runs: PENDING (after T16/T17) | TASK |
+| C4 | Fit | 5 epochs × 4 minibatches over H·B samples, one permutation reused, Muon + Adam (0.9, 0.999), lr 2e-4, clip norm 1.0 | One permutation from a CPU generator, remainder dropped, 5 × 4 steps (`policy_learner.py:79–84`); `build_optimizers([critic], 2e-4)` (`policy_learner.py:39`), clip norm 1.0 (`:84`) | identical |
+
+**Reward, termination and resets**
+
+| # | Item | SuperMimic | Ours as realised | Status |
+|---|---|---|---|---|
+| R1 | Reward | Analytic tracking reward × dt | 5·progress − 20·p_coll − 0.03·‖Δclip(a)‖² − 0.1·max(0, 0.3 − min lidar) − 0.01 + 5·reached, no dt factor (`imagine.py:112–116`; weights `dreamnav/config.py:36–42`) | TASK (T4) |
+| R2 | Termination | `sigmoid((max(h/0.25, tilt/0.8) − 1)/0.05)` | `p_succ = σ((1 − d_final/0.3)/0.05) · (goal_index ≥ 2)` (`imagine.py:13`, `:107–108`; the leg gate is E13). `p_contact = σ((DELTA − cl)/s)`, `p_bounds = σ(m/s)` with s = 0.01 m, DELTA 0.0039, contact shrink 0.0012, bounds 3.96 / W − 0.04 / 0.08 / 2.96 (`imagine.py:12`, `:99–105`, `runner.py:55`, `dreamnav/gpusim/geometry.py:37–38`). The spec's "softness 0.05" holds for `p_succ` only; the collision terms use the E2 form. **T6 probe C** at s = 0.01: mean p_coll 0.674 on the 565 collided steps, 7.7e-5 on the others, Brier 8.6e-5 (819 200 P-sim transitions) | TASK (T4, T5); collision form disclosed (E2) |
+| R3 | Imagined resets | None within H | None (`imagine.py:19–21`) | identical |
+| R4 | Sim reset sampler | Return-based sampler over 1 s bins: explore 0.5, keep 0.1, softmax(−25·V/v_max), γ 0.99, horizon 20, memory 256 | `ReturnSampler(v_max 560, γ 0.99, horizon 20, memory 256, steepness 25, explore 0.5, keep 0.1)` (`reset_sampler.py:50–51`, `:125–129`); bin = 0.8 m of route arc (`reset_sampler.py:4`); reset to zero velocity, level attitude, PID zero (`dreamnav/gpusim/sim.py:117–134`). Used by S-mlp, S-gru (`runner.py:120–121`) and P-gpu (`ppo_gpu.py:130`). **A15 (amendment):** starts within the goal radius of their leg's goal or past the route end are drawn again (`reset_sampler.py:145–165`). Before the fix 2.09 % of sampler starts succeeded on step 1 and 6.11 % / 6.38 % took a bonus on step 1 (smokes 1 and 4); after it 0.01 % and 0.09 % / 0.13 % (smokes 1b and 3). Sampler tensors are float64 (upstream float32). Draw cost 4.2 ms = 1.7 % of a collect on the A100 | TASK (Q4 a); redraw: A15 |
+| R5 | Episode | 10 s at 50 Hz | 600 steps at 10 Hz (`dreamnav/config.py:28`) | TASK |
+
+**Checkpoints, seeds and training length**
+
+| # | Item | SuperMimic | Ours as realised | Status |
+|---|---|---|---|---|
+| K1 | Checkpoint | Save every 1000 iterations from 0 | `save_interval = 1000` (`runner.py:42`, `:213`) **plus the last iteration** (user-approved 2026-12-06): 76 saves per S run at N = 75000, last = `ckpt-074999`. Each save is scored in the GPU simulator on the 50 C courses 1350000–1350049 (`runner.py:30`, `:67`). Added: actor-only snapshots every 100 iterations up to 2000 (`runner.py:43–44`, `:215`), 18 per S run. P-gpu saves at the matching transition counts, 76 per run, plus 18 early counts per seed from the short re-runs | identical; last-iteration save and snapshots: ours, disclosed |
+| K2 | Seeds | No seed field | Seeds 0, 1, 2 per arm, 9 runs. Disclosed: a seed does not fix a run on this cluster — two same-seed S-mlp jobs on two A100 nodes differ from iteration 20 on (smoke 1b vs smoke 3) | ours |
+| K3 | Length | 320k iterations = 1.31B transitions | **N = 75000 iterations = 307 200 000 transitions per run, 23.4 % of the paper's length** (see the budget section) | scale (Q2), disclosed cap (E11) |
+| K4 | Speed tricks | CUDA graphs, torch.compile, `small_matmul` | `torch.compile` on the world model's `rollout` and `loss` (`wm_learner.py:17–19`) and on the critic (`policy_learner.py:42`). **The actor is not compiled** (`policy_learner.py:41`): compiled against eager it gave gradient cosine 0.726 (S-mlp) / 0.901 (S-gru) and relative grad-norm 0.199 / 0.109 on the 4090, against the tolerance cosine ≥ 0.999, rel loss ≤ 1e-3, rel grad-norm ≤ 1e-2 (T13). With the production set the A100 passes all six lines: WM rel loss 5.57e-5 (mlp) / 1.96e-4 (gru), rel grad-norm 1.64e-4 / 1.81e-4, critic 9.67e-8 / 6.32e-8, actor 0 / 0, cosine 1.000000 (job 59613). No CUDA graphs. bf16 autocast reproduced | identical for WM and critic; actor eager: disclosed |
+
+### Errata E1–E14 and D1: decision and outcome
+
+Line numbers in the last column are lines of this file at 29b57e7.
+
+| # | Item | Decided | Realised outcome | Source |
+|---|---|---|---|---|
+| E1 | State sizes | 15 / 19 / 10 | `FULL, AUX, REP, PRED = 20, 8, 15, 10` (`rep.py:14`); dynamics input 19 (`nets.py:30`). A1 re-measured with the 19-in/10-out MLP on the A100: ratio 418 (324 through the whole forward), threshold 10, pass | T14, l. 452–453 |
+| E2 | Soft collision | `σ((DELTA − cl)/s)`, `σ(m/s)`, s = 0.01 m | Implemented (`imagine.py:99–105`). Calibration: s = 0.01 gives 0.674 / 7.7e-5 / Brier 8.6e-5; s = 0.005 is better calibrated (0.785 / 7.9e-6 / 4.1e-5) but narrower; 0.01 kept | T6, l. 66–74 |
+| E3 | Clearance gradient | T6 picks by a finite-difference criterion | Envelope gradient (`soft_clearance`): 100 % of 4096 poses under 5 % relative error, 95th percentile 1.0e-8, value difference 0, 0.023 s against 0.52 s for autograd through the search | T6, l. 46–54 |
+| E4 | `force_quat` | Not modelled; `force_quat := quat` on restore | One-step restore error 5.6e-5 m / 3.0e-4 rad RMS (random), 2.7e-5 m / 1.7e-4 rad (P-sim), against 0.01 m / 0.02 rad nominals | T3, l. 33–37 |
+| E5 | Actor decoder input | Keep literal: all 44 dims | Decoder gets the normalised 44-d obs, the encoder gets `obs[41:44]` (`nets.py:70–72`, `runner.py:152`) | code |
+| E6 | `yaw_target` | Uses `clip(a3, −1, 1)`; network input is the raw action | `nets.py:33`, `:36`; `rep.py:80–81`. Closed form max error 2.86e-6 (random) / 1.43e-6 (P-sim) | T3, l. 29–32 |
+| E7 | Imagination cost | T14 reports the share of a round | A100: lidar 0.070 s + clearance 0.795 s of a 2.290 s round in S-mlp (37.8 %); 0.068 + 0.808 of 2.482 s in S-gru (35.3 %). Whole imagination 1.220 / 1.282 s (the percentages are computed here from the recorded seconds) | T14, l. 442–450 |
+| E8 | R4 bins | 0.8 m of route arc per bin | `BIN_LEN = 0.8` (`reset_sampler.py:4`), one table shared by all layouts | code; T10 |
+| E9 | R4 success | Success = clip end, collision = termination, time-out bootstraps from `V[bin]` | `ReturnSampler.record` / `_returns` (`reset_sampler.py:80–107`); pinned by the 19 (now 25) sampler tests and the mutation batteries (32/32, then 12/12 after A15). The three branches were not re-read line by line for this draft | T10, l. 158–177; l. 642–646 |
+| E10 | Critic "state" | 15-d rep; width 53 | `build_mlp(53, …)` (`nets.py:75–77`) | code |
+| E11 | Run length | One common N from the 250 GPU-h rule; calendar check; never changed during T16 | N = 75000, G(N) = 248.2 GPU-h; `wall_h` 41.3 h at C = 9; C ≥ 9 confirmed when all nine started together | T14, l. 455–466; T16, l. 729 |
+| E12 | Resume | Added; bit-identical on CPU | CPU: pinned by `test_resume_bit_identical` / `test_resume_from_periodic_save`. CUDA: resumed run bit-identical to an uninterrupted one on the 4090 and on the A100 (`cuda_checks`). Smoke 3 (kill at 1000, resume at 1001, reach 3000, no gap, no duplicate): pass. Limit: two A100 nodes are not bit-identical to each other. Whether any of the 9 runs resubmitted: PENDING (after T16) | T13, l. 356–358; T14, l. 468–469; l. 675–677, 692–695 |
+| E13 | `p_succ` leg gate | `p_succ · (goal_index ≥ 2)` | `imagine.py:107–108` | code; T7 |
+| E14 | Critic subgoal frame and goal index | Body-frame subgoal + one-hot of `goal_index.clamp(max=2)` | `imagine.py:74`, `:83–85`. The one-hot is an addition to the paper's critic input | code |
+| D1 | Task setting | Keep the challenge + subgoal task and the 0.90 threshold; add report-only 0.95; 12-11 shows smoke 1 | Task unchanged. Smoke 1b numbers for the presentation: launch gate mean gp 0.9582 (PyBullet) / 0.9901 (GPU sim), difference 0.0320 (limit 0.05), outcomes agree on 42 of 50. Threshold results: PENDING (after T17) | l. 689–691, 715 |
+
+### Where the code differs from the spec's "Ours" column
+
+Checked: every row of §3.1 against the files cited above (constants by grep, the learner, network, imagined-env
+and runner code by reading). Differences found, all already recorded elsewhere in this file:
+
+1. **K4 — the actor is not compiled.** The spec says torch.compile is reproduced; the world model and the
+   critic are compiled, the actor runs eager (T13 finding 1). The timing probe measured this configuration.
+2. **K1 — one more save and extra snapshots.** The last iteration is saved and scored as well (76 saves, not
+   75), and actor-only snapshots are written every 100 iterations up to 2000.
+3. **R4 — sampler redraw (spec A15).** Starts inside a goal radius or past the route end are drawn again;
+   applied to all three arms before T16. The sampler state is float64.
+4. **R2 — collision softness.** The spec row says "the same form and softness 0.05"; that holds for `p_succ`.
+   `p_contact` and `p_bounds` use E2's form with s = 0.01 m, and `p_succ` carries the E13 leg gate.
+5. **C1 — critic input.** Width 53: the subgoal is in the body frame and a 3-wide goal-index one-hot is added
+   (E10, E14; the one-hot is the user's rev 3 change).
+6. **P5 / W1 (S-gru only) — GRU mode.** The GRU submodule is kept in training mode during the actor step
+   (cuDNN); the GRU burn-in runs under `no_grad`.
+7. **P5 — lidar and clearance functions.** `lidar_ranges_grad` and `soft_clearance` replace `lidar_ranges` and
+   `clearance` inside imagination (same values, finite gradients; T6).
+8. **W8 / P9 (S-gru only) — Muon.** The spec says the GRU weights go to Adam; in the code the S-gru dynamics
+   has no Muon parameters at all (its only `nn.Sequential` has two Linears). Read from `nets.py` and
+   `optim.py` for this draft, not measured by a test named here.
+9. **K2 — seeds.** Three seeds as specified, but a seed does not reproduce a run across A100 nodes.
+10. **W2 — no `std` buffer.** `forward` uses `sqrt(var) + eps`; the same value, one buffer fewer.
+11. **L5 — `Ratio`.** Upstream's `ratio == 0` and `ratio < 0` branches are omitted.
+12. **W4 — yaw-target tolerance.** The closed form holds to 5e-6, not the 1e-6 first written (fp32).
+
+Not a code difference but disclosed with the method: Part 1's fp32 gate E6 on the A100 gave frac10 = 0.94
+against the 0.95 line (47 of 50), accepted by the user for training (A16); fp64 passes 50/50.
+
+## T18: N and the budget arithmetic (draft)
+
+**Rule (spec §P2.0, K3, E11; plan T14).** One common iteration count N for all 9 runs. Per seed:
+`N·(t_mlp + t_gru) + ceil(N/24)·t_rollout + n_saves(N)·(save_mlp + save_gru + save_ppo)`; times 3 seeds; every
+measured time times 1.15; N = the largest multiple of 1000 whose total is at most 250 GPU-h, capped at 320000;
+stop and ask below 20000 (`scripts/p12r/timing_probe.py:46`, `gpu_hours`, `solve_n`).
+
+**Inputs: A100 timing probe (job 59472, A100-SXM4-40GB, commit 98a8d51, 52 min 45 s).**
+
+| | S-mlp | S-gru | P-gpu |
+|---|---|---|---|
+| time per unit | 1.2023 s/iteration | 1.2776 s/iteration | 15.16 s per rollout of 98 304 transitions |
+| scored save, s | 129.6 | 99.3 | 108.4 |
+
+**Result.** N = 75000, 76 scored saves per run, G(N) = 248.2 GPU-h. N = 76000 would need 251.5 GPU-h;
+N = 320000 about 1058 GPU-h. Per run with the 1.15 margin: S-mlp 31.95 h, S-gru 33.02 h, P-gpu 17.77 h
+(3 × (31.95 + 33.02 + 17.77) = 248.2).
+
+**Against the paper.**
+- Iterations: 75 000 of 320 000 = 23.4 %.
+- Sim transitions per run: 75 000 × 4096 = 307 200 000, of the paper's 320 000 × 4096 = 1 310 720 000
+  (1.31B) = 23.4 %. P-gpu: 3125 rollouts × 98 304 = 307 200 000, the same count.
+- Actor updates: 0.4 per iteration, about 30 000 against the paper's about 128 000; the smokes gave 1194 in
+  3000 iterations. Exact count per run: PENDING (after T16).
+- Imagined steps per run: 131 072 per round; total PENDING (after T16).
+
+**GPU-hour ledger (allocation: `gres/gpu=18000` GPU-min = 300 A100-hours).**
+
+| Item | GPU-h | Status |
+|---|---|---|
+| Used on 2026-12-05 (before the probe) | 0.42 (25 GPU-min) | recorded |
+| Used before batch 3 (probe, batch 2 jobs, smokes, diagnostics) | 6.97 (418 GPU-min); 293.0 left | recorded |
+| Batch 3 requested (limits 3 × 33 h S-mlp, 3 × 34 h S-gru, 3 × 19 h P-gpu) | 258 | recorded |
+| Batch 3 expected with the 1.15 margin | 248.2 | recorded |
+| Batch 3 projected from the 9.4-hour rate reading (`mlp-s0` 27.9 h; `gru` 30.2 / 28.6 / 29.2 h; P-gpu 14.0 to 14.6 h) | about 214, if `mlp-s1` and `mlp-s2` match `mlp-s0` (they were not read) | projection, computed here |
+| Batch 3 actual: `ppo-s0` | 13.91 (13:54:42, COMPLETED, 307 200 000 of 307 200 000) | measured |
+| Batch 3 actual: `ppo-s1` | 14.07 (14:04:14, COMPLETED, 307 200 000 of 307 200 000) | measured |
+| Batch 3 actual: the other seven runs | PENDING (after T16) | |
+| P-gpu early-snapshot re-runs: jobs 60385 (42:00), 60386 (43:08), 60387 (45:00, timeout) | 2.17 | recorded |
+| P-gpu early-snapshot re-runs: job 60633 (seed 2 resume, limit 20:00) | NOT FOUND (elapsed not recorded; at most 0.33) | |
+| Job 60637 (cancelled after 14 s) | under 0.01 | recorded |
+| Run-sheet steps 2, 3 and 7 (limits: 30 min, 6 × 45 min, 30 min) | at most 5.5; actual PENDING (after T17) | estimate |
+| Total used at the end (`sshare` / `sacctmgr` reading) | PENDING (after T17) | |
+
+Headroom arithmetic: 293.0 − 258 = 35.0 GPU-h if every run used its whole limit; 293.0 − 248.2 = 44.8 at the
+expected use; the early-snapshot re-runs (2.17 to 2.50) and steps 2, 3, 7 (at most 5.5) come out of that.
+Selection flights, the PyBullet final test and the report tool run on the CPU partition and cost no GPU-hours.
+
+**Calendar.** `wall_h = 1.25 · max(33.02, 248.2 / min(C, 9))` = 41.3 h at C = 9. All nine started together on
+2026-12-06 at 09:28 cluster time (C ≥ 9). Deadline for T16: the end of 2026-12-15. Actual end: PENDING
+(after T16).
+
+### Open cells in this draft
+
+- NOT FOUND: elapsed time of job 60633.
+- PENDING (after T16/T17): elapsed times and resubmits of seven runs; rounds and imagined steps per run;
+  whether the value clamp ever bound; GPU-hours of steps 2, 3, 7; the final budget reading; D1's thresholds.
+- Not re-read for this draft: the three E9 branches in `reset_sampler.py` (cited by test results only).
