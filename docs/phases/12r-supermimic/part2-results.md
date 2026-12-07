@@ -776,7 +776,21 @@ labelled "smoke test (S-mlp, 3000 iterations)" and "not the main results".
     `TRAIN progress before: 0` once, so no job has restarted.
   - Seen in the first courses of the latest scores, not analysed: the eighth scoring course has goal progress
     near 0.30 in all three S-mlp seeds (0.309 / 0.291 / 0.304) and 0.960 in `gru-s0`.
-- Results: pending.
+- Results (runsheet step 0, output pasted by the user 2026-12-07 after all nine jobs ended): **all nine runs
+  completed; every step 0 check passes.**
+  - `sacct`: all nine `COMPLETED`. Elapsed: `mlp-s0` (59879) 1-03:32:45, `gru-s0` (59880) 1-05:26:58,
+    `ppo-s0` (59881) 13:54:42, `mlp-s1` (59882) 1-02:32:03, `gru-s1` (59883) 1-04:11:51, `ppo-s1` (59884)
+    14:04:14, `mlp-s2` (59885) 1-03:34:57, `gru-s2` (59886) 1-04:32:50, `ppo-s2` (59887) 14:23:46. All inside
+    their limits (33 h S-mlp, 34 h S-gru, 19 h P-gpu); no run was resubmitted.
+  - The same `sacct` call also listed 37 rows `59885_2` to `59885_38`, job name `cvse_proj`, each `COMPLETED`
+    in 0 to 1 s. They are not p12r jobs (different job name; our 59885 is a single job, not an array). Why
+    `sacct` shows them under this id is not known; they are left out of every number here.
+  - Each of the six S runs: `saves=76 snaps=18 bad=0 last=ckpt-074999` (no `NaN` or `Infinity` line in any
+    `log.jsonl`).
+  - Each of the three P-gpu runs: `saves=76 last=ckpt-000307200000`.
+  - `grep -ciE 'error|traceback|killed|oom'` on the nine `p12r-train-<job>.out` files: 0 in every file.
+  - GPU-hours from the elapsed times (one GPU per job): S-mlp 27.55 / 26.53 / 27.58, S-gru 29.45 / 28.20 /
+    28.55, P-gpu 13.91 / 14.07 / 14.40; total 210.24 (six S runs 167.86, three P-gpu runs 42.38).
 
 ## T17 tools (written while the T16 runs are in flight)
 
@@ -1105,7 +1119,8 @@ N = 320000 about 1058 GPU-h. Per run with the 1.15 margin: S-mlp 31.95 h, S-gru 
 | Batch 3 actual: `ppo-s0` | 13.91 (13:54:42, COMPLETED, 307 200 000 of 307 200 000) | measured |
 | Batch 3 actual: `ppo-s1` | 14.07 (14:04:14, COMPLETED, 307 200 000 of 307 200 000) | measured |
 | Batch 3 actual: `ppo-s2` | 14.40 (14:23:46, COMPLETED, 307 200 000 of 307 200 000) | measured |
-| Batch 3 actual: the six S runs | PENDING (after T16) | |
+| Batch 3 actual: the six S runs | 167.86 (`mlp` 27.55 / 26.53 / 27.58; `gru` 29.45 / 28.20 / 28.55; all COMPLETED, last save `ckpt-074999`) | measured (`sacct` elapsed, one GPU per job) |
+| Batch 3 actual: all nine runs | 210.24 (projection was about 214; expected with margin 248.2) | computed here from the nine elapsed times |
 | P-gpu early-snapshot re-runs: jobs 60385 (42:00), 60386 (43:08), 60387 (45:00, timeout) | 2.17 | recorded |
 | P-gpu early-snapshot re-runs: job 60633 (seed 2 resume, limit 20:00) | NOT FOUND (elapsed not recorded; at most 0.33) | |
 | Job 60637 (cancelled after 14 s) | under 0.01 | recorded |
