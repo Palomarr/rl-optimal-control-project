@@ -715,6 +715,19 @@ the GPU-sim flight of the same actor on the same 50 C courses that the runner st
 - Presentation label for these numbers: "smoke test (S-mlp, 3000 iterations)".
 - GPU utilisation and peak memory were not logged by the runs (`hardware.txt` is only the GPU name).
 
+### Presentation figures from the smoke files (2026-12-06)
+
+`scripts/p12r/smoke_figures.py` reads `runs/phase12r/smoke1/` and writes five figures next to this file. All are
+labelled "smoke test (S-mlp, 3000 iterations)" and "not the main results".
+
+- `smoke-fig1.png`: share of training episodes by outcome per 100-iteration window, smoke 1b and smoke 3
+  (last window: success 97.1 % / 98.1 %, collision 0.5 % / 0.2 %, timeout 2.5 % / 1.7 %).
+- `smoke-fig2.png`: world-model loss of smoke 1b (`Loss/state`, and the four logged terms).
+- `smoke-fig3.png`: outcomes of the 50 scored courses at the four checkpoints, both same-seed runs (the table above).
+- `smoke-fig4.png`: launch gate per course, PyBullet against the GPU sim (11 courses drawn, 39 identical ones not).
+- `smoke-fig5.png`: split of one S-mlp round from the T14 A100 probe (2.290 s; clearance 0.795, lidar 0.070,
+  other imagination 0.355, rest 1.070). The numbers are constants in the script; the probe left no local file.
+
 ## T16: the 9 runs
 
 **Batch 3, approved by the user 2026-12-06 ("Yes, submit all 9"); submission by the user from a Jupyter terminal.**
