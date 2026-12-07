@@ -161,3 +161,52 @@ def test_cap_pending_sigterm_after_save():
             os.kill(pid, 0)
     finally:
         _stop(proc)
+
+
+
+
+PULL = str(ROOT / "scripts/p12r/cloud/pull_cloud.sh")
+LIB = str(ROOT / "scripts/p12r/cloud/cloud_lib.py")
+WARN = "PULL WARNING: the machine is up and no training command is running (it is billing)"
+
+
+def _remote(tmp_path):
+    remote = tmp_path / "remote"
+    (remote / "ckpt-000000").mkdir(parents=True)
+    (remote / "ckpt-000000" / "actor.pt").write_bytes(b"A")
+    (remote / "log.jsonl").write_bytes(b'{"iteration": 0}\n')
+    (remote / "resume.pt").write_bytes(b"R")
+    (remote / "resume.pt.tmp").write_bytes(b"half written")
+    subprocess.run(["python3", LIB, "manifest", str(remote)], check=True, capture_output=True)
+    return remote
+
+
+def _pull(remote, local):
+    return subprocess.run(["bash", PULL, "x", "0", str(remote), str(local), "once"], capture_output=True, text=True,
+                          check=False, env={**os.environ, "P12R_PULL_LOCAL": "1"}, timeout=60)
+
+
+def test_pull_local_writes_pulled(tmp_path):
+    remote, local = _remote(tmp_path), tmp_path / "local"
+    r = _pull(remote, local)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "PULL verified, PULLED written" in r.stdout and WARN in r.stdout
+    assert (local / "ckpt-000000" / "actor.pt").read_bytes() == b"A" and (local / "resume.pt").read_bytes() == b"R"
+    assert not (local / "resume.pt.tmp").exists()
+    good = hashlib.sha256((remote / "MANIFEST.sha256").read_bytes()).hexdigest()
+    assert (remote / "PULLED").read_text().strip() == good
+    assert subprocess.run(["python3", LIB, "pulled-ok", str(remote)], check=False).returncode == 0
+
+
+def test_pull_mismatch_writes_nothing(tmp_path):
+    remote = _remote(tmp_path)
+    (remote / "log.jsonl").write_bytes(b'{"iteration": 0}\n{"iteration": 10}\n')     # changed after the manifest
+    r = _pull(remote, tmp_path / "local")
+    assert r.returncode == 1 and "PULL manifest mismatch" in r.stdout and "PULL verified" not in r.stdout
+    assert not (remote / "PULLED").exists()
+
+
+def test_bash_syntax():
+    for name in ("train_cloud.sh", "setup_cloud.sh", "pull_cloud.sh"):
+        r = subprocess.run(["bash", "-n", str(ROOT / "scripts/p12r/cloud" / name)], check=False)
+        assert r.returncode == 0, name
