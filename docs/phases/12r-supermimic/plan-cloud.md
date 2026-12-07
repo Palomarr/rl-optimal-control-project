@@ -1,4 +1,4 @@
-# Phase 12r rented-A100 launcher: implementation plan (rev 1, 2026-12-07, awaits the user's approval)
+# Phase 12r rented-A100 launcher: implementation plan (rev 2, 2026-12-07, awaits the user's approval)
 
 > **For agentic workers:** executed task by task under the "Delegate protocol" of `plan-part2.md` (lines
 > 184 to 200), with the file prefix `pc` in place of `p2` (`scripts/p12r/pct<N>_block.md`, `pct<N>.sha`,
@@ -73,11 +73,11 @@ BASE_COMMIT = "9d14f6d"     MARGIN_S = 4500 (75 min)     MIN_WALL_S = 600      M
 WARMUP_ITERS = 100          MIN_SPAN_ITERS = 200         WINDOW_ITERS = 1000   PULLED_WAIT_S = 3600
 MANIFEST_SKIP = ("MANIFEST.sha256", "PULLED", "shutdown.txt", "resume.pt.tmp")
 Ledger file: one line per minute, "<start_epoch> <seconds_since_start>", two integers.
-Samples file: one line per minute, "<clock_s> <iterations_done> <start_no>", three integers;
+Samples file (in the ledger's directory): one line per minute, "<clock_s> <iterations_done> <start_no>", three integers;
   iterations_done = the "iteration" of the last line of OUT/log.jsonl + 1 (0 if no log);
   start_no = 0 for the first start of a run in this OUT, +1 at every restart.
 Work directory on the machine: W=/root/autodl-tmp  REPO=$W/repo  VENV=$W/venv  POOLS=$W/pools
-  OUT=$W/runs/<name>   ledger=/root/p12r-ledger.txt   samples=/root/p12r-samples-<name>.txt
+  OUT=$W/runs/<name>   ledger=$P12R_LEDGER (/root/p12r-ledger.txt)   samples=$(dirname ledger)/p12r-samples-$(basename OUT).txt
 ```
 
 ## Task overview
@@ -212,7 +212,7 @@ def test_projected_cost():
 
 - [ ] **Step 2:** `P12R_PYTEST tests/test_p12r_cloud.py` fails: the file `cloud_lib.py` does not exist.
 - [ ] **Step 3 (delegate):** implement the Interfaces block exactly. No other function, no I/O.
-- [ ] **Step 4:** the six tests pass; `ruff check scripts/p12r/cloud tests/test_p12r_cloud.py` is clean.
+- [ ] **Step 4:** the five tests pass; `ruff check scripts/p12r/cloud tests/test_p12r_cloud.py` is clean.
 - [ ] **Step 5 (Claude) mutants** `scripts/p12r/pct1_mutants.sh`, each must turn its test red: ledger `max`
   replaced by the last value (`test_ledger_sums_highest_per_start`); `- MARGIN_S` dropped, and `>=` replaced
   by `>` in `wall_ok` (`test_wall_limit_margin_and_floor`); `exit_code == 0` branch moved after the restart
@@ -256,8 +256,9 @@ def last_iterations_done(log_path: Path) -> int   # "iteration" of the last non-
 def main(argv: list[str] | None = None) -> int    # the CLI below
 ```
 
-CLI (`python cloud_lib.py <sub> ...`; money read from the environment: `P12R_RATE`, `P12R_CAP`,
-`P12R_SPENT` default 0; a missing or non-positive rate or cap prints `refused: P12R_RATE and P12R_CAP ...`
+CLI (`python cloud_lib.py <sub> ...`; only `wall-limit` and `project` read money, from the environment:
+`P12R_RATE`, `P12R_CAP`, `P12R_SPENT` default 0; every other sub-command works with none of them set; in
+those two a missing or non-positive rate or cap prints `refused: P12R_RATE and P12R_CAP ...`
 and returns 2; a ledger or samples file that does not exist counts as empty):
 
 | Sub-command | Prints | Exit |
@@ -329,7 +330,7 @@ def test_check_hardware():
     assert lib.check_hardware("NVIDIA A100-PCIE-40GB, 40960\n", 40) == "NVIDIA A100-PCIE-40GB | 40960 MiB"
     assert lib.check_hardware("NVIDIA A100-SXM4-80GB, 81920\n", 80).endswith("81920 MiB")
     for csv, gb in (("NVIDIA A100-PCIE-40GB, 40960\n", 80), ("NVIDIA A100-SXM4-80GB, 81920\n", 40),
-                    ("NVIDIA GeForce RTX 4090, 24564\n", 40), ("", 40), ("NVIDIA A100-PCIE-40GB, 40960\n", 48),
+                    ("NVIDIA GeForce RTX 4090, 24564\n", 40), ("NVIDIA RTX A6000, 40960\n", 40), ("", 40), ("NVIDIA A100-PCIE-40GB, 40960\n", 48),
                     ("NVIDIA A100-PCIE-40GB, 40960\nNVIDIA A100-PCIE-40GB, 40960\n", 40)):
         with pytest.raises(ValueError):
             lib.check_hardware(csv, gb)
@@ -378,7 +379,7 @@ def test_cli_money(tmp_path):
 - [ ] **Step 2:** the new tests fail with `AttributeError` (missing functions).
 - [ ] **Step 3 (delegate):** implement the Interfaces block and the CLI table exactly, with `argparse`
   sub-parsers. `tick` and `sample` are the only functions that read the clock or `/proc`.
-- [ ] **Step 4:** `P12R_PYTEST tests/test_p12r_cloud.py` passes (13 tests); ruff clean.
+- [ ] **Step 4:** `P12R_PYTEST tests/test_p12r_cloud.py` passes (11 tests); ruff clean.
 - [ ] **Step 5 (Claude) mutants** `pct2_mutants.sh`: `proc1_start_epoch` returns `btime` (the boot-id
   defect) (`test_proc1_start_epoch`); `"PULLED"` removed from `MANIFEST_SKIP`, and `pulled_ok` returns True
   whenever `PULLED` exists (`test_manifest_and_pulled`); `"A100" in name` dropped, and the memory range
@@ -404,11 +405,11 @@ Settings (environment): `P12R_RATE`, `P12R_CAP` (required), `P12R_SPENT` (0), `P
 
 Behaviour, in this order. Every refusal prints `CLOUD refused: <reason>` and exits 2.
 
-1. `--print-command`: print the output of `cloud_lib.py command ARM SEED N OUT $P12R_POOLS CAP_SECONDS
-   VARIANT` and exit with its code. Nothing else runs.
-2. Refusals before anything else, in this order: `cloud_lib.py command ...` must exit 0 (unknown VARIANT,
-   `ppo`); a test-only setting with OUT outside `/tmp/` (the message names `/tmp/`); `P12R_RATE`, `P12R_CAP`
-   missing or not positive (the message names `P12R_RATE`); `P12R_GPU_GB` not 40 or 80.
+1. `--print-command`: print the output of `cloud_lib.py command ARM SEED N OUT $P12R_POOLS WALL
+   VARIANT` (the sixth argument is the literal word `WALL`) and exit with its code. Nothing else runs.
+2. Refusals before anything else, in this order: `cloud_lib.py command ...` (with `1` as WALL) must exit 0
+   (unknown VARIANT, `ppo`); a test-only setting with OUT outside `/tmp/` (the message names `/tmp/`); `P12R_RATE`, `P12R_CAP`
+   missing or not positive (the message names `P12R_RATE`); `P12R_GPU_GB` not 40 or 80. Then `mkdir -p OUT`.
 3. Pre-flight (skipped only by `P12R_TEST_NO_PREFLIGHT=1`): inside tmux (`$TMUX` set); `gcc` and `rsync`
    found; `git -C REPO status --porcelain` empty and `git -C REPO diff --quiet 9d14f6d HEAD -- dreamnav/`;
    `nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits | cloud_lib.py hardware
@@ -420,21 +421,24 @@ Behaviour, in this order. Every refusal prints `CLOUD refused: <reason>` and exi
    full `pip freeze`.
 5. Delete `OUT/PULLED`. Run `cloud_lib.py tick` once now, so that the time since power-on is counted
    before the first start. Start the minute loop in the background (stopped when the launcher exits): every
-   `P12R_TICK_S` seconds `cloud_lib.py tick` and `sample`; every 10th pass `project` with NEXT_N = the N of
+   `P12R_TICK_S` seconds `cloud_lib.py tick` and `sample` (samples file: see Shared definitions); every 10th pass `project` with NEXT_N = the N of
    `P12R_NEXT` or 0; on `over=1` create `OUT/.cap-pending` once and remember the line.
 6. Run loop. `IT_START` = iteration in `OUT/resume.pt` (0 if none), read with the line of `train.sbatch` 62
-   using `$P12R_PY`. `WALL=$(cloud_lib.py wall-limit LEDGER)`; exit 3 means: write `cap-stop.txt`, go to 8.
-   Start `cd REPO && PYTHONPATH=REPO $P12R_PY <tokens of cloud_lib.py command ... WALL VARIANT>` in the
-   background and wait for it. While it runs, if `.cap-pending` exists: wait until `resume.pt` is newer than
+   using `$P12R_PY`. `WALL=$(cloud_lib.py wall-limit LEDGER)`; exit 3 means: ACTION=`cap_stop`, write
+   `cap-stop.txt`, go to 8. `cd REPO` once, then start `PYTHONPATH=REPO $P12R_PY <tokens of cloud_lib.py
+   command ... WALL VARIANT> &` directly, not inside a subshell or a pipe, so that `$!` is the training
+   process itself, and wait for it. While it runs, if `.cap-pending` exists: wait until `resume.pt` is newer than
    `.cap-pending`, then send the training process SIGTERM and set `CAPKILL=1`.
 7. After the exit: `ACTION=$(cloud_lib.py next-action RC IT_NOW IT_START RESTARTS N)`; if `CAPKILL=1` and
    ACTION is not `done`, ACTION=`cap_stop`. `restart`: append `"<date -Is> iteration=<IT_NOW> exit=<RC>"` to
    `OUT/restarts.txt`, RESTARTS+1, START_NO+1, back to 6. `cap_stop`: write `OUT/cap-stop.txt` (ledger
    hours, cost, cap, iteration, the remembered projection line). `stopped`: print `CLOUD STOPPED unfinished`.
-8. Remove `.cap-pending`; `cloud_lib.py manifest OUT` (always last). If ACTION is `done` and `P12R_NEXT` is
-   not empty: `exec` the script with the five words of `P12R_NEXT` and `P12R_NEXT=` (empty).
+8. Stop the minute loop (kill it and wait for it; nothing of it may outlive this point, in particular not
+   across the `exec` below). Remove `.cap-pending`; `cloud_lib.py manifest OUT` (always last). If ACTION is
+   `done` and `P12R_NEXT` is not empty: `exec` the script with the words of `P12R_NEXT` (four, or five with
+   a VARIANT; split on spaces, so no path with a space) and `P12R_NEXT=` (empty).
 9. Otherwise this was the last run: wait for `cloud_lib.py pulled-ok OUT`, checking every `P12R_TICK_S`
-   seconds, up to `P12R_PULLED_WAIT_S`. On success, or on timeout with `P12R_POWEROFF_KEEPS_DISK=1`: write
+   seconds and running `cloud_lib.py tick` at every check (the machine is still billed), up to `P12R_PULLED_WAIT_S`. On success, or on timeout with `P12R_POWEROFF_KEEPS_DISK=1`: write
    the reason to `OUT/shutdown.txt` and run `P12R_POWEROFF_CMD`. On timeout without it: write
    `still waiting for PULLED` to `OUT/shutdown.txt` and keep waiting without a bound; a later valid `PULLED`
    still powers off. With `P12R_NO_POWEROFF=1` there is no wait: print `CLOUD done: stop the machine by hand`.
@@ -444,15 +448,19 @@ Behaviour, in this order. Every refusal prints `CLOUD refused: <reason>` and exi
 
 ```bash
 #!/bin/bash
-# Fake python for the launcher tests. "-c ..." prints the fake resume iteration; "-m ..." plays one line of
-# OUT/scenario ("<exit code> <iteration after>") per start; anything else goes to the real python3.
+# Fake python for the launcher tests. "-c ..." prints the fake resume iteration; "-m dreamnav.supermimic.runner
+# ..." plays one line of OUT/scenario ("<exit code> <iteration after> [<seconds>]") per start: with <seconds> it
+# writes its pid to OUT/fake_pid and becomes "sleep <seconds>"; anything else goes to the real python3.
 out() { while [ $# -gt 0 ]; do [ "$1" = --out ] && { echo "$2"; return; }; shift; done; }
 case "$1" in
   -c) cat "$FAKE_OUT/fake_iter" 2>/dev/null || echo 0 ;;
-  -m) O=$(out "$@"); K=$(cat "$O/starts" 2>/dev/null || echo 0); echo $((K + 1)) > "$O/starts"
+  -m) [ "$2" = dreamnav.supermimic.runner ] || exec python3 "$@"
+      O=$(out "$@"); K=$(cat "$O/starts" 2>/dev/null || echo 0); echo $((K + 1)) > "$O/starts"
       echo "$*" >> "$O/argv.txt"
-      read -r RC IT < <(sed -n "$((K + 1))p" "$O/scenario"); echo "$IT" > "$O/fake_iter"
-      echo "{\"iteration\": $((IT - 1))}" >> "$O/log.jsonl"; touch "$O/resume.pt"; exit "$RC" ;;
+      read -r RC IT SL < <(sed -n "$((K + 1))p" "$O/scenario"); echo "$IT" > "$O/fake_iter"
+      echo "{\"iteration\": $((IT - 1))}" >> "$O/log.jsonl"; touch "$O/resume.pt"
+      [ -z "$SL" ] || { echo $$ > "$O/fake_pid"; exec sleep "$SL"; }
+      exit "$RC" ;;
   *) exec python3 "$@" ;;
 esac
 ```
@@ -604,6 +612,24 @@ def test_next_run_starts_only_after_done():
     (nxt / "scenario").write_text("0 3000\n")
     r, out = _launch("0 1001\n", extra={"P12R_NEXT": f"mlp 1 3000 {nxt} nosucc", "P12R_NO_POWEROFF": "1"})
     assert r.returncode == 4 and not (nxt / "starts").exists()
+
+
+def test_cap_pending_sigterm_after_save():
+    proc, out = _launch("0 1001 60\n", extra={"P12R_NO_POWEROFF": "1"}, hang=True)
+    try:
+        time.sleep(4)
+        pid = int((out / "fake_pid").read_text())
+        (out / ".cap-pending").write_text("")
+        time.sleep(3)
+        assert proc.poll() is None                               # no save since the mark: not stopped yet
+        os.kill(pid, 0)                                          # the training process is alive
+        (out / "resume.pt").touch()                              # the next save
+        assert proc.wait(timeout=20) == 4 and (out / "cap-stop.txt").exists()
+        assert (out / "starts").read_text().strip() == "1" and not (out / ".cap-pending").exists()
+        with pytest.raises(ProcessLookupError):                  # the training process itself was ended
+            os.kill(pid, 0)
+    finally:
+        _stop(proc)
 ```
 
   Note for the fake: with `P12R_NEXT` the fake's `-c` reads `FAKE_OUT`, the first run's directory; the second
@@ -612,14 +638,16 @@ def test_next_run_starts_only_after_done():
 - [ ] **Step 2:** the tests fail: `train_cloud.sh` does not exist.
 - [ ] **Step 3 (delegate):** write the two files; `set -uo pipefail`; no `eval` except for running
   `P12R_POWEROFF_CMD`.
-- [ ] **Step 4:** `P12R_PYTEST tests/test_p12r_cloud_sh.py` passes (9 tests); `bash -n` clean.
+- [ ] **Step 4:** `P12R_PYTEST tests/test_p12r_cloud_sh.py` passes (10 tests); `bash -n` clean.
 - [ ] **Step 5 (Claude) review beyond the tests:** behaviour items 3 and 4 line by line (no test reaches
-  them; live checks 2 and 6 do), the SIGTERM path of item 6 (live check 5), no secret or network use.
+  them; live checks 2 and 6 do), the projection that creates `.cap-pending` (live check 5), no secret or
+  network use.
   **Mutants** `pct3_mutants.sh`: the `cap_stop` branch restarts (`test_loop_exit_zero_is_cap_stop`); the
   `rm OUT/PULLED` dropped, and `pulled-ok` replaced by `[ -f OUT/PULLED ]`
   (`test_loop_stale_pulled_does_not_power_off`); `P12R_NEXT` started on any ACTION
   (`test_next_run_starts_only_after_done`); exit 3 of `wall-limit` ignored
-  (`test_wall_limit_refusal_starts_nothing`); manifest written before `restarts.txt`
+  (`test_wall_limit_refusal_starts_nothing`); `CAPKILL` ignored, and the SIGTERM sent without waiting for
+  the newer `resume.pt` (`test_cap_pending_sigterm_after_save`); manifest written before `restarts.txt`
   (`test_loop_crash_then_finish`); `--resume` dropped in `build_command` (`test_command_equals_train_sbatch`).
 - [ ] **Step 6:** commit `Phase 12r cloud T3: launcher`.
 
@@ -649,8 +677,8 @@ per step and stops at the first failure):
   `-e "ssh -p PORT -o ForwardAgent=no"`). If `LOCAL_OUT/MANIFEST.sha256` exists and
   `(cd LOCAL_OUT && sha256sum -c --quiet MANIFEST.sha256)` passes: write the manifest's sha256 into
   `REMOTE_OUT/PULLED` through `remote` and print `PULL verified, PULLED written`. If the check fails print
-  `PULL manifest mismatch` (the next pass retries). Then, if `remote "pgrep -f dreamnav.supermimic.runner"`
-  finds nothing, print `PULL WARNING: the machine is up and no training command is running (it is billing)`.
+  `PULL manifest mismatch` (the next pass retries). Then, if `remote "pgrep -f '[d]reamnav.supermimic.runner'"`
+  finds nothing (the bracket keeps the remote shell's own command line from matching), print `PULL WARNING: the machine is up and no training command is running (it is billing)`.
   If `remote true` fails print `PULL machine unreachable` and, when `PULLED` was written before, exit 0.
 - Without `once`: repeat every 1800 seconds.
 
@@ -671,7 +699,7 @@ per step and stops at the first failure):
 ### T5: Gates, run-sheet, records (Claude)
 
 - [ ] `bash -n` on the three scripts; `ruff check .` gives 323; `P12R_PYTEST -q` gives 1354 plus the new
-  tests (13 + 9 + 3 = 25, so 1379); all four mutant scripts report every mutant red.
+  tests (11 + 10 + 3 = 24, so 1378); all four mutant scripts report every mutant red.
 - [ ] `git diff --quiet 9d14f6d HEAD -- dreamnav/` passes.
 - [ ] Write `docs/phases/12r-supermimic/cloud-runsheet.md` for the user, plain words, complete commands:
   account and payment; order one A100-PCIE-40GB pay-as-you-go instance with a Python 3.12 image; add the SSH
@@ -728,3 +756,21 @@ Resolved while planning (each is a choice the spec leaves open; the user sees th
    `P12R_PULL_LOCAL`); the launcher refuses them unless OUT is under `/tmp/`.
 5. A run that is resumed on a different card is refused by the `hardware.txt` comparison; there is no
    override setting. An approved move is made by the user deleting `hardware.txt`, and Claude labels the run.
+
+Rev 2 (2026-12-07, Claude's line-by-line reading of the tests before any block is written; no behaviour of
+section 13 changed):
+1. Test counts corrected (T1 five, T1+T2 eleven; total 1378).
+2. `check_hardware` gains a case with a non-A100 name and an A100-sized memory; without it the "A100 in the
+   name" mutant survived.
+3. Only `wall-limit` and `project` read the money settings (the tests already required it; the text did not
+   say it).
+4. `--print-command` passes the literal word `WALL` (rev 1 named an undefined `CAP_SECONDS`).
+5. `mkdir -p OUT` after the refusals; the samples file sits next to the ledger (rev 1 fixed it under `/root`,
+   which the tests cannot write).
+6. The minute loop is stopped before the manifest and before the `exec` of the next run (rev 1 left it
+   running across the `exec`, for ever); the wait for `PULLED` ticks the ledger itself.
+7. The fake python plays a scenario only for `-m dreamnav.supermimic.runner` (rev 1 also caught
+   `-m pip freeze` of `env.txt`).
+8. New test `test_cap_pending_sigterm_after_save`: the projected stop waits for the next save, ends the
+   training process itself, and is marked as a cap stop. Rev 1 left this path to the paid live check 5.
+9. The idle check of `pull_cloud.sh` uses a pattern that cannot match its own remote shell.
