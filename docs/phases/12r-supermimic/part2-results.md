@@ -1073,7 +1073,41 @@ the timeouts that end with goal 3 as the next goal and under 0.35 m from it.
   mid-run save and is NOT confirmed for the 290-of-300 timeouts of the final saves; where those flights stop
   is not known from this job.
 - Next: the same job with the probe as of 6d635fc, which describes every timeout and prints the goal index at
-  the end. Result: pending.
+  the end. Result: below.
+
+#### Second cluster test: every timeout described (2026-12-07, CPU job 63616, `park_probe.py` as of 6d635fc)
+
+Job 63616: `FLY exit=0`, cluster repo on dfb8a07, same three saves and 50 C courses. The cluster copy of the
+probe was patched in place with two `sed` lines; it differs from 6d635fc by one extra newline only (96 lines,
+4670 bytes; sha256 with spaces, tabs and newlines removed `bbb16603...a97c42cf`, equal to the commit's).
+Outcomes are the same as in job 63363.
+
+| save | timeouts | goal index at the end | end distance to goal 3, min / median / max (m) | closest ever, median (m) | soft success prob at the end, median | last 50 steps: move (m/step), abs action xyz, action toward goal 3 |
+|---|---|---|---|---|---|---|
+| `mlp-s0` `ckpt-074999` | 49 | 2: 48, 1: 1 | 0.4079 / 0.4164 / 2.7551 | 0.4071 | 0.00 | 0.0015, 0.043, +0.002 |
+| `gru-s2` `ckpt-074999` | 50 | 2: 48, 1: 2 | 0.4179 / 0.4292 / 2.9222 | 0.4171 | 0.00 | 0.0014, 0.041, -0.001 |
+| `mlp-s1` `ckpt-052000` | 4 | 2: 4 | 0.3012 / 0.3030 / 0.3043 | 0.3005 | 0.45 | 0.0006, 0.005, -0.002 |
+
+Distance to goal 3 at steps 100/150/200/300/450/600, first three timeouts of each save:
+`mlp-s0`: 1350000 0.643, 0.413, 0.413, 0.413, 0.413, 0.412; 1350001 0.438, 0.424, 0.422, 0.425, 0.423, 0.424;
+1350002 0.973, 0.416, 0.423, 0.424, 0.424, 0.425. `gru-s2`: 1350000 1.146, 0.442, 0.441, 0.44, 0.44, 0.44;
+1350001 0.434, 0.429, 0.433, 0.43, 0.43, 0.43; 1350002 0.734, 0.435, 0.435, 0.435, 0.435, 0.435.
+`mlp-s1` `ckpt-052000`: as in job 63363.
+
+- **The final saves also stop short of goal 3 and hold, but farther out.** 48 of 49 (`mlp-s0`) and 48 of 50
+  (`gru-s2`) timeouts pass goals 1 and 2, reach about 0.41 to 0.44 m from goal 3 by step 150 and stay there to
+  step 600 (median end distance 0.416 and 0.429 m; the closest they ever get is within 1 mm of where they
+  end). The other 1 and 2 timeouts stop before goal 2 (up to 2.76 and 2.92 m from goal 3).
+- **The soft-success cause does not explain the final saves.** At 0.416 m the soft success probability of
+  `imagine.py:107` is 0.0004, so the imagined episode does not "end" there and the time cost keeps running.
+  That cause fits the 4 timeouts of `mlp-s1` `ckpt-052000` (0.301 to 0.304 m, probability 0.45) and the smoke
+  runs, not the 290-of-300 finding.
+- **Why the final saves hold at 0.41 to 0.44 m is not known.** Read from the code, not tested: goal 3 is not
+  near a flight bound there, and none of the reward terms of `imagine.py:95-116` has a threshold at that
+  distance (goal radius 0.300 m, clearance distance 0.3 m to obstacles, not to the goal). The stop distance
+  moved outwards during training (0.30 m at `mlp-s1` 52 000, 0.41 to 0.43 m at 74 999 of two other runs); this
+  compares different runs, so it is a lead, not a result.
+- No code was changed. No fix is proposed here.
 
 ### Step 3: early-snapshot scoring (2026-12-07, GPU jobs 63264 to 63269)
 
