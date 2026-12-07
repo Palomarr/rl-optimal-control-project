@@ -1134,7 +1134,58 @@ success by the same hard rule as scoring. So none of those explains the hover.
   on both sides (a dead zone) would speak against it. It also prints `Policy/return` over training and the
   episode counters of the last 2000 iterations from `log.jsonl`. Locally run only with an all-zero actor and a
   random actor (2 courses) and a made-up log, so the numbers of a real parked flight are untested here.
-  Result: pending.
+  Result: below.
+
+#### Cluster test of the candidate (2026-12-07, CPU job 63667, `hover_probe.py` as of e49a102)
+
+Job 63667: `FLY exit=0`, cluster repo on dfb8a07; the cluster copy has the commit's sha256 with spaces, tabs and
+newlines removed (`c54358dc...05e703ca`). 12 C courses per save (1350000 to 1350011). "Action toward goal 3" is
+the saved actor's answer at the parked observation with only the goal distance d changed (a what-if on the
+actor, not a flight); + is toward the goal, medians over the last-leg timeouts.
+
+| save | outcomes (12) | last-leg timeouts | park distance, median (m) | sign change away -> toward, min / median / max (m) | action at d = 0.30 | at 0.36 | at 0.40 | at 0.44 | at 0.50 | at 0.60 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `mlp-s0` 20 000 | 12 timeout | 12 | 0.465 | 0.43 / 0.47 / 0.55 (none in 2) | -0.061 | -0.107 | -0.096 | -0.048 | +0.047 | +0.177 |
+| `mlp-s0` 40 000 | 12 timeout | 11 | 0.421 | 0.41 / 0.43 / 0.45 | -0.387 | -0.266 | -0.104 | +0.069 | +0.269 | +0.438 |
+| `mlp-s0` 60 000 | 12 timeout | 11 | 0.641 | 0.57 / 0.61 / 0.75 (none in 1) | -0.563 | -0.548 | -0.510 | -0.457 | -0.362 | -0.012 |
+| `mlp-s0` 70 000 | 9 success, 3 timeout | 3 | 0.435 | 0.43 / 0.43 / 0.43 | -1.017 | -1.001 | -0.456 | +0.053 | +0.201 | +0.260 |
+| `mlp-s0` 74 999 | 12 timeout | 12 | 0.417 | 0.41 / 0.41 / 0.43 | -0.939 | -0.598 | -0.191 | +0.161 | +0.240 | +0.264 |
+| `gru-s2` 74 999 | 12 timeout | 12 | 0.428 | 0.43 / 0.43 / 0.43 | -0.539 | -0.364 | -0.183 | +0.085 | +0.466 | +0.584 |
+| `mlp-s1` 52 000 | 11 success, 1 timeout | 1 | 0.303 | 0.31 | -0.016 | +0.216 | +0.328 | +0.401 | +0.497 | +0.671 |
+
+Speed at the park state 0.007 to 0.023 m/s (medians); action toward the goal there -0.014 to +0.023.
+
+Training log (`log.jsonl`, 7500 lines each, last iteration 74 990):
+
+| run | `Policy/return` at 5 000 / 20 000 / 40 000 / 52 000 / 60 000 / 70 000 / 74 990 | episodes, iterations 72 990 to 74 990 | successes | timeouts | collisions | first-step successes |
+|---|---|---|---|---|---|---|
+| `mlp-s0` | 6.011 / 4.037 / 4.18 / 4.731 / 3.835 / 4.23 / 4.314 | 15 389 | 1 986 | 13 363 | 40 | 2 |
+| `gru-s2` | 5.279 / 4.35 / 3.957 / 4.01 / 3.747 / 3.393 / 3.219 | 14 696 | 605 | 14 049 | 42 | 1 |
+
+- **The saved actors push away from goal 3 when close to it.** In every save the action points away from the
+  goal inside a certain distance and toward it outside, and the flights park where it changes sign (park
+  distance and sign change agree within 0.03 m in all seven saves). It is not a dead zone: the two final saves
+  command -0.94 and -0.54 (of a maximum 1) away from the goal at 0.30 m, the edge of the success radius.
+  This is what the candidate predicted.
+- **The size fits.** With the imagined return of about 4 the balance `p_succ = 0.0023 / F` gives 0.41 m; the
+  final saves park at 0.417 and 0.428 m. `Policy/return` is a mean over sampled starts, not the value at the
+  park state, so this is a rough agreement, not a measurement of F.
+- **The training episodes of the main runs time out too.** In the last 2000 iterations 87 % (`mlp-s0`) and 96 %
+  (`gru-s2`) of the GPU-sim training episodes are timeouts and 13 % and 4 % successes. The 98 % training
+  success was read from the smoke run (`smoke3-mlp-s0`); it does not hold for the six S runs, so the "moving
+  actor" candidate is not needed for them and stays untested.
+- **Success is unstable from save to save.** `mlp-s0` 70 000 has 9 of 12 successes although its actor pushes
+  away at full command inside 0.36 m; its three timeouts park at 0.435 m. A guess, not tested: the successes
+  are flights that arrive fast enough to cross 0.300 m before the push stops them.
+- **What is and is not shown.** Shown: the hover is a behaviour the actor learned (a push away from the last
+  goal), present in MLP and GRU runs, with a size that fits the survival term. Not shown: that the survival
+  term is what taught it; that needs a training run with that term changed.
+- **Paper.** The paper's code multiplies the return by `survival = prod(1 - term_prob)` too, but its
+  `term_prob` models only failures (tracking error over a threshold, `.claude/upstream-semantics.md` lines
+  391-460); motion tracking has no success ending. Folding the soft goal success into the same `term_prob`,
+  with a goal bonus that has no gradient, is this project's adaptation to navigation (`imagine.py:107-116`),
+  not something the paper prescribes.
+- No code was changed. No fix is proposed here.
 
 ### Step 3: early-snapshot scoring (2026-12-07, GPU jobs 63264 to 63269)
 
