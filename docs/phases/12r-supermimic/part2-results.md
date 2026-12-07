@@ -1383,6 +1383,8 @@ N = 320000 about 1058 GPU-h. Per run with the 1.15 margin: S-mlp 31.95 h, S-gru 
 | P-gpu early-snapshot re-runs: job 60633 (seed 2 resume, limit 20:00) | NOT FOUND (elapsed not recorded; at most 0.33) | |
 | Job 60637 (cancelled after 14 s) | under 0.01 | recorded |
 | Run-sheet steps 2, 3 and 7 (limits: 30 min, 6 × 45 min, 30 min) | at most 5.5; actual PENDING (after T17) | estimate |
+| Reading on 2026-12-07 (`sshare -n -P -o GrpTRESRaw`, user `ys4035`; job 63604 running or just ended) | 223.95 used (`gres/gpu=13437` of 18000 GPU-min); **76.05 left**. Also `cpu=173197` of 360000 CPU-min used, 186803 left (GPU jobs ask for 12 CPUs, `fly_cpu.sbatch` for 24) | measured |
+| Sum of the rows above at that time (6.97 + 210.24 + at most 2.50 + step 2 at most 0.50 + step 3: 2.46 + at most 0.75) | at most 223.42; the reading is 0.53 higher, difference not explained | computed here |
 | Total used at the end (`sshare` / `sacctmgr` reading) | PENDING (after T17) | |
 
 Headroom arithmetic: 293.0 − 258 = 35.0 GPU-h if every run used its whole limit; 293.0 − 248.2 = 44.8 at the
