@@ -502,3 +502,67 @@ Phase 13 (`docs/phases/13-frozen-gru-speed/results.md` on main 331370e) does not
   3. Anything else (a miss between pos10_32 and 0.10 m, or pos10_32 ≥ 0.10 m): reported, and the user decides. The 0.10 m line is Claude's reading of the user's "tens of centimetres", fixed here before the numbers.
 - *Reported with it (no gate).* Per course: id, the three outcomes (PyBullet, fp32, fp64), goal progress in each, the first env step at which the fp32-vs-PyBullet position gap exceeds 1 cm with the gap one step earlier (gradual growth or a jump), and whether the |Δ mean gp| of the final policy (0.039 on the A100, above the PyBullet self-noise spread of 0.021) comes from the outcome-flip courses alone or from many courses. The misses' ids are compared with the known rounding-sensitive courses 1350019 and 1350033.
 - *Not changed.* `gate.py` THRESHOLDS and `fp32_thresholds.json` stay as they are; the A100 gate log stands as recorded, with E6 judged by this amendment.
+
+## 12. Amendment: two short diagnostic runs on the success term (2026-12-07, DRAFT rev 2 after adversarial review, awaiting user approval)
+
+**Why.** The saved actors of all six S runs stop short of goal 3 and hold there (part2-results.md,
+"Diagnosis of the end-of-course timeouts"; about 0.41 m from 20 000 iterations on, about 0.30 m in early
+saves). The supported cause is `p_succ` inside `term_prob`: near goal 3 it shrinks `survival`, which
+multiplies every later reward and the value bootstrap in the actor return (`policy_learner.py:54–65`), while
+the goal bonus carries no gradient (`imagine.py:110–116`). So coming closer costs the actor the value of
+continuing and, in the gradient, earns it nothing. This has not been tested by changing training. The user
+chose (2026-12-07) to keep the nine main runs and the final test as they are, and to run a short run first.
+
+**Two variants, one switch each, both default off.** With both off the code is the code of the nine main
+runs. `p_succ` is still computed and stored in `last_terms` in every case. The sampler and `score_actor` use
+real-simulator flags and are not touched; `term_prob` feeds only `survival`, the critic's soft dones and the
+`Policy/term_prob` log line, and all three change with it.
+
+- **Variant N ("no success term", `--no-success-term`).** `term_prob = p_coll` (`imagine.py:109`). Nothing
+  else changes.
+- **Variant B ("soft bonus", `--soft-final-bonus`).** `term_prob` is unchanged. The bonus of goal 3 is paid as
+  `goal_bonus * p_succ` (differentiable) in place of the hard `goal_bonus * reached` for that goal; goals 1
+  and 2 keep the hard bonus. The reward of the step on which termination fires is fully credited
+  (`policy_learner.py:60–61`), so this pays the bonus exactly when the soft success event ends the rollout.
+
+| # | Item | SuperMimic | Ours in the main runs | Variant N | Variant B | Status |
+|---|---|---|---|---|---|---|
+| R2' | What `term_prob` models | Failures only: the two anchor rules (`_compute_term_prob`, wme:132–151). The end of the clip (`motion_end`) is a real-environment termination and is NOT in `term_prob`; imagination runs the full horizon, holds the last reference frame after the clip end and keeps paying tracking reward | Failure (`p_coll`) AND success (`p_succ`); the success bonus is hard, without gradient | Failure only. After goal 3 the rollout continues and pays progress toward goal 3 and the cost terms | As the main runs, but the soft success event pays the goal-3 bonus with gradient | main runs and B: ours (success term added, not forced by the task); N: closer to the paper. The paper has no terminal bonus, so neither is identical |
+
+**Known risk of each, from reading the code (untested).**
+- *N:* the critic's goal one-hot clamps to 2 (`imagine.py:74,84`), so for goal 3 it cannot tell "bonus still
+  to come" from "bonus paid". Its target is about +5 higher just outside the radius than inside. Without
+  `survival` going to zero there, that slope reaches the actor through the bootstrap and points away from the
+  goal. N may therefore park again, at a different distance and for a different reason. The analogy with goals
+  1 and 2 is weak: after those the one-hot changes and a new target appears; after goal 3 neither happens.
+- *B:* the pull exists only while the bonus (5.0) exceeds the critic's value of continuing; the measured
+  `Policy/return` near the hover was about 4. If the critic's value near the goal rises to the bonus, the pull
+  fades (it does not reverse).
+
+**The runs.** Two runs, S-mlp, seed 0, 8000 iterations each, same command, pools and code as main run
+`mlp-s0` (job 59879) plus one flag each. Output dirs `diag-mlp-s0-nosucc` and `diag-mlp-s0-softbonus`. Saves
+`ckpt-001000` … `ckpt-007000`, `ckpt-007999`, each scored at save time on the 50 score courses
+(1350000–1350049) in the GPU simulator. Budget: `--time=03:45:00` each; expected about 3.1 GPU-h each, 7.5 at
+the limits, of the 76.05 left. They are diagnostics: not among the nine runs, not selected from, not flown on
+the final-test courses. Why 8000 and two-digit save counts: with the success term, one save's success count
+swings between 0 and 46 of 50 within a run (step 4 table), so one save cannot separate "fixed" from "lucky".
+
+**Checks that the run is what it claims.** `meta.json` `cfg` shows the run's switch true and the other false;
+`Policy/term_prob` from `log.jsonl` is reported beside `mlp-s0`'s. Code: `Runner.resume` fills a missing cfg
+key from the dataclass default (old `resume.pt` files have neither key), with a test; one test per switch
+on, and the existing switch-off tests unchanged.
+
+**Reading, fixed before the runs, per variant.** Per save, from `score.json` (`gp`, `outcome`): successes of
+50, and "parked" = timeouts with gp >= 0.90. Read over the six saves `ckpt-003000` … `ckpt-007999`.
+Reference: saves `ckpt-003000` … `ckpt-008000` of main run `mlp-s0`, side by side (to be confirmed present on
+the cluster before submission).
+- *Parking removed in the first 8000 iterations:* at least five of the six saves have >= 40 successes and
+  <= 5 parked.
+- *Parking not removed:* three or more of the six saves have >= 25 parked. For N this does NOT refute the
+  `p_succ` cause (see its known risk); `park_probe.py` and `hover_probe.py` on `ckpt-007999` give the park
+  distance and the direction of the actor's push, and 0.30 m, 0.41 m or a new distance are different findings.
+- *Anything else* (parking gone but collisions up, a new failure after goal 3, a mixed count): reported as
+  found; the user decides.
+The probes are run and reported for both variants whatever the verdict. One seed at 11 % of the main length
+cannot show what a full-length run would score, and the 0.41 m hover of the main runs appeared only from
+20 000 iterations on.
