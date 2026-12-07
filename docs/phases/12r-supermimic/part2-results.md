@@ -961,6 +961,30 @@ labelled "smoke test (S-mlp, 3000 iterations)" and "not the main results".
 `VERIFY 2/2 identical`, `GPU exit=0`. **Pass.** The check covers two saves of one run (`mlp-s0`); the job's
 elapsed time was not read.
 
+### Step 4: selection flights on C (2026-12-07, CPU jobs 63270 to 63274 and 63276 on dfb8a07)
+
+All six ended with `FLY exit=0` in under 9 minutes of queue time plus run time (elapsed not read);
+`$W/select` holds the six files `mlp-s0.json` … `gru-s2.json`. **Pass.** The `SELECT picks` lines, with the
+run inferred from the submission order (`mlp-s0`, `mlp-s1`, `mlp-s2`, `gru-s0`, `gru-s1`, `gru-s2`; the
+job-to-run mapping was not read from the files):
+
+| job | run (inferred) | final | best_on_c | median_of_last3 |
+|---|---|---|---|---|
+| 63270 | `mlp-s0` | `ckpt-074999` | `ckpt-004000` | `ckpt-072000` |
+| 63271 | `mlp-s1` | `ckpt-074999` | `ckpt-052000` | `ckpt-068000` |
+| 63272 | `mlp-s2` | `ckpt-074999` | `ckpt-016000` | `ckpt-064000` |
+| 63273 | `gru-s0` | `ckpt-074999` | `ckpt-036000` | `ckpt-064000` |
+| 63274 | `gru-s1` | `ckpt-074999` | `ckpt-008000` | `ckpt-072000` |
+| 63276 | `gru-s2` | `ckpt-074999` | `ckpt-004000` | `ckpt-064000` |
+
+In four of the six runs the save that scores best on C is from the first 16 000 of 75 000 iterations. The
+scores behind these picks have not been read yet, so the size of the gap to the final save is not known.
+
+### Step 3: early-snapshot scoring (2026-12-07, GPU jobs 63264 to 63269): in flight
+
+All six were requeued once by Slurm before writing any output (`scontrol show job 63264`: `Restarts=1`,
+`JobState=CONFIGURING`; no `p12r-gpu-6326*.out` file existed at that time). Result: pending.
+
 ## T18: method vs paper (draft, written while the T16 runs are in flight)
 
 Draft of 2026-12-06. The "SuperMimic" column is a one-line summary; the full upstream citations (file and
