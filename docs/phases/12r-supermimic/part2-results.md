@@ -1474,3 +1474,50 @@ from the cu132 index instead) and `packaging @ file:///home/conda/...` (a path t
 pip brings its own `packaging`). `setup_cloud.sh` leaves both out; the freeze comparison then reports them.
 The cluster card is the SXM4 form of the A100 and AutoDL offers the PCIE form: the same chip, and section 13
 already makes no bit-for-bit claim between machines.
+
+### Rented machine: launcher gates
+
+Gates of plan-cloud T5, run on 2026-12-07 on the PC (tests in WSL) at commit d31c1b7. Nothing here ran on a
+rented machine.
+
+| Gate | Result |
+|---|---|
+| Commits | T0 a70a298, T1 26082cb, T2 4c9671f, T3 045553c, T4 d6e14b7, run-sheet draft d31c1b7 |
+| New tests | 11 (`tests/test_p12r_cloud.py`) + 13 (`tests/test_p12r_cloud_sh.py`) = 24 passed |
+| Full suite | 1378 passed, exit 0 (1354 before the launcher work) |
+| Ruff | 322 (baseline 323) |
+| Mutants, `pct1_mutants.sh` | 8 of 8 red |
+| Mutants, `pct2_mutants.sh` | 8 of 8 red |
+| Mutants, `pct3_mutants.sh` | 9 of 9 red |
+| Mutants, `pct4_mutants.sh` | 3 of 3 red |
+| `bash -n` on `train_cloud.sh`, `setup_cloud.sh`, `pull_cloud.sh` | all three parse |
+| `git diff --quiet 9d14f6d HEAD -- dreamnav/` | passes: the training code is unchanged since the diagnostic's commit |
+| Tree after the mutant scripts | clean (each script restores the file it changes) |
+
+**Delegation.** T1–T4 were written by local Qwen from the plan's literal blocks; every diff was read, and the
+T3 and T4 scripts are byte-equal to the plan's blocks (T4 against `scripts/p12r/pct4_block.md`). The mutant
+scripts were written and run by Claude.
+
+**Not tested.** `setup_cloud.sh` has never run; `pull_cloud.sh` has never pulled over a real ssh connection;
+the launcher has never started the real training command (tests use a stand-in); the projection trip has not
+been seen on a real run. These are the live checks of the run sheet (`cloud-runsheet.md`), check 5 for the
+projection trip.
+
+**Choices made beyond the plan's text.**
+
+- T3, start number: kept in `$(dirname LEDGER)/p12r-startno-<OUT name>.txt`, so it continues across relaunches.
+- T3, `.cap-pending` holds the projection line that tripped.
+- T3, the money refusal reuses `cloud_lib.py wall-limit` exit 2.
+- T3, liveness is read from `/proc/PID/stat`; a zombie counts as ended.
+- T3, `cap-stop.txt` holds: hours, iteration, the projection line now, the line that tripped.
+- T4, `pull_cloud.sh ... once` exits 0 only when `PULLED` was written, otherwise 1.
+- T4, the fork URL is `https://github.com/Palomarr/rl-optimal-control-project.git`; the pools are built with
+  `--build-pools --pools /root/autodl-tmp/pools`.
+- Run sheet, check 5 names a never-started `P12R_NEXT` run (5000 iterations) and sets the cap to
+  rate × (hours + 2.0). Reason: with no second run in the projection, a 2300-iteration run cannot be projected
+  past any cap that still allows its start (the start needs the cap to pay for 85 more minutes; the run takes
+  about 50).
+- Run sheet, a cap under the floor does not print `CLOUD refused`: the launcher starts nothing, writes
+  `cap-stop.txt` and exits 4 (with `P12R_NO_POWEROFF=1`).
+- Run sheet, the pulled copies go to `~/p12r-cloud` in WSL (not `/mnt/c`); the run names are
+  `rent-mlp-s0-nosucc` and `rent-mlp-s1-nosucc`; the ssh alias is `p12r` in `~/.ssh/config`.
