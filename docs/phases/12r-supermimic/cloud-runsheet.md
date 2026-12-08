@@ -34,7 +34,10 @@ An empty passphrase lets the 30-minute copy loop run unattended. The key is dele
    line of defence).
 2. Order one instance: GPU `A100-PCIE-40GB`, one card, pay-as-you-go, an image with **Python 3.12**. Note the
    hourly rate shown on the order screen: it is `RATE` below.
-3. Add the public key (`cat ~/.ssh/p12r_autodl.pub` on the PC) as the login key in the console.
+3. Add the public key (`cat ~/.ssh/p12r_autodl.pub` on the PC) as the login key in the console. The console
+   key reaches only instances created or restarted after it was added (AutoDL docs, SSH page), and a restart
+   gives up the card. If the instance was already running, do not restart it; copy the key in once with the
+   console's password instead: `ssh-copy-id -i ~/.ssh/p12r_autodl.pub -p PORT root@<host from the console>`.
 4. The console shows the SSH host and port. Put the host into `~/.ssh/config` on the PC:
 
 ```
