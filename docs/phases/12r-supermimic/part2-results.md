@@ -1611,3 +1611,31 @@ projection trip.
   `cap-stop.txt` and exits 4 (with `P12R_NO_POWEROFF=1`).
 - Run sheet, the pulled copies go to `~/p12r-cloud` in WSL (not `/mnt/c`); the run names are
   `rent-mlp-s0-nosucc` and `rent-mlp-s1-nosucc`; the ssh alias is `p12r` in `~/.ssh/config`.
+
+### Rented machine: live checks (plan-cloud T6)
+
+**The machine.** AutoDL instance `7145478fa9-5b939eb9`, one NVIDIA A100-PCIE-40GB (40960 MiB, driver
+595.71.05), 10 vCPU, 72 GB memory, 50 GB data disk, pay-as-you-go. Rate on the order screen: 3.28 yuan per
+hour, so the settings file carries `P12R_RATE=3.28` and `P12R_CAP=282.90` (86.25 × 3.28), not the 3.45 and
+297.56 printed in the run sheet. Order 7966965599028495977, created 2026-12-08 10:22:40 Beijing time
+(2026-12-07 21:22:40 EST on the order screen; the PC and machine clocks confirm the 13-hour offset). From
+the setup on, Claude runs the machine's lines over ssh with a key the user installed; the user typed the
+password for that one step.
+
+**Setup (2026-12-08 Beijing).** `setup_cloud.sh` printed `SETUP tools ok`, `SETUP repo ok`, `SETUP venv ok`,
+`SETUP freeze: 2 differing lines`, the two `sha256sum` lines, `SETUP pools ok`, exit 0. Repo at 9ddf4fc;
+Python 3.12.3 (cluster: 3.12.16), torch 2.15.0+cu132, CUDA available. The two differing freeze lines are the
+one `packaging` entry (machine `packaging==26.4`, cluster a `file://` path), as foreseen above.
+
+- First attempt stopped at `SETUP venv FAILED`: `python3.12: command not found`. The image keeps Python under
+  `/root/miniconda3/bin`, which is on the path in a login terminal but not in a non-interactive ssh command.
+  The second attempt put that folder on the path and passed; the script was not changed.
+- `/etc/network_turbo` exists but only prints that this region has no acceleration. The clone and the
+  downloads worked without it.
+
+**Check 1 (pool files): PASS.** Both `sha256sum` lines equal the cluster's (`0b5c560a…` for `train.pt`,
+`5982a22b…` for `score.pt`).
+
+**Check 0 (launcher clock): PASS.** The ledger's start is 2026-12-08 10:24:14 Beijing time (container
+process 1), 94 seconds after the order time; the limit is 2 minutes. The console shows no power-on time, so
+the order time is the reference. `cloud_lib.py hours` printed 0.4147 at 10:49:07.
