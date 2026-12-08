@@ -1639,3 +1639,9 @@ one `packaging` entry (machine `packaging==26.4`, cluster a `file://` path), as 
 **Check 0 (launcher clock): PASS.** The ledger's start is 2026-12-08 10:24:14 Beijing time (container
 process 1), 94 seconds after the order time; the limit is 2 minutes. The console shows no power-on time, so
 the order time is the reference. `cloud_lib.py hours` printed 0.4147 at 10:49:07.
+
+**Check 2 (speed and GPU memory): PASS.** `train_cloud.sh mlp 0 300 $RUNS/chk2 nosucc` with
+`P12R_NO_POWEROFF=1`, inside tmux: printed `CLOUD done: stop the machine by hand` and `exit=0`. Seconds per
+iteration between iterations 100 and 290: 1.353 (limit 1.5; cluster about 1.2). Largest GPU memory reading
+of 77 (one every 10 s): 26449 MiB (limit 36864). The launcher's last cost line: `cost=1.9352 cap=282.9000
+over=0`.
