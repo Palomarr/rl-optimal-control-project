@@ -1675,3 +1675,10 @@ projected=16.7431 cap=12.3300 over=1`, waited for the save of iteration 1000 and
 
 **Check 5, part two (a cap under the floor): PASS.** Cap = 3.28 × (hours + 1.0): `exit=4` at once; `chk5b`
 holds `cap-stop.txt`, `MANIFEST.sha256`, `env.txt`, `hardware.txt` and no `ckpt-` folder.
+
+**Decision on the cost cap (user, 2026-12-07 EST, during check 5 part three): no hard cost cap on the two
+runs.** This reverses the launcher-enforced cap of spec section 13. The launcher needs a positive
+`P12R_CAP`, so the settings file now carries `P12R_CAP=99999` (set after check 5 part three had started under
+282.90): the `CLOUD ... cost=... projected=...` lines still print every 10 minutes, but no projection can
+stop a run. The launcher code is unchanged. Without the cap, nothing on the machine limits the spend; the
+account balance is not a hard stop either.
