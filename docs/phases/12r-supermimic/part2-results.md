@@ -1285,13 +1285,59 @@ comparison is worked by hand here from the two pastes; the pass or fail of predi
 - Cluster repo pulled to 9d14f6d (`git log --oneline -1` pasted by the user).
 - Control saves scored: `ls $R/mlp-s0/ckpt-00{3,4,5,6,7,8}000/score.json` lists all six files.
 - Submitted by the user: `sbatch --time=03:45:00 scripts/p12r/hpc/train.sbatch mlp 0 8000 $R/diag-mlp-s0-nosucc nosucc`
-  -> job 63788. Result pending.
+  -> job 63788. Result: see "Variant N diagnostic: reading" below.
 - Step 7 (final test in the GPU simulator): no output received yet at this point.
 - Start confirmed (pasted by the user, 2026-12-07 evening): `TRAIN arm=mlp seed=0 N=8000
   out=/scratch/ys4035/p12r/runs/diag-mlp-s0-nosucc limit=3:45:00 wall_limit_s=11700
   commit=9d14f6d618c56a6d6ad0aa6e662dc0f4da919a0b`, `TRAIN variant=nosucc flags=--no-success-term`,
   `NVIDIA A100-SXM4-40GB`, partition `c12m85-a100-1`, node b-19-21, `progress before: 0`. `squeue` at that
   moment: 63788 running, 6:25 elapsed; 63795 (step 7) still pending on priority, no output file yet.
+
+### Variant N diagnostic: reading (2026-12-07, job 63788, spec section 12)
+
+Job 63788: COMPLETED, 02:51:17, exit 0:0 (`sacct`, pasted by the user). `meta.json` of `ckpt-007999` shows
+`no_success_term: True` (the only switch in the cfg of commit 9d14f6d). All figures below were pasted by the
+user from the cluster and come from the `score.json` written at each save: 50 score courses
+(1350000–1350049) in the GPU simulator. Parked = timeout with gp >= 0.90.
+
+| Save | Diagnostic (no success term): success / collision / timeout / parked | gp mean | Control `mlp-s0`: success / collision / timeout / parked | gp mean |
+|---|---|---|---|---|
+| 3000 | 50 / 0 / 0 / 0 | 1.000 | 30 / 0 / 20 / 19 | 0.984 |
+| 4000 | 50 / 0 / 0 / 0 | 1.000 | 19 / 0 / 31 / 28 | 0.966 |
+| 5000 | 50 / 0 / 0 / 0 | 1.000 | 27 / 1 / 22 / 19 | 0.973 |
+| 6000 | 50 / 0 / 0 / 0 | 1.000 | 33 / 1 / 16 / 16 | 0.977 |
+| 7000 | 49 / 0 / 1 / 1 | 0.999 | 21 / 0 / 29 / 13 | 0.912 |
+| 7999 (control: 8000) | 50 / 0 / 0 / 0 | 1.000 | 9 / 0 / 41 / 40 | 0.968 |
+
+**Verdict by the rule fixed before the run: parking removed in the first 8000 iterations.** Six of six saves
+have >= 40 successes and <= 5 parked (the rule asks for five of six). The control over the same iterations
+has 9 to 33 successes and 13 to 40 parked per save.
+
+Logged scalars (`log.jsonl`, one line every 10 iterations, so the diagnostic's last line is iteration 7990
+and neither run has a line at 7999):
+
+| Iteration | Diagnostic `Policy/term_prob` | `Imag/final_reached` | `Imag/final_dist_after` (m) | Control `Policy/term_prob` |
+|---|---|---|---|---|
+| 1000 | 0.0001 | 0.2268 | 0.5294 | 0.0178 |
+| 3000 | 0.0 | 0.3748 | 0.4881 | 0.1555 |
+| 5000 | 0.0 | 0.3875 | 0.5303 | 0.1108 |
+| 7000 | 0.0001 | 0.4148 | 0.6431 | 0.1863 |
+
+The control has no `Imag/` keys (they are logged only with a switch on).
+
+**What this does and does not show.**
+- It supports the cause named in section 12: with the soft success term taken out of `term_prob`, the same
+  arm, seed, pools and settings stop parking over iterations 3000 to 8000.
+- One seed, 8000 of 75000 iterations (11 %), scored in the GPU simulator on the 50 score courses. Nothing
+  here was flown in PyBullet, and the 0.41 m hover of the main runs appeared only from 20 000 iterations on.
+  Whether the result holds at full length is what the two long runs of section 12 (addition 5) would test.
+- Not explained: in imagination the mean distance to goal 3 at the end of the horizon, over rollouts that
+  reached it, is 0.49 to 0.64 m and is not falling. No conclusion is drawn from it.
+- The two probes on `ckpt-007999` (`park_probe.py`, `hover_probe.py`), which section 12 asks for whatever
+  the verdict: PENDING (not yet submitted at the time of this record).
+
+**Consequence for section 13.** The condition of the approval (rent only if the verdict is "parking removed")
+is met. No instance has been ordered.
 
 ## T18: method vs paper (draft, written while the T16 runs are in flight)
 
