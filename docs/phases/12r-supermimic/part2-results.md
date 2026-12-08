@@ -1328,13 +1328,22 @@ The control has no `Imag/` keys (they are logged only with a switch on).
 **What this does and does not show.**
 - It supports the cause named in section 12: with the soft success term taken out of `term_prob`, the same
   arm, seed, pools and settings stop parking over iterations 3000 to 8000.
-- One seed, 8000 of 75000 iterations (11 %), scored in the GPU simulator on the 50 score courses. Nothing
-  here was flown in PyBullet, and the 0.41 m hover of the main runs appeared only from 20 000 iterations on.
-  Whether the result holds at full length is what the two long runs of section 12 (addition 5) would test.
+- One seed, 8000 of 75000 iterations (11 %). The table above is from the GPU simulator on the 50 score
+  courses; the only PyBullet flights are the probe's 50 on the last save (below). The 0.41 m hover of the
+  main runs appeared only from 20 000 iterations on. Whether the result holds at full length is what the two
+  long runs of section 12 (addition 5) would test.
 - Not explained: in imagination the mean distance to goal 3 at the end of the horizon, over rollouts that
   reached it, is 0.49 to 0.64 m and is not falling. No conclusion is drawn from it.
-- The two probes on `ckpt-007999` (`park_probe.py`, `hover_probe.py`), which section 12 asks for whatever
-  the verdict: PENDING (not yet submitted at the time of this record).
+- The two probes on `ckpt-007999` (section 12 asks for them whatever the verdict), CPU jobs 64698
+  (`park_probe.py`) and 64699 (`hover_probe.py`), cluster repo on 9d14f6d, both `FLY exit=0`, pasted by the
+  user 2026-12-07. Both fly in PyBullet on C courses (already spent).
+  - `park_probe.py`, 50 C courses (1350000–1350049): `outcomes={'success': 50}`, timeouts 0, so there is
+    no parked flight to describe (the distance lines print `nan`). Successes: 110 steps (median), move in
+    the last step 0.0975 m (median).
+  - `hover_probe.py`, 12 C courses (1350000–1350011): `outcomes={'success': 12}`, last-leg timeouts 0, so
+    the what-if on the actor has no observation to start from and prints nothing.
+  - So the park distance and the direction of the actor's push are not measured for this save: nothing parked.
+    This is the only PyBullet evidence for the variant: 50 of 50 on one save of one seed.
 
 **Consequence for section 13.** The condition of the approval (rent only if the verdict is "parking removed")
 is met. No instance has been ordered.
