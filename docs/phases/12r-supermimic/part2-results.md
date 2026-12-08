@@ -1245,6 +1245,41 @@ although their mean goal progress is 0.81 to 0.91, in line with the end-of-cours
 lines do not give the outcome breakdown, so the share of timeouts near goal 3 on these courses is not known
 from them. The predictions table comes from step 8 (`final_part2.py`), after step 7.
 
+### Step 7: final test in the GPU simulator (2026-12-07, GPU job 63795, same courses 1430000–1430149)
+
+Output of `grep -E "^FINAL|GPU exit" p12r-gpu-63795.out`, pasted by the user after the job ended. It ends
+with `FINAL gpusim rows 12/12` and `GPU exit=0`; all 12 rows say `(flown)`. **Step 7 passes.**
+
+The job was submitted after the cluster repo was pulled to 9d14f6d (the variant N commit), not on dfb8a07
+like step 6. That commit changes training only, and the switched-off path is pinned bit-identical by test.
+Slurm requeued the job three times before it ran (A100 nodes slow to boot); it was never resubmitted.
+
+Final saves only, success out of 150 courses (mean goal progress in brackets), with the PyBullet row of
+step 6 beside it:
+
+| Run | GPU simulator | PyBullet (step 6) | goal-progress difference |
+|---|---|---|---|
+| S-mlp s0 | 3 (0.8972) | 1 (0.9013) | 0.0041 |
+| S-mlp s1 | 1 (0.8147) | 0 (0.8146) | 0.0001 |
+| S-mlp s2 | 9 (0.8763) | 9 (0.8715) | 0.0048 |
+| S-gru s0 | 2 (0.9010) | 1 (0.9051) | 0.0041 |
+| S-gru s1 | 0 (0.8771) | 0 (0.8812) | 0.0041 |
+| S-gru s2 | 0 (0.9036) | 0 (0.9018) | 0.0018 |
+| P-gpu s0 | 133 (0.9496) | 129 (0.9178) | 0.0318 |
+| P-gpu s1 | 132 (0.9269) | 136 (0.9411) | 0.0142 |
+| P-gpu s2 | 138 (0.9598) | 141 (0.9624) | 0.0026 |
+| P-sim s0 | 138 (0.9580) | 139 (0.9650) | 0.0070 |
+| P-sim s1 | 139 (0.9732) | 140 (0.9686) | 0.0046 |
+| P-sim s2 | 139 (0.9578) | 136 (0.9508) | 0.0070 |
+
+Pooled over the three seeds (of 450) in the GPU simulator: S-mlp 13 (2.9 %), S-gru 2 (0.4 %), P-gpu 403
+(89.6 %), P-sim 416 (92.4 %). In PyBullet the same saves gave 10, 1, 406 and 415.
+
+Reading, limited to what these lines show: the two simulators agree on every final save. The largest
+difference in mean goal progress is 0.0318 (P-gpu s0), under the 0.05 limit of prediction 5. That
+comparison is worked by hand here from the two pastes; the pass or fail of prediction 5 is decided by
+`final_part2.py` in step 8, not by this table.
+
 ### Variant N diagnostic submitted (2026-12-07, spec section 12)
 
 - Cluster repo pulled to 9d14f6d (`git log --oneline -1` pasted by the user).
