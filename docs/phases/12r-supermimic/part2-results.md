@@ -1333,6 +1333,20 @@ What the lines show beside the PASS of prediction 3:
 Prediction 5: the twelve differences (PyBullet minus GPU simulator) lie between −0.0317 (P-gpu s0) and
 +0.0143 (P-gpu s1); they match the hand-worked table of step 7.
 
+### Step 9: results on the local machine (2026-12-08)
+
+Three archives made on the cluster and downloaded by the user with the Jupyter file browser into the local
+`runs/phase12r/` (git-ignored):
+
+| File | Bytes | Contents | Check |
+|---|---|---|---|
+| `p12r-part2-small.tgz` | 28 167 329 | `final/` (`FINAL.json`, `part2.json`), `select/` (six files), `psim/c`, and `score.json`, `wm_heldout.json`, `meta.json`, `log.jsonl` of the 15 run folders and of `diag-mlp-s0-nosucc` | opens; unpacked into `runs/phase12r/part2-small/`; no checksum compared with the cluster |
+| `p12r-out-files.tgz` | 30 509 | 34 job output files (`p12r-gpu-*.out`, `p12r-fly-*.out`) | opens; unpacked into `runs/phase12r/out-files/`; no checksum compared |
+| `p12r-part2-weights.tgz` | 20 316 559 061 | 5001 entries: `mlp-s0..2`, `gru-s0..2`, `ppo-s0..2`, `ppo-snap-s0..2`, without `resume*.pt` | read to the end locally (`tar -tzf` exit 0); sha256 `37eda3b1…e7bf36` on the PC and the same on the cluster (pasted by the user); left packed |
+
+The size is twice the run sheet's estimate of about 10 GB. Not in the output archive: the output files of
+jobs 63788 (the variant N diagnostic) and 63264; their figures above come from the user's pastes.
+
 ### Variant N diagnostic submitted (2026-12-07, spec section 12)
 
 - Cluster repo pulled to 9d14f6d (`git log --oneline -1` pasted by the user).
