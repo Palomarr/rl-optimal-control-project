@@ -1682,3 +1682,18 @@ runs.** This reverses the launcher-enforced cap of spec section 13. The launcher
 282.90): the `CLOUD ... cost=... projected=...` lines still print every 10 minutes, but no projection can
 stop a run. The launcher code is unchanged. Without the cap, nothing on the machine limits the spend; the
 account balance is not a hard stop either.
+
+**Check 5, part three (the stopped run continues): PASS.** `P12R_POWEROFF_CMD=/root/poweroff-standin.sh bash
+$L/train_cloud.sh mlp 0 2300 $RUNS/chk5 nosucc` continued from iteration 1000 under the cap of 282.90 and
+then waited: `MANIFEST.sha256` present, 4 `ckpt-` folders (0, 1000, 2000, 2299). Last cost line:
+`cost=8.8250 projected=8.8364 over=0`.
+
+**Check 6 with the stand-in power-off (see the decision above): PASS for what it covers.**
+
+1. `chk3/PULLED` copied into `chk5`: after 185 s there was no `shutdown.txt`, no stand-in marker, and the
+   launcher was still waiting. The wrong file was then removed by hand (not in the run sheet).
+2. `pull_cloud.sh p12r 22835 /root/autodl-tmp/runs/chk5 ~/p12r-cloud/chk5 once` from WSL: `PULL verified,
+   PULLED written`, `exit=0`. Within 100 s `shutdown.txt` read `2026-12-08T13:14:01+08:00 power-off: PULLED
+   confirmed`, the stand-in wrote its marker at the same second, and the launcher ended with `exit=0`.
+3. Steps 3 and 4 of the run sheet (machine unreachable, restart, repeat of check 0) were not run: the
+   machine was never shut down. That `/usr/bin/shutdown` ends the billing is still unseen.
