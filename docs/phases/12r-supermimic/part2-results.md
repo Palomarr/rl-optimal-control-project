@@ -1653,3 +1653,10 @@ time for a free card. Still tested live: the launcher waits for the confirmation
 another run's, and then calls the power-off command. Not tested before the runs: that `/usr/bin/shutdown`
 ends AutoDL's billing, and the ledger's start time after a restart (the repeat of check 0). The user looks
 at the console when seed 1 finishes.
+
+**Check 3 (kill and restart): PASS.** `train_cloud.sh mlp 0 2300 $RUNS/chk3 nosucc`. The training process
+was killed once (`pkill -9`) at 11:30:41 Beijing time, when the log showed iteration 1100; the launcher
+started it again by itself (`restarts.txt`: one line, `iteration=1001 exit=137`). End: `CLOUD done: stop the
+machine by hand`, `exit=0`, `1` restart, `230 True` (no missing and no repeated log line). The launcher's
+speed readings were 1.39 to 1.45 seconds per iteration; its last cost line was `cost=4.8617 cap=282.9000
+over=0`. The kill was made by a script in a second tmux window, not by hand.
