@@ -1734,7 +1734,7 @@ comparison; the run is not finished and no PyBullet flight exists yet). Success 
 | Saves | Lowest success | Highest parked | Collisions in total |
 |---|---|---|---|
 | 9000 to 19000 (11 saves) | 46 (10000) | 4 (10000) | 1 |
-| 20000 to 38000 (19 saves) | 45 (24000) | 5 (24000) | 9 |
+| 20000 to 38000 (19 saves) | 45 (24000) | 5 (24000) | 8 |
 
 The main run `mlp-s0` parked from 20000 iterations on; over 20000 to 38000 the rented run has 0 to 5 parked
 per save. Collisions are more frequent after 25000 (3 of 50 at 29000, 2 at 36000).
