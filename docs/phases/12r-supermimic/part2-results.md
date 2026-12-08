@@ -1666,3 +1666,12 @@ over=0`. The kill was made by a script in a second tmux window, not by hand.
 was training), `exit=0`; 1.3 GB on the PC. The line was run twice: the first output was cut off before its
 `PULL` lines could be read, the second is the one recorded. WSL got a copy of the key and the `p12r` host
 entry first.
+
+**Check 5, part one (the cap stops a run): PASS.** Cap set to 12.33 yuan (3.28 × (1.7589 + 2.0) hours),
+`P12R_NEXT` naming the never-started `chk5-never`. The launcher printed `CLOUD speed=1.6435 cost=6.3377
+projected=16.7431 cap=12.3300 over=1`, waited for the save of iteration 1000 and ended with `exit=4`.
+`chk5` holds `cap-stop.txt`, `ckpt-000000`, `ckpt-001000` and no `ckpt-002000`; `chk5-never` does not exist.
+`cap-stop.txt`: `hours=2.1661`, `iteration=1001`, the projection line now and the line that tripped.
+
+**Check 5, part two (a cap under the floor): PASS.** Cap = 3.28 × (hours + 1.0): `exit=4` at once; `chk5b`
+holds `cap-stop.txt`, `MANIFEST.sha256`, `env.txt`, `hardware.txt` and no `ckpt-` folder.
