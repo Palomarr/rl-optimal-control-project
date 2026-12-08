@@ -1660,3 +1660,9 @@ started it again by itself (`restarts.txt`: one line, `iteration=1001 exit=137`)
 machine by hand`, `exit=0`, `1` restart, `230 True` (no missing and no repeated log line). The launcher's
 speed readings were 1.39 to 1.45 seconds per iteration; its last cost line was `cost=4.8617 cap=282.9000
 over=0`. The kill was made by a script in a second tmux window, not by hand.
+
+**Check 4 (one copy to the PC): PASS.** `pull_cloud.sh p12r 22835 /root/autodl-tmp/runs/chk3
+~/p12r-cloud/chk3 once`, from WSL: `PULL verified, PULLED written`, the expected `PULL WARNING` line (nothing
+was training), `exit=0`; 1.3 GB on the PC. The line was run twice: the first output was cut off before its
+`PULL` lines could be read, the second is the one recorded. WSL got a copy of the key and the `p12r` host
+entry first.
