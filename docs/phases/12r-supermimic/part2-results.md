@@ -1697,3 +1697,44 @@ then waited: `MANIFEST.sha256` present, 4 `ckpt-` folders (0, 1000, 2000, 2299).
    confirmed`, the stand-in wrote its marker at the same second, and the launcher ended with `exit=0`.
 3. Steps 3 and 4 of the run sheet (machine unreachable, restart, repeat of check 0) were not run: the
    machine was never shut down. That `/usr/bin/shutdown` ends the billing is still unseen.
+
+### Rented machine: seed 0 against the cluster diagnostic (spec 13.6, 2026-12-08)
+
+Both runs were started 2026-12-08 00:16 EST (`runs.sh` in tmux; seed 1 starts when seed 0 has finished).
+Read 2026-12-08 16:23 EST over ssh from the `score.json` files on the machine: seed 0 at iteration 38140,
+39 saves, one runner process, `CLOUD speed=1.3970 cost=61.8025 projected=204.6088 over=0`. Each `score.json`
+is 50 score courses (1350000–1350049) in the GPU simulator. Parked = timeout with gp >= 0.90.
+
+The comparison was due about 3 hours in. It was made 16 hours in: the PC was shut down and both copy loops
+were off from about 00:45 to 16:25 EST (they had also stopped once at about 00:20, cause unknown). The PC
+copy held only `ckpt-000000` and `ckpt-001000` at that moment, so the figures were read on the machine and
+not from the PC copy the run sheet names. The six saves are the same files either way.
+
+| Save | Rented seed 0: success / collision / timeout / parked | gp mean | Diagnostic 63788: success / collision / timeout / parked | gp mean |
+|---|---|---|---|---|
+| 3000 | 50 / 0 / 0 / 0 | 1.000 | 50 / 0 / 0 / 0 | 1.000 |
+| 4000 | 50 / 0 / 0 / 0 | 1.000 | 50 / 0 / 0 / 0 | 1.000 |
+| 5000 | 49 / 1 / 0 / 0 | 0.988 | 50 / 0 / 0 / 0 | 1.000 |
+| 6000 | 49 / 0 / 1 / 1 | 0.999 | 50 / 0 / 0 / 0 | 1.000 |
+| 7000 | 50 / 0 / 0 / 0 | 1.000 | 49 / 0 / 1 / 1 | 0.999 |
+| 8000 (diagnostic: 7999) | 50 / 0 / 0 / 0 | 1.000 | 50 / 0 / 0 / 0 | 1.000 |
+
+1. **Section 12's rule on the rented run: parking removed.** Six of six saves have >= 40 successes and <= 5
+   parked (the rule asks for five of six). Same verdict as the diagnostic.
+2. **Inside the diagnostic's save-to-save swing** (successes 49 to 50, parked 0 to 1): successes six of six,
+   parked six of six.
+
+Not the same run save by save (the diagnostic has no collision; the rented run has one at 5000), as 13.6
+expected. Limits, as fixed in 13.6: this covers the first 8000 of 75000 iterations; the swing comes from six
+saves of one run; there is no such comparison for seed 1.
+
+Later saves of seed 0, same source, read at the same moment (supporting number (a) of 13.6, not part of the
+comparison; the run is not finished and no PyBullet flight exists yet). Success / collision / parked of 50:
+
+| Saves | Lowest success | Highest parked | Collisions in total |
+|---|---|---|---|
+| 9000 to 19000 (11 saves) | 46 (10000) | 4 (10000) | 1 |
+| 20000 to 38000 (19 saves) | 45 (24000) | 5 (24000) | 9 |
+
+The main run `mlp-s0` parked from 20000 iterations on; over 20000 to 38000 the rented run has 0 to 5 parked
+per save. Collisions are more frequent after 25000 (3 of 50 at 29000, 2 at 36000).
