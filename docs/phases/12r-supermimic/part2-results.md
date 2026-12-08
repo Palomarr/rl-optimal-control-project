@@ -1645,3 +1645,11 @@ the order time is the reference. `cloud_lib.py hours` printed 0.4147 at 10:49:07
 iteration between iterations 100 and 290: 1.353 (limit 1.5; cluster about 1.2). Largest GPU memory reading
 of 77 (one every 10 s): 26449 MiB (limit 36864). The launcher's last cost line: `cost=1.9352 cap=282.9000
 over=0`.
+
+**Decision on check 6 (user, 2026-12-07 EST).** The live shutdown of check 6 is replaced by a stand-in: the
+third part of check 5 and check 6 run with `P12R_POWEROFF_CMD` set to a command that writes a marker file.
+Reason: a shutdown gives up the A100, which exists in one region only, and the restart could wait an unknown
+time for a free card. Still tested live: the launcher waits for the confirmation of its own run, ignores
+another run's, and then calls the power-off command. Not tested before the runs: that `/usr/bin/shutdown`
+ends AutoDL's billing, and the ledger's start time after a restart (the repeat of check 0). The user looks
+at the console when seed 1 finishes.
