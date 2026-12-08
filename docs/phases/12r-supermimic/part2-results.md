@@ -1280,6 +1280,59 @@ difference in mean goal progress is 0.0318 (P-gpu s0), under the 0.05 limit of p
 comparison is worked by hand here from the two pastes; the pass or fail of prediction 5 is decided by
 `final_part2.py` in step 8, not by this table.
 
+### Step 8: predictions 2 to 5 (CPU job 64329 on 9d14f6d, pasted by the user 2026-12-08)
+
+`sacct`: 64329 COMPLETED, 00:00:23, exit 0:0. Full output of `cat p12r-fly-64329.out` pasted by the user; it
+ends with `FLY exit=0`. The tool (`final_part2.py`) flies nothing: it reads the saves' scores, the picks of
+step 4 and the final-test rows of steps 6 and 7, and wrote `/scratch/$USER/p12r/final/part2.json`. No line
+`P3 GPU-sim result is UNSUPPORTED` was printed, so the plan T17 fallback (extra flights on C) is not needed.
+
+All four predictions are on mean goal progress (gp), as registered in spec section 6. They are not success
+counts: on the same final saves S-mlp succeeds on 10 of 450 final-test courses and S-gru on 1 of 450 (step 6),
+because most flights park near the last goal with high gp. A PASS below is a statement about gp only.
+
+| Prediction (spec 6) | Tool's line | Result |
+|---|---|---|
+| 2. No collapse: S-mlp final within 0.10 of its best_on_c save, final-test gp, at least 2 of 3 seeds | `P2 no collapse: PASS (2 of 3 seeds within 0.10)` | PASS |
+| 3. Sample efficiency: median transitions to 0.90, S-mlp lower than P-gpu | `P3 0.9 S-mlp vs P-gpu (the prediction): PASS` | PASS |
+| 4. GRU vs MLP: median final gp within ±0.10 | `P4 GRU vs MLP: median S-gru 0.9018 - median S-mlp 0.8715 = +0.0304 (limit 0.10): PASS` | PASS |
+| 5. Sim-to-sim gap: every final save within 0.05 | `P5 sim-to-sim gap (limit 0.05): PASS failures: none` | PASS |
+
+Prediction 2, final-test gp in PyBullet:
+
+| Seed | final (`ckpt-074999`) | best_on_c | difference | within 0.10 |
+|---|---|---|---|---|
+| s0 | 0.9013 | 0.9552 (`ckpt-004000`) | 0.0539 | yes |
+| s1 | 0.8146 | 0.9854 (`ckpt-052000`) | 0.1708 | no |
+| s2 | 0.8715 | 0.9636 (`ckpt-016000`) | 0.0921 | yes |
+
+Every final save is below its best_on_c save; s2 passes with 0.008 to spare. The tool's "C se" of the
+best_on_c saves: 0.0041, 0.0014, 0.0134.
+
+Prediction 3, transitions to the crossing (first save at or above the threshold whose next save is too), on
+the GPU-simulator curves; wall-clock seconds in brackets, reported without a prediction:
+
+| Arm | 0.90: s0 | s1 | s2 | median | 0.95 (report only): s0 | s1 | s2 | median |
+|---|---|---|---|---|---|---|---|---|
+| S-mlp | 4 919 296 (1647) | 1 232 896 (531) | 823 296 (429) | 1 232 896 | 8 196 096 (2617) | 28 676 096 (8404) | 2 461 696 (912) | 8 196 096 |
+| S-gru | 1 642 496 (692) | 2 871 296 (1025) | 2 871 296 (1051) | 2 871 296 | 5 738 496 (2059) | 12 292 096 (3914) | 12 292 096 (4050) | 12 292 096 |
+| P-gpu | 2 461 696 (444) | 2 461 696 (439) | 2 461 696 (443) | 2 461 696 | 2 461 696 (444) | 2 871 296 (500) | 2 871 296 (505) | 2 871 296 |
+| P-sim (phase 12 saves) | 735 536 (600) | 1 400 000 (1131) | 1 000 000 (768) | 1 000 000 | 800 000 (656) | 1 800 000 (1478) | 1 157 248 (900) | 1 157 248 |
+
+What the lines show beside the PASS of prediction 3:
+- At 0.90 S-mlp's median is half of P-gpu's (1.23 M against 2.46 M transitions). The S-mlp seeds spread from
+  0.82 M to 4.92 M; seed 0 alone is above P-gpu. All three P-gpu seeds cross at the same save (raw 2 555 904).
+- At 0.95 (report only) the tool prints `FAIL`: S-mlp's median is 8.20 M against P-gpu's 2.87 M.
+- S-gru's median at 0.90 (2.87 M) is above P-gpu's. Prediction 3 names S-mlp only.
+- P-sim's median (1.00 M at 0.90, 1.16 M at 0.95) is lower than S-mlp's at both thresholds. Its save
+  spacing differs from the other arms, and it was not part of the prediction.
+- In wall-clock time to 0.90 the medians are P-gpu 443 s, S-mlp 531 s, P-sim 768 s, S-gru 1025 s: S-mlp is
+  not faster than P-gpu in time.
+- Save spacing limits all of this (spec 6: 409 600 transitions early, then 4.096 M).
+
+Prediction 5: the twelve differences (PyBullet minus GPU simulator) lie between −0.0317 (P-gpu s0) and
++0.0143 (P-gpu s1); they match the hand-worked table of step 7.
+
 ### Variant N diagnostic submitted (2026-12-07, spec section 12)
 
 - Cluster repo pulled to 9d14f6d (`git log --oneline -1` pasted by the user).
