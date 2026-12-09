@@ -16,6 +16,15 @@ every row, so a killed job continues where it stopped. A stored row is never flo
 run are the same save, the save is flown once and its flights are copied into the second row. A stored row that
 is not one of the rows this call would make (other save, other courses, unknown key) stops the tool: it never
 drops a row.
+
+`--span followup` (spec 14.5) flies the follow-up runs on 1440000-1440149 into the same FINAL.json, with three
+extra inputs: `--run-list` (a json file {"rows": [{arm, seed, kind, root, run, labels}, ...]} naming the 12 runs
+in flight order, labels "select" or a literal {pick: label} map checked against `--reference`, the FINAL.json of
+the span the run list was committed with), and `--commit` (the commit of the flight code that flies). The file
+gains a stamp: {"meta": {"span": "followup", "pybullet": {commit, workers, host}, "gpusim": {commit, host}},
+"rows": [...]}; host is $SLURM_JOB_PARTITION or "pc". A stored file with a different stamp (other commit,
+workers or host for the same sim) or without a stamp stops the tool; a stamped file is never continued by
+`--span final`, which still writes {"rows": [...]} with no meta.
 """
 from __future__ import annotations
 
@@ -238,6 +247,19 @@ def score_ppo(ckpt_dir, pool, device) -> dict:
     return score_actor(ppo_actor(ppo, norm), pool, EnvConfig(scenario="challenge"), torch.float32, ppo.device)
 
 
+def stamp_meta(meta, has_rows, span, sim, stamp) -> dict:
+    """The file stamp of a follow-up FINAL.json after this sim's rows are flown; ValueError if it cannot be."""
+    if meta is None:
+        if has_rows:
+            raise ValueError("the file holds rows without a stamp")
+        meta = {"span": span}
+    if meta["span"] != span:
+        raise ValueError(f"the file is of span {meta['span']}")
+    if sim in meta and meta[sim] != stamp:
+        raise ValueError(f"{sim} rows were flown with {meta[sim]}, this call is {stamp}")
+    return {**meta, sim: stamp}
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="phase 12r T17 final-test flights")
     p.add_argument("--runs", required=True, help="holds mlp-sS, gru-sS and ppo-sS run directories")
@@ -248,14 +270,35 @@ def main(argv=None) -> int:
     p.add_argument("--span", required=True, choices=sorted(SPANS), help="the named course span")
     p.add_argument("--workers", type=int, default=24)
     p.add_argument("--device", default="cuda")
+    p.add_argument("--run-list", default="", help="the follow-up run list (with --span followup)")
+    p.add_argument("--reference", default="", help="the FINAL.json the run-list labels were committed with")
+    p.add_argument("--commit", default="", help="the flight-code commit stamp for the follow-up file")
     a = p.parse_args(argv)
     if a.span in SPENT:
         raise ValueError(f"span {a.span} is spent: no new flights on it")
+    if a.span == "followup":
+        if not (a.run_list and a.reference and a.commit):
+            raise ValueError("--span followup needs --run-list, --reference and --commit")
+        want = list_targets(_read(a.run_list), a.runs, a.select, a.psim_train, _read(a.reference)["rows"])
+    else:
+        if a.run_list or a.reference or a.commit:
+            raise ValueError("--run-list, --reference and --commit go with --span followup")
+        want = targets(a.runs, a.select, a.psim_train)
     final = Path(a.final)
     lids = list(SPANS[a.span])
-    want = targets(a.runs, a.select, a.psim_train)
-    rows = _read(final)["rows"] if final.exists() else []
+    data = _read(final) if final.exists() else None
+    if data is not None and "meta" in data:
+        if a.span != "followup":
+            raise ValueError("the file is of span followup")
+        meta, rows = data["meta"], data["rows"]
+    else:
+        meta, rows = None, (data["rows"] if data is not None else [])
     have = check_stored(rows, want, lids)
+    if a.span == "followup":
+        host = os.environ.get("SLURM_JOB_PARTITION") or "pc"
+        stamp = {"commit": a.commit, "workers": a.workers, "host": host} if a.sim == "pybullet" \
+            else {"commit": a.commit, "host": host}
+        meta = stamp_meta(meta, bool(rows), a.span, a.sim, stamp)
     todo = want
     pool = None
     if a.sim == "gpusim":
@@ -282,7 +325,7 @@ def main(argv=None) -> int:
                "gp": sum(gps) / len(gps), "lids": lids, "gps": gps, "outcomes": outcomes}
         rows.append(row)
         have[key] = row
-        _write(final, {"rows": rows})
+        _write(final, {"meta": meta, "rows": rows} if a.span == "followup" else {"rows": rows})
         print(f"FINAL {t['arm']} s{t['seed']} {t['pick']} {a.sim} {t['label']} gp={row['gp']:.4f} "
               f"success={outcomes.count('success')}/{len(lids)} ({how})", flush=True)
     done = sum(1 for t in todo if (t["arm"], t["seed"], t["pick"], a.sim) in have)

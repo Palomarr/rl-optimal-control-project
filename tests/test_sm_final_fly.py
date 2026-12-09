@@ -816,3 +816,160 @@ def test_a_listed_save_that_is_missing_stops_the_tool(tmp_path):
     (tmp_path / "runs" / "rent-mlp-s2-nosucc" / "ckpt-016000" / "actor.pt").unlink()
     with pytest.raises(ValueError, match="S-mlp-nosucc s2 best_on_c: no actor.pt in"):
         listed(tmp_path, entries, ref)
+
+
+def fargv(root, sim, *more, commit="abc123", workers="1"):
+    return ["--runs", str(root / "runs"), "--select", str(root / "select"), "--psim-train", str(root / "psim"),
+            "--final", str(root / "o" / "FINAL.json"), "--sim", sim, "--workers", workers, "--span", "followup",
+            "--run-list", str(root / "list.json"), "--reference", str(root / "ref.json"), "--commit", commit, *more]
+
+
+def followup_flown(tmp_path, monkeypatch):
+    add_rented(tmp_path)
+    monkeypatch.delenv("SLURM_JOB_PARTITION", raising=False)
+    calls = patch_bullet(monkeypatch)
+    assert ff.main(fargv(tmp_path, "pybullet")) == 0
+    return calls
+
+
+def stored(root):
+    return json.loads((root / "o" / "FINAL.json").read_text(encoding="utf-8"))
+
+
+def test_followup_flies_24_rows_on_the_followup_span(tmp_path, monkeypatch):
+    calls = followup_flown(tmp_path, monkeypatch)
+    data = stored(tmp_path)
+    assert data["meta"] == {"span": "followup", "pybullet": {"commit": "abc123", "workers": 1, "host": "pc"}}
+    rows = data["rows"]
+    assert len(rows) == 24 and all(r["lids"] == [1440000, 1440001] for r in rows)
+    assert {r["arm"] for r in rows} == set(ff.LIST_ARMS)
+    assert {c[3] for c in calls} == {1440000, 1440001}
+    # seed 0: best = final, seed 1: median = best -> 2 saves copied; original S-mlp: 2 more
+    assert len(calls) == (24 - 4) * 2
+    nosucc0 = [r for r in rows if (r["arm"], r["seed"]) == ("S-mlp-nosucc", 0)]
+    assert nosucc0[0]["gps"] == nosucc0[1]["gps"] and nosucc0[0]["label"] == nosucc0[1]["label"] == "ckpt-074999"
+    assert fp.check_rows(rows, (1440000, 1440001)) == rows
+
+
+def test_followup_real_span_is_1440000_to_1440149(tmp_path, monkeypatch):
+    add_rented(tmp_path)
+    monkeypatch.setitem(ff.SPANS, "followup", ff.FOLLOWUP_IDS)
+    calls = patch_bullet(monkeypatch)
+    assert ff.main(fargv(tmp_path, "pybullet")) == 0
+    assert [c[3] for c in calls[:150]] == list(range(1440000, 1440150))
+    assert fp.check_rows(stored(tmp_path)["rows"], fp.FOLLOWUP_IDS)
+    with pytest.raises(ValueError, match="is not on 1430000-1430149"):
+        fp.check_rows(stored(tmp_path)["rows"])
+
+
+def test_followup_host_is_the_slurm_partition(tmp_path, monkeypatch):
+    add_rented(tmp_path)
+    monkeypatch.setenv("SLURM_JOB_PARTITION", "n2c48m24")
+    patch_bullet(monkeypatch)
+    assert ff.main(fargv(tmp_path, "pybullet")) == 0
+    assert stored(tmp_path)["meta"]["pybullet"]["host"] == "n2c48m24"
+
+
+@pytest.mark.parametrize("drop", ["--run-list", "--reference", "--commit"])
+def test_followup_needs_its_three_inputs(tmp_path, monkeypatch, drop):
+    add_rented(tmp_path)
+    calls = patch_bullet(monkeypatch)
+    args = fargv(tmp_path, "pybullet")
+    i = args.index(drop)
+    with pytest.raises(ValueError, match="--span followup needs --run-list, --reference and --commit"):
+        ff.main(args[:i] + args[i + 2:])
+    assert calls == [] and not (tmp_path / "o").exists()
+
+
+@pytest.mark.parametrize("extra", [["--run-list", "x"], ["--reference", "x"], ["--commit", "x"]])
+def test_the_final_span_takes_no_followup_input(tmp_path, monkeypatch, extra):
+    make_tree(tmp_path)
+    calls = patch_bullet(monkeypatch)
+    with pytest.raises(ValueError, match="go with --span followup"):
+        ff.main(argv(tmp_path, "pybullet", *extra))
+    assert calls == []
+
+
+def refused_followup(tmp_path, monkeypatch, message, *args, **kw):
+    text = (tmp_path / "o" / "FINAL.json").read_text(encoding="utf-8")
+    calls = patch_bullet(monkeypatch)
+    with pytest.raises(ValueError, match=message):
+        ff.main(fargv(tmp_path, *args, **kw))
+    assert calls == [] and (tmp_path / "o" / "FINAL.json").read_text(encoding="utf-8") == text
+
+
+def half_flown(tmp_path, monkeypatch):
+    followup_flown(tmp_path, monkeypatch)
+    data = stored(tmp_path)
+    data["rows"] = data["rows"][:5]
+    (tmp_path / "o" / "FINAL.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_a_killed_followup_job_continues(tmp_path, monkeypatch):
+    half_flown(tmp_path, monkeypatch)
+    calls = patch_bullet(monkeypatch)
+    assert ff.main(fargv(tmp_path, "pybullet")) == 0
+    assert len(stored(tmp_path)["rows"]) == 24 and 0 < len(calls) < 40
+
+
+def test_another_commit_cannot_add_rows(tmp_path, monkeypatch):
+    half_flown(tmp_path, monkeypatch)
+    refused_followup(tmp_path, monkeypatch, "pybullet rows were flown with", "pybullet", commit="def456")
+
+
+def test_another_worker_count_cannot_add_rows(tmp_path, monkeypatch):
+    half_flown(tmp_path, monkeypatch)
+    refused_followup(tmp_path, monkeypatch, "pybullet rows were flown with", "pybullet", workers="2")
+
+
+def test_another_host_cannot_add_rows(tmp_path, monkeypatch):
+    half_flown(tmp_path, monkeypatch)
+    monkeypatch.setenv("SLURM_JOB_PARTITION", "n2c48m24")
+    refused_followup(tmp_path, monkeypatch, "pybullet rows were flown with", "pybullet")
+
+
+def test_rows_without_a_stamp_stop_the_tool(tmp_path, monkeypatch):
+    half_flown(tmp_path, monkeypatch)
+    data = stored(tmp_path)
+    del data["meta"]
+    (tmp_path / "o" / "FINAL.json").write_text(json.dumps(data), encoding="utf-8")
+    refused_followup(tmp_path, monkeypatch, "the file holds rows without a stamp", "pybullet")
+
+
+def test_a_row_from_the_other_span_stops_the_tool(tmp_path, monkeypatch):
+    half_flown(tmp_path, monkeypatch)
+    data = stored(tmp_path)
+    data["rows"][3]["lids"] = [1430000, 1430001]
+    (tmp_path / "o" / "FINAL.json").write_text(json.dumps(data), encoding="utf-8")
+    refused_followup(tmp_path, monkeypatch, "other courses", "pybullet")
+
+
+def test_a_followup_file_is_not_continued_as_the_final_span(tmp_path, monkeypatch):
+    followup_flown(tmp_path, monkeypatch)
+    text = (tmp_path / "o" / "FINAL.json").read_text(encoding="utf-8")
+    calls = patch_bullet(monkeypatch)
+    with pytest.raises(ValueError):
+        ff.main(argv(tmp_path, "pybullet"))
+    assert calls == [] and (tmp_path / "o" / "FINAL.json").read_text(encoding="utf-8") == text
+
+
+def test_followup_gpusim_flies_the_12_finals_after_all_pybullet_rows(tmp_path, monkeypatch):
+    half_flown(tmp_path, monkeypatch)
+    patch_gpusim(monkeypatch)
+    with pytest.raises(ValueError, match="of 24 PyBullet rows are missing"):
+        ff.main(fargv(tmp_path, "gpusim"))
+    patch_bullet(monkeypatch)
+    assert ff.main(fargv(tmp_path, "pybullet")) == 0
+    calls, pools = patch_gpusim(monkeypatch)
+    assert ff.main(fargv(tmp_path, "gpusim", commit="def456")) == 0
+    data = stored(tmp_path)
+    sim_rows = [r for r in data["rows"] if r["sim"] == "gpusim"]
+    assert len(sim_rows) == 12 and all(r["pick"] == "final" for r in sim_rows) and len(calls) == 12
+    assert pools == [[1440000, 1440001]]
+    assert data["meta"]["gpusim"] == {"commit": "def456", "host": "pc"}
+    assert data["meta"]["pybullet"] == {"commit": "abc123", "workers": 1, "host": "pc"}
+
+
+def test_the_final_span_file_has_no_meta(tmp_path, monkeypatch):
+    flown_bullet(tmp_path, monkeypatch)
+    assert set(stored(tmp_path)) == {"rows"}
