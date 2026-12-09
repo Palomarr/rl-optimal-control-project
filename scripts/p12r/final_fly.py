@@ -41,6 +41,9 @@ S_ARMS = (("S-mlp", "mlp"), ("S-gru", "gru"))
 SIMS = ("pybullet", "gpusim")
 P_CKPT = re.compile(r"ckpt-\d{12}")
 FILES = {"s": ("actor.pt", "meta.json"), "ppo": ("ppo.zip", "vecnormalize.pkl")}
+LIST_ARMS = ("S-mlp-nosucc", "S-mlp", "P-gpu", "P-sim")
+LAST_SAVE = "ckpt-074999"
+ROOTS = ("runs", "psim")
 
 
 def _load(name, path):
@@ -84,11 +87,62 @@ def targets(runs, select_dir, psim_train, seeds=SEEDS) -> list:
     for s in seeds:
         out.append({"arm": "P-sim", "seed": s, "pick": "final", "label": "ckpt-final",
                     "dir": str(psim_train / f"psim-s{s}" / "ckpt-final"), "kind": "ppo"})
+    return check_files(out)
+
+
+def check_files(out) -> list:
+    """Every save of a target list; ValueError if one of its files is missing."""
     for t in out:
         for name in FILES[t["kind"]]:
             if not (Path(t["dir"]) / name).is_file():
                 raise ValueError(f"{t['arm']} s{t['seed']} {t['pick']}: no {name} in {t['dir']}")
     return out
+
+
+def list_targets(run_list, runs, select_dir, psim_train, reference_rows) -> list:
+    """The saves of the follow-up test, from the run list, in run-list order, picks in PICKS order.
+
+    Each {arm, seed, pick, label, dir, kind}. ValueError ("run list: ...") on a bad entry, a bad select
+    file or a label that disagrees with the reference file; ValueError if a save or one of its files is missing.
+    """
+    runs, select_dir, psim_train = Path(runs), Path(select_dir), Path(psim_train)
+    ref = {(r["arm"], r["seed"], r["pick"], r["sim"]): r["label"] for r in reference_rows}
+    out, seen = [], set()
+    for i, e in enumerate(run_list["rows"]):
+        if set(e) != {"arm", "seed", "kind", "root", "run", "labels"}:
+            raise ValueError(f"run list: entry {i} has keys {sorted(e)}")
+        if e["arm"] not in LIST_ARMS or e["kind"] not in FILES or e["root"] not in ROOTS:
+            raise ValueError(f"run list: entry {i} has unknown arm/kind/root")
+        if (e["arm"], e["seed"]) in seen:
+            raise ValueError(f"run list: {e['arm']} s{e['seed']} appears twice")
+        seen.add((e["arm"], e["seed"]))
+        labels = e["labels"]
+        if (labels == "select") != (e["arm"] == "S-mlp-nosucc"):
+            raise ValueError(f"run list: {e['arm']} s{e['seed']} labels must be 'select' or literal")
+        base = runs if e["root"] == "runs" else psim_train
+        if labels == "select":
+            select = _read(select_dir / f"{e['run']}.json")
+            if select["final"] != LAST_SAVE:
+                raise ValueError(f"run list: {e['run']} final save is {select['final']}, not {LAST_SAVE}")
+            picks = {pick: select[pick] for pick in PICKS}
+        else:
+            if set(labels) - set(PICKS) or "final" not in labels:
+                raise ValueError(f"run list: {e['arm']} s{e['seed']} has picks {sorted(labels)}")
+            picks = {}
+            for pick in PICKS:
+                if pick not in labels:
+                    continue
+                want = ref.get((e["arm"], e["seed"], pick, "pybullet"))
+                if want is None:
+                    raise ValueError(f"run list: {e['arm']} s{e['seed']} {pick} is not in the reference file")
+                if labels[pick] != want:
+                    raise ValueError(f"run list: {e['arm']} s{e['seed']} {pick} is {labels[pick]}, "
+                                     f"the reference flew {want}")
+                picks[pick] = labels[pick]
+        for pick, label in picks.items():
+            out.append({"arm": e["arm"], "seed": e["seed"], "pick": pick, "label": label,
+                        "dir": str(base / e["run"] / label), "kind": e["kind"]})
+    return check_files(out)
 
 
 def check_stored(rows, want, lids) -> dict:

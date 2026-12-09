@@ -685,3 +685,134 @@ def test_score_ppo_scores_the_saved_policy_in_float32_on_its_device(tmp_path, mo
     assert actor == ("ACTOR", fake_ppo, {"tag": 7})
     assert pool == "POOL" and config.scenario == "challenge"
     assert dtype is torch.float32 and device == "PPO-DEVICE"
+
+# rented runs: seed 0 best = final, seed 1 median = best, seed 2 all different
+RENT = {0: ("ckpt-074999", "ckpt-074999", "ckpt-072000"),
+        1: ("ckpt-074999", "ckpt-052000", "ckpt-052000"),
+        2: ("ckpt-074999", "ckpt-016000", "ckpt-064000")}
+
+
+def add_rented(root):
+    """make_tree plus the three rented runs, a run list and a reference file; returns (run_list, reference)."""
+    runs, select, _ = make_tree(root)
+    entries, ref = [], []
+    for s in range(3):
+        for label in set(RENT[s]):
+            d = runs / f"rent-mlp-s{s}-nosucc" / label
+            d.mkdir(parents=True)
+            (d / "actor.pt").write_bytes(b"")
+            (d / "meta.json").write_text("{}", encoding="utf-8")
+        (select / f"rent-mlp-s{s}-nosucc.json").write_text(json.dumps(
+            dict(zip(ff.PICKS, RENT[s], strict=True), rows=[])), encoding="utf-8")
+        entries.append({"arm": "S-mlp-nosucc", "seed": s, "kind": "s", "root": "runs",
+                        "run": f"rent-mlp-s{s}-nosucc", "labels": "select"})
+    for s in range(3):
+        entries.append({"arm": "S-mlp", "seed": s, "kind": "s", "root": "runs", "run": f"mlp-s{s}",
+                        "labels": dict(zip(ff.PICKS, PICKS[s], strict=True))})
+        ref += [{"arm": "S-mlp", "seed": s, "pick": p, "sim": "pybullet", "label": lab}
+                for p, lab in zip(ff.PICKS, PICKS[s], strict=True)]
+    for arm, root_name, run, label in (("P-gpu", "runs", "ppo-s{}", P_FINAL), ("P-sim", "psim", "psim-s{}", "ckpt-final")):
+        for s in range(3):
+            entries.append({"arm": arm, "seed": s, "kind": "ppo", "root": root_name, "run": run.format(s),
+                            "labels": {"final": label}})
+            ref.append({"arm": arm, "seed": s, "pick": "final", "sim": "pybullet", "label": label})
+    (root / "list.json").write_text(json.dumps({"rows": entries}), encoding="utf-8")
+    (root / "ref.json").write_text(json.dumps({"rows": ref}), encoding="utf-8")
+    return entries, ref
+
+
+def listed(root, entries, ref):
+    return ff.list_targets({"rows": entries}, root / "runs", root / "select", root / "psim", ref)
+
+
+def test_list_constants():
+    assert ff.LIST_ARMS == ("S-mlp-nosucc", "S-mlp", "P-gpu", "P-sim")
+    assert ff.LAST_SAVE == "ckpt-074999" and ff.ROOTS == ("runs", "psim")
+
+
+def test_list_targets_are_the_24_saves_in_list_order(tmp_path):
+    entries, ref = add_rented(tmp_path)
+    got = listed(tmp_path, entries, ref)
+    assert len(got) == 24
+    assert [(t["arm"], t["seed"], t["pick"]) for t in got[:4]] == [
+        ("S-mlp-nosucc", 0, "final"), ("S-mlp-nosucc", 0, "best_on_c"), ("S-mlp-nosucc", 0, "median_of_last3"),
+        ("S-mlp-nosucc", 1, "final")]
+    assert got[2] == {"arm": "S-mlp-nosucc", "seed": 0, "pick": "median_of_last3", "label": "ckpt-072000",
+                      "dir": str(tmp_path / "runs" / "rent-mlp-s0-nosucc" / "ckpt-072000"), "kind": "s"}
+    assert got[9] == {"arm": "S-mlp", "seed": 0, "pick": "final", "label": "ckpt-002999",
+                      "dir": str(tmp_path / "runs" / "mlp-s0" / "ckpt-002999"), "kind": "s"}
+    assert got[18]["dir"] == str(tmp_path / "runs" / "ppo-s0" / P_FINAL) and got[18]["kind"] == "ppo"
+    assert got[23] == {"arm": "P-sim", "seed": 2, "pick": "final", "label": "ckpt-final",
+                       "dir": str(tmp_path / "psim" / "psim-s2" / "ckpt-final"), "kind": "ppo"}
+    assert all(t["arm"] != "S-gru" for t in got)
+
+
+def test_the_committed_run_list_is_the_12_runs_of_spec_14_5():
+    rows = json.loads((P12R / "followup-runs.json").read_text(encoding="utf-8"))["rows"]
+    assert [(r["arm"], r["seed"], r["run"]) for r in rows] == (
+        [("S-mlp-nosucc", s, f"rent-mlp-s{s}-nosucc") for s in range(3)]
+        + [("S-mlp", s, f"mlp-s{s}") for s in range(3)] + [("P-gpu", s, f"ppo-s{s}") for s in range(3)]
+        + [("P-sim", s, f"psim-s{s}") for s in range(3)])
+    assert [r["labels"] for r in rows[:3]] == ["select"] * 3
+    assert [r["labels"] for r in rows[3:6]] == [
+        {"final": "ckpt-074999", "best_on_c": "ckpt-004000", "median_of_last3": "ckpt-072000"},
+        {"final": "ckpt-074999", "best_on_c": "ckpt-052000", "median_of_last3": "ckpt-068000"},
+        {"final": "ckpt-074999", "best_on_c": "ckpt-016000", "median_of_last3": "ckpt-064000"}]
+    assert [r["labels"] for r in rows[6:]] == [{"final": "ckpt-000307200000"}] * 3 + [{"final": "ckpt-final"}] * 3
+    assert all(set(r) == {"arm", "seed", "kind", "root", "run", "labels"} for r in rows)
+
+
+def edit(entries, i, **change):
+    out = [dict(e) for e in entries]
+    out[i].update(change)
+    return out
+
+
+@pytest.mark.parametrize("i, change, message", [
+    (0, {"extra": 1}, "run list: entry 0 has keys"),
+    (0, {"arm": "S-gru"}, "run list: entry 0 has unknown arm/kind/root"),
+    (6, {"kind": "sb3"}, "run list: entry 6 has unknown arm/kind/root"),
+    (9, {"root": "tmp"}, "run list: entry 9 has unknown arm/kind/root"),
+    (1, {"seed": 0}, "run list: S-mlp-nosucc s0 appears twice"),
+    (0, {"labels": {"final": "ckpt-074999"}}, "run list: S-mlp-nosucc s0 labels must be"),
+    (3, {"labels": "select"}, "run list: S-mlp s0 labels must be"),
+    (3, {"labels": {"best_on_c": "ckpt-001000"}}, "run list: S-mlp s0 has picks"),
+    (6, {"labels": {"final": P_FINAL, "last": P_FINAL}}, "run list: P-gpu s0 has picks"),
+    (4, {"labels": {"final": "ckpt-002999", "best_on_c": "ckpt-002000", "median_of_last3": "ckpt-001000"}},
+     "run list: S-mlp s1 best_on_c is ckpt-002000, the reference flew ckpt-001000"),
+    (6, {"labels": {"final": "ckpt-000004096000"}},
+     "run list: P-gpu s0 final is ckpt-000004096000, the reference flew ckpt-000307200000"),
+])
+def test_a_bad_run_list_stops_the_tool(tmp_path, i, change, message):
+    entries, ref = add_rented(tmp_path)
+    with pytest.raises(ValueError, match=message):
+        listed(tmp_path, edit(entries, i, **change), ref)
+
+
+def test_a_label_missing_from_the_reference_stops_the_tool(tmp_path):
+    entries, ref = add_rented(tmp_path)
+    ref = [r for r in ref if (r["arm"], r["seed"]) != ("P-sim", 1)]
+    with pytest.raises(ValueError, match="run list: P-sim s1 final is not in the reference file"):
+        listed(tmp_path, entries, ref)
+
+
+def test_a_gpusim_reference_row_does_not_count(tmp_path):
+    entries, ref = add_rented(tmp_path)
+    ref = [dict(r, sim="gpusim") if r["arm"] == "P-gpu" else r for r in ref]
+    with pytest.raises(ValueError, match="run list: P-gpu s0 final is not in the reference file"):
+        listed(tmp_path, entries, ref)
+
+
+def test_a_rented_run_that_did_not_reach_the_last_save_stops_the_tool(tmp_path):
+    entries, ref = add_rented(tmp_path)
+    (tmp_path / "select" / "rent-mlp-s1-nosucc.json").write_text(json.dumps(
+        {"final": "ckpt-052000", "best_on_c": "ckpt-052000", "median_of_last3": "ckpt-052000"}), encoding="utf-8")
+    with pytest.raises(ValueError, match="run list: rent-mlp-s1-nosucc final save is ckpt-052000, not ckpt-074999"):
+        listed(tmp_path, entries, ref)
+
+
+def test_a_listed_save_that_is_missing_stops_the_tool(tmp_path):
+    entries, ref = add_rented(tmp_path)
+    (tmp_path / "runs" / "rent-mlp-s2-nosucc" / "ckpt-016000" / "actor.pt").unlink()
+    with pytest.raises(ValueError, match="S-mlp-nosucc s2 best_on_c: no actor.pt in"):
+        listed(tmp_path, entries, ref)

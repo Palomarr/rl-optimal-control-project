@@ -1,0 +1,17 @@
+{"rows": [
+ {"arm": "S-mlp-nosucc", "seed": 0, "kind": "s", "root": "runs", "run": "rent-mlp-s0-nosucc", "labels": "select"},
+ {"arm": "S-mlp-nosucc", "seed": 1, "kind": "s", "root": "runs", "run": "rent-mlp-s1-nosucc", "labels": "select"},
+ {"arm": "S-mlp-nosucc", "seed": 2, "kind": "s", "root": "runs", "run": "rent-mlp-s2-nosucc", "labels": "select"},
+ {"arm": "S-mlp", "seed": 0, "kind": "s", "root": "runs", "run": "mlp-s0",
+  "labels": {"final": "ckpt-074999", "best_on_c": "ckpt-004000", "median_of_last3": "ckpt-072000"}},
+ {"arm": "S-mlp", "seed": 1, "kind": "s", "root": "runs", "run": "mlp-s1",
+  "labels": {"final": "ckpt-074999", "best_on_c": "ckpt-052000", "median_of_last3": "ckpt-068000"}},
+ {"arm": "S-mlp", "seed": 2, "kind": "s", "root": "runs", "run": "mlp-s2",
+  "labels": {"final": "ckpt-074999", "best_on_c": "ckpt-016000", "median_of_last3": "ckpt-064000"}},
+ {"arm": "P-gpu", "seed": 0, "kind": "ppo", "root": "runs", "run": "ppo-s0", "labels": {"final": "ckpt-000307200000"}},
+ {"arm": "P-gpu", "seed": 1, "kind": "ppo", "root": "runs", "run": "ppo-s1", "labels": {"final": "ckpt-000307200000"}},
+ {"arm": "P-gpu", "seed": 2, "kind": "ppo", "root": "runs", "run": "ppo-s2", "labels": {"final": "ckpt-000307200000"}},
+ {"arm": "P-sim", "seed": 0, "kind": "ppo", "root": "psim", "run": "psim-s0", "labels": {"final": "ckpt-final"}},
+ {"arm": "P-sim", "seed": 1, "kind": "ppo", "root": "psim", "run": "psim-s1", "labels": {"final": "ckpt-final"}},
+ {"arm": "P-sim", "seed": 2, "kind": "ppo", "root": "psim", "run": "psim-s2", "labels": {"final": "ckpt-final"}}
+]}
