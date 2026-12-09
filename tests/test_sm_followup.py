@@ -98,3 +98,155 @@ def test_paired_diff_is_per_course():
     p[1]["lids"] = lids[::-1]
     with pytest.raises(ValueError, match="paired rows are on different courses"):
         fp.paired_diff(v, p)
+
+
+def followup_rows(variant=((140, 140), (130, 140), (120, 120)), control=(5, 3, 2), pgpu=(136, 135, 135),
+                  gpusim=True):
+    """variant = per seed (final successes, best_on_c successes)."""
+    rows = []
+    for s, (fin, best) in enumerate(variant):
+        rows += [row("S-mlp-nosucc", s, "final", success=fin, label="ckpt-074999"),
+                 row("S-mlp-nosucc", s, "best_on_c", success=best, label="ckpt-052000"),
+                 row("S-mlp-nosucc", s, "median_of_last3", success=best, label="ckpt-068000")]
+    for s, k in enumerate(control):
+        rows += [row("S-mlp", s, "final", success=k, parked=120, label="ckpt-074999"),
+                 row("S-mlp", s, "best_on_c", success=90), row("S-mlp", s, "median_of_last3", success=20)]
+    rows += [row("P-gpu", s, "final", success=k) for s, k in enumerate(pgpu)]
+    rows += [row("P-sim", s, "final", success=140) for s in range(3)]
+    if gpusim:
+        rows += [row(r["arm"], r["seed"], "final", sim="gpusim", success=fp.tally(r)["success"] - 1)
+                 for r in list(rows) if r["pick"] == "final"]
+    return rows
+
+
+def built(tmp_path, rows):
+    (tmp_path / "F.json").write_text(json.dumps({"meta": {"span": "followup"}, "rows": rows}), encoding="utf-8")
+    return fp.build_followup(tmp_path / "F.json")
+
+
+def test_build_followup_all_pass(tmp_path):
+    r = built(tmp_path, followup_rows())
+    assert set(r) == {"span", "rows", "counting", "three", "two", "totals", "control", "paired", "sentence",
+                      "depends_on_seed0", "gap", "curves"}
+    assert r["span"] == [1440000, 1440149] and r["counting"] == [0, 1, 2] and len(r["rows"]) == 36
+    assert r["rows"][9] == {"arm": "S-mlp", "seed": 0, "pick": "final", "sim": "pybullet", "label": "ckpt-074999",
+                            "n": 150, "success": 5, "parked": 120, "collision": 0, "other_timeout": 25,
+                            "gp": pytest.approx((5 + 120 * 0.95 + 25 * 0.5) / 150)}
+    t = r["three"]
+    assert t["evaluated"] and t["seeds"] == [0, 1, 2]
+    assert t["final"] == [140, 130, 120] and t["best_on_c"] == [140, 140, 120] and t["pgpu"] == [136, 135, 135]
+    assert t["f1"] == {"ok": [True, True, True], "pass": True}
+    assert t["f2"] == {"total": 390, "pass": True} and t["f3"] == {"diff": -16, "pass": True}
+    assert r["two"]["seeds"] == [1, 2] and r["two"]["f2"] == {"total": 250, "pass": True}
+    assert r["two"]["f3"] == {"diff": -20, "pass": True}
+    assert r["totals"]["S-mlp-nosucc"]["per_seed"] == [140, 130, 120]
+    assert r["totals"]["P-gpu"]["success"] == 406 and r["totals"]["P-gpu"]["n"] == 450
+    assert r["totals"]["P-gpu"]["ci"] == fp.wilson(406, 450)
+    assert r["control"] == {"total": 10, "reading": "collapse repeated"}
+    assert r["paired"]["diff"] == -16
+    assert r["sentence"] is True and r["depends_on_seed0"] is False
+    assert len(r["gap"]) == 12 and r["gap"][0]["name"] == "S-mlp-nosucc s0"
+    assert r["gap"][0]["success_pybullet"] == 140 and r["gap"][0]["success_gpusim"] == 139
+    assert r["curves"] == []
+
+
+def test_verdicts_fail_at_the_thresholds(tmp_path):
+    r = built(tmp_path, followup_rows(variant=((140, 140), (124, 140), (95, 111))))
+    assert r["three"]["f1"] == {"ok": [True, False, False], "pass": False}
+    assert r["three"]["f2"] == {"total": 359, "pass": False}
+    assert r["three"]["f3"] == {"diff": -47, "pass": False}
+    assert r["sentence"] is False
+
+
+def test_the_sentence_needs_the_control_to_collapse(tmp_path):
+    r = built(tmp_path, followup_rows(control=(20, 20, 6)))
+    assert r["control"] == {"total": 46, "reading": "collapse partly repeated"}
+    assert r["three"]["f1"]["pass"] and r["three"]["f2"]["pass"] and r["sentence"] is False
+
+
+def test_the_two_seed_reading_can_disagree(tmp_path):
+    # seed 0 carries the total: three-seed F2 passes (150+110+100 = 360), two-seed fails (210 < 240)
+    r = built(tmp_path, followup_rows(variant=((150, 150), (110, 110), (100, 100))))
+    assert r["three"]["f2"]["pass"] is True and r["two"]["f2"] == {"total": 210, "pass": False}
+    assert r["depends_on_seed0"] is True
+
+
+def test_fewer_than_three_variant_runs_are_not_evaluated(tmp_path):
+    rows = [x for x in followup_rows() if (x["arm"], x["seed"]) != ("S-mlp-nosucc", 0)]
+    r = built(tmp_path, rows)
+    assert r["counting"] == [1, 2]
+    assert r["three"] == {"evaluated": False} and r["two"] == {"evaluated": False}
+    assert r["sentence"] is False and r["depends_on_seed0"] is False
+    assert "three-seed: not evaluated (n < 3)" in fp.render_followup(r)
+    assert "two-seed: not evaluated (n < 3)" in fp.render_followup(r)
+
+
+def test_the_same_save_for_final_and_best_passes_f1(tmp_path):
+    rows = followup_rows(variant=((60, 60), (60, 60), (60, 60)))
+    assert built(tmp_path, rows)["three"]["f1"] == {"ok": [True, True, True], "pass": True}
+
+
+def test_without_gpusim_rows_the_gap_is_empty(tmp_path):
+    r = built(tmp_path, followup_rows(gpusim=False))
+    assert r["gap"] == [] and len(r["rows"]) == 24 and r["three"]["evaluated"]
+    assert not any(line.startswith("GAP") for line in fp.render_followup(r))
+
+
+def test_a_row_from_the_old_span_is_refused(tmp_path):
+    rows = followup_rows()
+    rows[30]["lids"] = list(range(1430000, 1430150))
+    with pytest.raises(ValueError, match="is not on 1440000-1440149"):
+        built(tmp_path, rows)
+
+
+def test_render_followup_lines(tmp_path):
+    lines = fp.render_followup(built(tmp_path, followup_rows()))
+    assert lines[0] == "FOLLOWUP span 1440000-1440149 (PyBullet unless marked)"
+    assert lines[1] == ("ROW S-mlp-nosucc s0 final pybullet ckpt-074999 success=140/150 parked=0 collision=0 "
+                        "other_timeout=10 gp=0.9667")
+    assert lines[10] == ("ROW S-mlp s0 final pybullet ckpt-074999 success=5/150 parked=120 collision=0 "
+                         "other_timeout=25 gp=0.8767")
+    lo, hi = fp.wilson(390, 450)
+    assert f"TOTAL S-mlp-nosucc final: 390/450 (95% {lo:.3f}-{hi:.3f}) per seed 140 130 120" in lines
+    assert "CONTROL S-mlp final: 10 -> collapse repeated" in lines
+    assert any(line.startswith("PAIRED S-mlp-nosucc minus P-gpu: -16 (95% ") for line in lines)
+    assert ("three-seed F1 no collapse (final >= best_on_c - 15): PASS final [140, 130, 120] "
+            "best_on_c [140, 140, 120]") in lines
+    assert "three-seed F1 goal progress within 0.10 (supporting): [True, True, True]" in lines
+    assert "three-seed F2 final policy works: PASS total 390" in lines
+    assert "three-seed F3 within 0.10 of P-gpu (read with F2): PASS diff -16" in lines
+    assert "two-seed F2 final policy works: PASS total 250" in lines
+    assert "two-seed F3 within 0.10 of P-gpu (read with F2): PASS diff -20" in lines
+    assert "SENTENCE no-late-collapse allowed: True" in lines
+    assert "THREE-SEED VERDICT DEPENDS ON SEED 0: False" in lines
+    assert sum(line.startswith("GAP ") for line in lines) == 12
+    assert not any("PPO" in line or "removed" in line for line in lines)
+
+
+def test_curves_come_from_the_rented_run_directories(tmp_path):
+    for s in range(3):
+        for i, gp in ((0, 0.5), (1, 0.92), (2, 0.93)):
+            d = tmp_path / "runs" / f"rent-mlp-s{s}-nosucc" / f"ckpt-00{i}000"
+            d.mkdir(parents=True)
+            (d / "meta.json").write_text(json.dumps(
+                {"cfg": {"n_envs": 4096}, "transitions": (i + 1) * 4096000, "wall_s": 10.0 * i}), encoding="utf-8")
+            (d / "score.json").write_text(json.dumps({"gp_mean": gp}), encoding="utf-8")
+    entries = [{"arm": "S-mlp-nosucc", "seed": s, "kind": "s", "root": "runs", "run": f"rent-mlp-s{s}-nosucc",
+                "labels": "select"} for s in range(3)]
+    entries.append({"arm": "P-gpu", "seed": 0, "kind": "ppo", "root": "runs", "run": "ppo-s0",
+                    "labels": {"final": "x"}})
+    (tmp_path / "list.json").write_text(json.dumps({"rows": entries}), encoding="utf-8")
+    (tmp_path / "F.json").write_text(json.dumps({"rows": followup_rows()}), encoding="utf-8")
+    r = fp.build_followup(tmp_path / "F.json", tmp_path / "runs", tmp_path / "list.json")
+    assert [c["run"] for c in r["curves"]] == [f"rent-mlp-s{s}-nosucc" for s in range(3)]
+    assert r["curves"][0]["crossed"] is True and r["curves"][0]["transitions"] == 2 * 4096000
+    assert "CURVE rent-mlp-s0-nosucc 0.9: crossed transitions 8192000 wall_s 10.0" in fp.render_followup(r)
+
+
+def test_main_followup_prints_and_writes(tmp_path, capsys):
+    (tmp_path / "F.json").write_text(json.dumps({"rows": followup_rows()}), encoding="utf-8")
+    assert fp.main(["--span", "followup", "--final", str(tmp_path / "F.json"),
+                    "--out", str(tmp_path / "o" / "followup.json")]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "FOLLOWUP span 1440000-1440149 (PyBullet unless marked)"
+    assert json.loads((tmp_path / "o" / "followup.json").read_text(encoding="utf-8"))["three"]["f2"]["total"] == 390

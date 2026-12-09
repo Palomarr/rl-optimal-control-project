@@ -13,6 +13,12 @@ Reads only json files; it flies nothing.
                              arm in S-mlp/S-gru/P-gpu/P-sim, pick in final/best_on_c/median_of_last3, sim in
                              pybullet/gpusim. Every row must be on 1430000-1430149 (spec amendment A4).
 
+--span followup (spec 14) reads the same FINAL.json but on 1440000-1440149 (amendment 14.4) and builds the
+follow-up table: per-arm totals, the S-mlp control band, the per-course paired difference of S-mlp-nosucc
+over P-gpu, the three-seed and two-seed verdicts F1-F3 (spec 14.11/14.12), the PyBullet vs GPU-sim gap
+(report only, limit 0.05), and, with --runs and --run-list, the 0.90 goal-progress curves of the rented
+S-mlp-nosucc runs.
+
 Prediction 3 (GPU-sim scores on C): crossing = the first save at or above the threshold whose next save is also
 at or above it; a run that never crosses counts as its last save plus one K1 save. P-gpu saves sit at the first
 rollout boundary at or after an S save count, so they are moved onto the S counts before the comparison;
@@ -360,21 +366,131 @@ def render(result) -> list:
     return lines
 
 
+def verdicts(rows, rule) -> dict:
+    """F1-F3 of one rule (THREE or TWO) on the PyBullet follow-up rows of S-mlp-nosucc against P-gpu."""
+    S = list(rule["seeds"])
+
+    def get(arm, pick, seed):
+        hit = [r for r in rows if (r["arm"], r["seed"], r["pick"], r["sim"]) == (arm, seed, pick, "pybullet")]
+        if len(hit) != 1:
+            raise ValueError(f"{len(hit)} follow-up rows for {(arm, seed, pick, 'pybullet')}")
+        return hit[0]
+
+    fin = [tally(get("S-mlp-nosucc", "final", s))["success"] for s in S]
+    best = [tally(get("S-mlp-nosucc", "best_on_c", s))["success"] for s in S]
+    gp = [(get("S-mlp-nosucc", "final", s)["gp"], get("S-mlp-nosucc", "best_on_c", s)["gp"]) for s in S]
+    pg = [tally(get("P-gpu", "final", s))["success"] for s in S]
+    return {"evaluated": True, "seeds": S,
+            "f1": f1(fin, best, rule["f1_need"]),
+            "f1_gp": [within(a, b, 0.10) for a, b in gp],
+            "f2": f2(fin, rule["f2_total"], rule["f2_seed"]),
+            "f3": f3(sum(fin), sum(pg), rule["f3_margin"]),
+            "final": fin, "best_on_c": best, "pgpu": pg}
+
+
+def build_followup(final_path, runs="", run_list="") -> dict:
+    """The follow-up table on the 1440000-1440149 span (spec 14.4); it reads only, it flies nothing."""
+    rows = check_rows(_read(final_path)["rows"], SPANS["followup"])
+
+    def finals(arm):
+        return [r for r in rows if (r["arm"], r["pick"], r["sim"]) == (arm, "final", "pybullet")]
+
+    counting = sorted({r["seed"] for r in finals("S-mlp-nosucc")})
+    three = verdicts(rows, THREE) if counting == [0, 1, 2] else {"evaluated": False}
+    two = verdicts(rows, TWO) if counting == [0, 1, 2] else {"evaluated": False}
+    totals = {}
+    for arm in ("S-mlp-nosucc", "S-mlp", "P-gpu", "P-sim"):
+        t = [tally(r) for r in sorted(finals(arm), key=lambda r: r["seed"])]
+        if t:
+            k, n = sum(x["success"] for x in t), sum(x["n"] for x in t)
+            totals[arm] = {"per_seed": [x["success"] for x in t], "success": k, "n": n, "ci": wilson(k, n)}
+    control = {"total": totals["S-mlp"]["success"], "reading": control_reading(totals["S-mlp"]["success"])}
+    paired = paired_diff(finals("S-mlp-nosucc"), finals("P-gpu"))
+    sentence = bool(three["evaluated"] and three["f1"]["pass"] and three["f2"]["pass"]
+                    and control["reading"] == "collapse repeated")
+    depends = bool(three["evaluated"] and two["evaluated"]
+                   and any(three[kk]["pass"] != two[kk]["pass"] for kk in ("f1", "f2", "f3")))
+    gap = []
+    for g in rows:
+        if (g["pick"], g["sim"]) != ("final", "gpusim"):
+            continue
+        pb = [r for r in rows if (r["arm"], r["seed"], r["pick"], r["sim"])
+              == (g["arm"], g["seed"], "final", "pybullet")]
+        if len(pb) != 1:
+            continue
+        p = pb[0]
+        gap.append({"name": f"{g['arm']} s{g['seed']}", "pybullet": float(p["gp"]), "gpusim": float(g["gp"]),
+                    "success_pybullet": tally(p)["success"], "success_gpusim": tally(g)["success"],
+                    "within": within(float(p["gp"]), float(g["gp"]), 0.05)})
+    curves = []
+    if runs and run_list:
+        for entry in _read(run_list)["rows"]:
+            if entry["arm"] == "S-mlp-nosucc":
+                curves.append({"run": entry["run"],
+                               **transitions_to(s_curve(Path(runs) / entry["run"]), 0.90)})
+    return {"span": [SPANS["followup"][0], SPANS["followup"][-1]],
+            "rows": [{**{k: r[k] for k in ("arm", "seed", "pick", "sim", "label")}, **tally(r)} for r in rows],
+            "counting": counting, "three": three, "two": two, "totals": totals, "control": control,
+            "paired": paired, "sentence": sentence, "depends_on_seed0": depends, "gap": gap, "curves": curves}
+
+
+def render_followup(result) -> list:
+    """The printed follow-up table, one string per line."""
+    span = result["span"]
+    lines = [f"FOLLOWUP span {span[0]}-{span[1]} (PyBullet unless marked)"]
+    for r in result["rows"]:
+        lines.append(f"ROW {r['arm']} s{r['seed']} {r['pick']} {r['sim']} {r['label']} "
+                     f"success={r['success']}/{r['n']} parked={r['parked']} collision={r['collision']} "
+                     f"other_timeout={r['other_timeout']} gp={r['gp']:.4f}")
+    for arm, t in result["totals"].items():
+        lines.append(f"TOTAL {arm} final: {t['success']}/{t['n']} (95% {t['ci'][0]:.3f}-{t['ci'][1]:.3f}) "
+                     f"per seed {' '.join(map(str, t['per_seed']))}")
+    lines.append(f"CONTROL S-mlp final: {result['control']['total']} -> {result['control']['reading']}")
+    d = result["paired"]
+    lines.append(f"PAIRED S-mlp-nosucc minus P-gpu: {d['diff']:+d} (95% {d['lo']:+.1f} to {d['hi']:+.1f})")
+    for name, block in (("three-seed", result["three"]), ("two-seed", result["two"])):
+        if not block["evaluated"]:
+            lines.append(f"{name}: not evaluated (n < 3)")
+            continue
+        lines.append(f"{name} F1 no collapse (final >= best_on_c - 15): {_word(block['f1']['pass'])} "
+                     f"final {block['final']} best_on_c {block['best_on_c']}")
+        lines.append(f"{name} F1 goal progress within 0.10 (supporting): {block['f1_gp']}")
+        lines.append(f"{name} F2 final policy works: {_word(block['f2']['pass'])} total {block['f2']['total']}")
+        lines.append(f"{name} F3 within 0.10 of P-gpu (read with F2): {_word(block['f3']['pass'])} "
+                     f"diff {block['f3']['diff']:+d}")
+    lines.append(f"SENTENCE no-late-collapse allowed: {result['sentence']}")
+    lines.append(f"THREE-SEED VERDICT DEPENDS ON SEED 0: {result['depends_on_seed0']}")
+    for g in result["gap"]:
+        lines.append(f"GAP {g['name']}: pybullet {g['pybullet']:.4f} gpusim {g['gpusim']:.4f} "
+                     f"diff {g['pybullet'] - g['gpusim']:+.4f} success {g['success_pybullet']} vs "
+                     f"{g['success_gpusim']} (limit 0.05, report only: {_word(g['within'])})")
+    for c in result["curves"]:
+        lines.append(f"CURVE {c['run']} 0.9: {'crossed' if c['crossed'] else 'never'} "
+                     f"transitions {c['transitions']} wall_s {c['wall_s']}")
+    return lines
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="phase 12r T17: predictions 2-5 and the table")
-    p.add_argument("--runs", required=True, help="holds mlp-sS, gru-sS, ppo-sS, ppo-snap-sS")
-    p.add_argument("--select", required=True, help="holds mlp-sS.json written by select_part2.py")
+    p.add_argument("--runs", default="", help="holds mlp-sS, gru-sS, ppo-sS, ppo-snap-sS")
+    p.add_argument("--select", default="", help="holds mlp-sS.json written by select_part2.py")
     p.add_argument("--final", required=True, help="the final-test flights json")
     p.add_argument("--span", required=True, choices=sorted(SPANS), help="the named course span")
+    p.add_argument("--run-list", default="", help="the follow-up run list json (with --span followup)")
     p.add_argument("--psim-c", default="runs/phase12/c")
     p.add_argument("--psim-train", default="runs/phase12/train")
     p.add_argument("--out", default="", help="also write the result as json here")
     a = p.parse_args(argv)
-    if a.span != "final":
-        raise ValueError("--span followup is not built yet")
-    result = build(a.runs, a.select, a.final, a.psim_c, a.psim_train)
-    for line in render(result):
-        print(line)
+    if a.span == "final":
+        if not a.runs or not a.select:
+            raise ValueError("--span final needs --runs and --select")
+        result = build(a.runs, a.select, a.final, a.psim_c, a.psim_train)
+        for line in render(result):
+            print(line)
+    else:
+        result = build_followup(a.final, a.runs, a.run_list)
+        for line in render_followup(result):
+            print(line)
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(json.dumps(result, indent=1), encoding="utf-8")

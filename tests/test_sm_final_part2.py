@@ -526,3 +526,8 @@ def test_main_default_psim_directories():
     finally:
         fp.build = real
     assert seen["args"] == ("R", "S", "F", "runs/phase12/c", "runs/phase12/train")
+
+
+def test_the_final_span_needs_runs_and_select(tmp_path):
+    with pytest.raises(ValueError, match="--span final needs --runs and --select"):
+        fp.main(["--span", "final", "--final", str(tmp_path / "f.json")])
