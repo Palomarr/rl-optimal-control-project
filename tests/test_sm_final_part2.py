@@ -280,6 +280,21 @@ def test_check_rows_key_uses_all_four_fields():
     assert len(fp.check_rows([base] + others)) == 5
 
 
+def test_check_rows_takes_the_span():
+    rows = [{"arm": "S-mlp", "seed": 0, "pick": "final", "sim": "pybullet", "lids": list(fp.FOLLOWUP_IDS)}]
+    assert fp.check_rows(rows, fp.FOLLOWUP_IDS) == rows
+    with pytest.raises(ValueError, match="is not on 1430000-1430149"):
+        fp.check_rows(rows)
+    rows[0]["lids"] = IDS
+    with pytest.raises(ValueError, match="is not on 1440000-1440149"):
+        fp.check_rows(rows, fp.FOLLOWUP_IDS)
+
+
+def test_main_needs_a_span(tmp_path):
+    with pytest.raises(SystemExit):
+        fp.main(["--runs", "r", "--select", "s", "--final", "f"])
+
+
 def test_final_gp_literal_and_missing():
     rows = final_rows()
     assert fp.final_gp(rows, "S-mlp", 1, "best_on_c", "pybullet") == 0.85
@@ -478,7 +493,7 @@ def test_main_prints_the_table_and_writes_the_result(tmp_path, capsys):
     root = tree(tmp_path)
     out = root / "report" / "final_part2.json"
     code = fp.main(["--runs", str(root / "runs"), "--select", str(root / "select"),
-                    "--final", str(root / "final.json"), "--psim-c", str(root / "c"),
+                    "--final", str(root / "final.json"), "--span", "final", "--psim-c", str(root / "c"),
                     "--psim-train", str(root / "train"), "--out", str(out)])
     assert code == 0
     printed = capsys.readouterr().out.splitlines()
@@ -490,7 +505,7 @@ def test_main_without_out_writes_nothing(tmp_path, capsys):
     root = tree(tmp_path)
     before = sorted(p for p in root.rglob("*"))
     assert fp.main(["--runs", str(root / "runs"), "--select", str(root / "select"),
-                    "--final", str(root / "final.json"), "--psim-c", str(root / "c"),
+                    "--final", str(root / "final.json"), "--span", "final", "--psim-c", str(root / "c"),
                     "--psim-train", str(root / "train")]) == 0
     assert sorted(p for p in root.rglob("*")) == before
     assert len(capsys.readouterr().out.splitlines()) == 1 + 36 + 4 + 28 + 1 + 13
@@ -507,7 +522,7 @@ def test_main_default_psim_directories():
     real, fp.build = fp.build, fake
     try:
         with pytest.raises(argparse.ArgumentError):
-            fp.main(["--runs", "R", "--select", "S", "--final", "F"])
+            fp.main(["--runs", "R", "--select", "S", "--final", "F", "--span", "final"])
     finally:
         fp.build = real
     assert seen["args"] == ("R", "S", "F", "runs/phase12/c", "runs/phase12/train")

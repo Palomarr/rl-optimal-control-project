@@ -59,10 +59,31 @@ def make_tree(root):
     return runs, select, psim
 
 
-def argv(root, sim, *more, courses="1430000,1430001", final=None):
-    out = ["--runs", str(root / "runs"), "--select", str(root / "select"), "--psim-train", str(root / "psim"),
-           "--final", str(final or root / "o" / "FINAL.json"), "--sim", sim, "--workers", "1", *more]
-    return out + (["--courses", courses] if courses else [])
+def argv(root, sim, *more, span="final", final=None):
+    return ["--runs", str(root / "runs"), "--select", str(root / "select"), "--psim-train", str(root / "psim"),
+            "--final", str(final or root / "o" / "FINAL.json"), "--sim", sim, "--workers", "1",
+            "--span", span, *more]
+
+
+FULL_SPAN = {"test_constants", "test_spans_are_the_registered_ranges",
+             "test_default_courses_are_the_fresh_span_and_the_file_fits_final_part2",
+             "test_workers_are_passed_to_the_flights_and_capped_by_the_courses"}
+
+
+@pytest.fixture(autouse=True)
+def small_spans(request, monkeypatch):
+    """Two courses per span, except in the tests that pin the real spans."""
+    if request.function.__name__ in FULL_SPAN:
+        return
+    monkeypatch.setitem(ff.SPANS, "final", (1430000, 1430001))
+    monkeypatch.setitem(ff.SPANS, "followup", (1440000, 1440001))
+
+
+@pytest.fixture(autouse=True)
+def unspent(request, monkeypatch):
+    """The old tests still fly the spent span; only the refusal test sees the real rule."""
+    if request.function.__name__ != "test_the_spent_span_is_refused":
+        monkeypatch.setattr(ff, "SPENT", ())
 
 
 def gp_of(ckpt_dir, lid):
@@ -131,8 +152,37 @@ def flown_bullet(tmp_path, monkeypatch):
 
 def test_constants():
     assert ff.FINAL_IDS == tuple(range(1430000, 1430150)) and len(ff.FINAL_IDS) == 150
+    assert ff.FOLLOWUP_IDS == tuple(range(1440000, 1440150)) and len(ff.FOLLOWUP_IDS) == 150
+    assert ff.SPANS == {"final": ff.FINAL_IDS, "followup": ff.FOLLOWUP_IDS}
+    assert fp.SPANS == ff.SPANS and fp.FOLLOWUP_IDS == ff.FOLLOWUP_IDS
     assert ff.SEEDS == (0, 1, 2)
     assert ff.PICKS == ("final", "best_on_c", "median_of_last3")
+
+
+def test_spans_are_the_registered_ranges():
+    planned = {r["name"]: (r["first"], r["last"]) for r in json.loads(
+        (P12R.parents[1] / "data" / "planned-ranges.json").read_text(encoding="utf-8"))}
+    assert (ff.FINAL_IDS[0], ff.FINAL_IDS[-1]) == planned["phase 12r final test"]
+    assert (ff.FOLLOWUP_IDS[0], ff.FOLLOWUP_IDS[-1]) == planned["phase 12r follow-up final test"]
+
+
+@pytest.mark.parametrize("extra", [[], ["--span", "1440000"], ["--span", "final", "--courses", "1430000"]])
+def test_the_span_is_a_name_and_there_is_no_courses_option(tmp_path, monkeypatch, extra):
+    make_tree(tmp_path)
+    calls = patch_bullet(monkeypatch)
+    base = [x for x in argv(tmp_path, "pybullet") if x not in ("--span", "final")]
+    with pytest.raises(SystemExit):
+        ff.main(base + extra)
+    assert calls == [] and not (tmp_path / "o").exists()
+
+
+def test_the_spent_span_is_refused(tmp_path, monkeypatch):
+    assert ff.SPENT == ("final",)
+    make_tree(tmp_path)
+    calls = patch_bullet(monkeypatch)
+    with pytest.raises(ValueError, match="span final is spent: no new flights on it"):
+        ff.main(argv(tmp_path, "pybullet"))
+    assert calls == [] and not (tmp_path / "o").exists()
 
 
 def test_targets_are_the_24_saves_in_flight_order(tmp_path):
@@ -216,7 +266,8 @@ def test_success_count_counts_successes(tmp_path, monkeypatch, capsys):
     make_tree(tmp_path)
     monkeypatch.setattr(ff, "fly_s", lambda c, lid: {"gp": 1.0, "outcome": "success"})
     monkeypatch.setattr(ff, "fly_ppo", lambda c, lid: {"gp": 0.5, "outcome": "timeout" if lid % 2 else "success"})
-    assert ff.main(argv(tmp_path, "pybullet", courses="1430000,1430001,1430003")) == 0
+    monkeypatch.setitem(ff.SPANS, "final", (1430000, 1430001, 1430003))
+    assert ff.main(argv(tmp_path, "pybullet")) == 0
     out = capsys.readouterr().out
     assert "FINAL S-gru s2 final pybullet ckpt-002999 gp=1.0000 success=3/3 (flown)" in out
     assert f"FINAL P-gpu s0 final pybullet {P_FINAL} gp=0.5000 success=1/3 (flown)" in out
@@ -312,8 +363,9 @@ def test_the_courses_of_a_trial_file_do_not_pass_as_the_span(tmp_path, monkeypat
     flown_bullet(tmp_path, monkeypatch)
     text = (tmp_path / "o" / "FINAL.json").read_text(encoding="utf-8")
     calls = patch_bullet(monkeypatch)
+    monkeypatch.setitem(ff.SPANS, "final", ff.FINAL_IDS)
     with pytest.raises(ValueError, match="other courses"):
-        ff.main(argv(tmp_path, "pybullet", courses=""))
+        ff.main(argv(tmp_path, "pybullet"))
     assert calls == [] and (tmp_path / "o" / "FINAL.json").read_text(encoding="utf-8") == text
 
 
@@ -430,10 +482,10 @@ def test_default_courses_are_the_fresh_span_and_the_file_fits_final_part2(tmp_pa
     make_tree(tmp_path)
     calls = patch_bullet(monkeypatch)
     _, pools = patch_gpusim(monkeypatch)
-    assert ff.main(argv(tmp_path, "pybullet", courses="")) == 0
+    assert ff.main(argv(tmp_path, "pybullet")) == 0
     assert len(calls) == 20 * 150
     assert [c[3] for c in calls[:150]] == list(range(1430000, 1430150))
-    assert ff.main(argv(tmp_path, "gpusim", courses="")) == 0
+    assert ff.main(argv(tmp_path, "gpusim")) == 0
     assert pools == [list(range(1430000, 1430150))]
     rows = rows_of(tmp_path)
     assert fp.check_rows(rows) == rows and len(rows) == 36
@@ -459,8 +511,9 @@ def test_default_psim_train_is_the_phase_12_directory(tmp_path, monkeypatch):
     (tmp_path / "psim").rename(tmp_path / "runs" / "phase12" / "train")
     monkeypatch.chdir(tmp_path)
     calls = patch_bullet(monkeypatch)
+    monkeypatch.setitem(ff.SPANS, "final", (1430000,))
     assert ff.main(["--runs", "runs", "--select", "select", "--final", "FINAL.json", "--sim", "pybullet",
-                    "--workers", "1", "--courses", "1430000"]) == 0
+                    "--workers", "1", "--span", "final"]) == 0
     assert calls[-3:] == [("ppo", f"psim-s{s}", "ckpt-final", 1430000) for s in range(3)]
 
 
@@ -482,7 +535,7 @@ def test_workers_are_passed_to_the_flights_and_capped_by_the_courses(tmp_path, m
 
     monkeypatch.setattr(ff, "flights", fake_flights)
     base = ["--runs", str(tmp_path / "runs"), "--select", str(tmp_path / "select"),
-            "--psim-train", str(tmp_path / "psim"), "--sim", "pybullet"]
+            "--psim-train", str(tmp_path / "psim"), "--sim", "pybullet", "--span", "final"]
     assert ff.main([*base, "--final", str(tmp_path / "a.json")]) == 0
     assert len(seen) == 20 and {s[3] for s in seen} == {24} and seen[0][2] == list(ff.FINAL_IDS)
     assert seen[0][:2] == ("s", "ckpt-002999") and seen[-1][:2] == ("ppo", "ckpt-final")
@@ -490,7 +543,8 @@ def test_workers_are_passed_to_the_flights_and_capped_by_the_courses(tmp_path, m
     assert ff.main([*base, "--final", str(tmp_path / "b.json"), "--workers", "4"]) == 0
     assert {s[3] for s in seen} == {4}
     seen.clear()
-    assert ff.main([*base, "--final", str(tmp_path / "c.json"), "--courses", "1430000,1430001,1430002"]) == 0
+    monkeypatch.setitem(ff.SPANS, "final", (1430000, 1430001, 1430002))
+    assert ff.main([*base, "--final", str(tmp_path / "c.json")]) == 0
     assert {s[3] for s in seen} == {3}
 
 

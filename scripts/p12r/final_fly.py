@@ -1,9 +1,9 @@
 """Phase 12r Part 2 T17: the final-test flights, flown once, into FINAL.json for final_part2.py.
 
     python scripts/p12r/final_fly.py --runs RUNS --select SELECT_DIR --final FINAL.json --sim pybullet
-        [--psim-train runs/phase12/train] [--workers 24] [--courses a,b,c]
+        [--psim-train runs/phase12/train] [--workers 24] --span final|followup
     python scripts/p12r/final_fly.py --runs RUNS --select SELECT_DIR --final FINAL.json --sim gpusim
-        [--psim-train runs/phase12/train] [--device cuda] [--courses a,b,c]
+        [--psim-train runs/phase12/train] [--device cuda] --span final|followup
 
 Spec section 5 and amendment A4. `--sim pybullet` flies 24 saves on 1430000-1430149 in PyBullet: per S run
 (RUNS/mlp-sS, RUNS/gru-sS) the three picks final, best_on_c and median_of_last3 named in SELECT_DIR/mlp-sS.json
@@ -32,6 +32,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 FINAL_IDS = tuple(range(1430000, 1430150))   # the fresh span (amendment A4)
+FOLLOWUP_IDS = tuple(range(1440000, 1440150))  # spec 14.4
+SPANS = {"final": FINAL_IDS, "followup": FOLLOWUP_IDS}
+SPENT = ("final",)  # flown by job 63732; never again
 SEEDS = (0, 1, 2)
 PICKS = ("final", "best_on_c", "median_of_last3")
 S_ARMS = (("S-mlp", "mlp"), ("S-gru", "gru"))
@@ -188,12 +191,14 @@ def main(argv=None) -> int:
     p.add_argument("--final", required=True, help="the json file to write (also read, to continue)")
     p.add_argument("--sim", required=True, choices=SIMS)
     p.add_argument("--psim-train", default="runs/phase12/train")
-    p.add_argument("--courses", default="", help="comma list of course ids; default: 1430000-1430149")
+    p.add_argument("--span", required=True, choices=sorted(SPANS), help="the named course span")
     p.add_argument("--workers", type=int, default=24)
     p.add_argument("--device", default="cuda")
     a = p.parse_args(argv)
+    if a.span in SPENT:
+        raise ValueError(f"span {a.span} is spent: no new flights on it")
     final = Path(a.final)
-    lids = [int(x) for x in a.courses.split(",") if x] or list(FINAL_IDS)
+    lids = list(SPANS[a.span])
     want = targets(a.runs, a.select, a.psim_train)
     rows = _read(final)["rows"] if final.exists() else []
     have = check_stored(rows, want, lids)

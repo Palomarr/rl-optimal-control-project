@@ -32,6 +32,8 @@ THRESHOLDS = (0.90, 0.95)                    # the prediction, then report only
 ONE_SAVE = 4_096_000                         # one K1 save, in transitions
 ROLLOUT = 98_304                             # one P-gpu rollout: 24 steps of 4096 envs
 FINAL_IDS = tuple(range(1430000, 1430150))   # the fresh span (amendment A4)
+FOLLOWUP_IDS = tuple(range(1440000, 1440150))  # spec 14.4
+SPANS = {"final": FINAL_IDS, "followup": FOLLOWUP_IDS}
 SEEDS = (0, 1, 2)
 ARMS = ("S-mlp", "S-gru", "P-gpu", "P-sim")
 TOL = 1e-9                                   # float slack on the "within" comparisons
@@ -123,13 +125,13 @@ def prediction5(pairs) -> dict:
     return {"failures": failures, "pass": not failures}
 
 
-def check_rows(rows) -> list:
-    """The final-test rows; ValueError if a row is not on the fresh span or two rows have the same key."""
+def check_rows(rows, lids=FINAL_IDS) -> list:
+    """The final-test rows; ValueError if a row is not on lids or two rows have the same key."""
     seen = set()
     for r in rows:
         key = (r["arm"], r["seed"], r["pick"], r["sim"])
-        if list(r["lids"]) != list(FINAL_IDS):
-            raise ValueError(f"row {key} is not on {FINAL_IDS[0]}-{FINAL_IDS[-1]}")
+        if list(r["lids"]) != list(lids):
+            raise ValueError(f"row {key} is not on {lids[0]}-{lids[-1]}")
         if key in seen:
             raise ValueError(f"row {key} appears twice")
         seen.add(key)
@@ -279,10 +281,13 @@ def main(argv=None) -> int:
     p.add_argument("--runs", required=True, help="holds mlp-sS, gru-sS, ppo-sS, ppo-snap-sS")
     p.add_argument("--select", required=True, help="holds mlp-sS.json written by select_part2.py")
     p.add_argument("--final", required=True, help="the final-test flights json")
+    p.add_argument("--span", required=True, choices=sorted(SPANS), help="the named course span")
     p.add_argument("--psim-c", default="runs/phase12/c")
     p.add_argument("--psim-train", default="runs/phase12/train")
     p.add_argument("--out", default="", help="also write the result as json here")
     a = p.parse_args(argv)
+    if a.span != "final":
+        raise ValueError("--span followup is not built yet")
     result = build(a.runs, a.select, a.final, a.psim_c, a.psim_train)
     for line in render(result):
         print(line)
