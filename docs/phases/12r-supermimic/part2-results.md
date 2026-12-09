@@ -1805,3 +1805,29 @@ comparison; the run is not finished and no PyBullet flight exists yet). Success 
 
 The main run `mlp-s0` parked from 20000 iterations on; over 20000 to 38000 the rented run has 0 to 5 parked
 per save. Collisions are more frequent after 25000 (3 of 50 at 29000, 2 at 36000).
+
+### Rented machine 2: seed 2 (2026-12-08)
+
+The user approved a second rented instance for a third seed of the same arm, so that the three runs can be
+read as 2 of 3 (spec section 14, still a draft). Arm, flags and iteration count are those of seeds 0 and 1:
+`bash $L/train_cloud.sh mlp 2 75000 $RUNS/rent-mlp-s2-nosucc nosucc`, with no `P12R_NEXT`. The control is
+the cluster's `mlp-s2`.
+
+**The machine.** AutoDL instance `db401188fa-71bb3437` (host 002, 佛山区), one NVIDIA A100-PCIE-40GB
+(40960 MiB, driver 595.71.05), Xeon Cascadelake, 72 GB memory, 50 GB data disk, pay-as-you-go, 3.28 yuan
+per hour. ssh port 15073; the WSL alias is `p12r2`. Settings file as on machine 1 (`P12R_RATE=3.28`,
+`P12R_CAP=99999`).
+
+**Setup.** `setup_cloud.sh` printed every `SETUP ... ok` line; repository at 9ddf4fc; the freeze differs
+from the reference in the same one package line as machine 1 (`packaging`); both pool checksums equal the
+run sheet's (check 1 passes).
+
+**Checks not repeated (user's decision).** Checks 0, 3, 4, 5 and 6 were not run on this machine: they test
+the launcher and the copy script, which are the same files as on machine 1. Check 2 was read off the real
+run instead of a 300-iteration test run.
+
+**Start.** 2026-12-09 07:31:11 Beijing time (2026-12-08 18:31 EST), in tmux session `p12r` through
+`/root/runs.sh` (output `/root/runs.out`). Iterations 100 to 290: 1.17 seconds per iteration (limit 1.5;
+machine 1 about 1.4 later in its run). Peak GPU memory over the first 8 minutes: 26447 MiB (limit 36864).
+The launcher shuts the machine down at the end after waiting 1 hour for a `PULLED` file; no copy loop runs
+for this seed, so the files stay on the shut-down instance until one verified pull.
