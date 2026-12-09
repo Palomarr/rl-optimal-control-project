@@ -847,3 +847,165 @@ Unchanged: the condition of the approval (no instance is started before the read
 for both runs, the checks of 13.5 (check 6 uses a restart from the console; if no card is free at that
 moment the user decides whether to wait), 13.4, 13.6, 13.7. 13.7 gains one test: the ledger sum keyed on the
 process-1 start time, against a planted defect.
+
+## 14. Amendment: a third rented seed and a fresh-course final test of the no-success-termination variant (2026-12-08, rev 3 APPROVED by the user 2026-12-08, see 14.12, which governs where it differs from the rest; earlier status: seed 2 on a second rented machine approved by the user 2026-12-08; adversarially reviewed, findings in 14.11, which governs where it differs from 14.1 to 14.10; 14.3 to 14.11 await the user)
+
+**14.1 Why.** The pre-registered final test (§5, §6, job 63732) stands: the final checkpoints of the S arms
+collapsed (S-mlp 10 of 450, S-gru 1 of 450) against P-gpu 406 and P-sim 415. Section 12 named one cause, the
+success termination, and the cluster diagnostic (job 63788) and the first 8000 iterations of the rented
+seed-0 run showed no parking without it. Section 13.6 reads the rented runs on the C courses only, which is
+biased upward and carries no threshold. This amendment adds what a confirmation needs: a third seed, a
+never-flown course span, thresholds written before any flight, and the baselines on the same courses. It adds
+a second, labelled result. It replaces nothing.
+
+**14.2 Seed 2 (approved by the user, 2026-12-08).** One more run, identical to the two of section 12 item 5
+except for the seed: arm `mlp`, seed 2, N = 75000, variant `nosucc`, label `rent-mlp-s2-nosucc`, code
+`9d14f6d` under `dreamnav/`. Its control is main run mlp-s2.
+- It runs on a second AutoDL instance with an A100-PCIE-40GB (13.6: "two machines"). Sections 13.1 to 13.5
+  and 13.9 apply to that machine as written, each check of 13.5 is run and recorded for it, and its
+  `env.txt` and `hardware.txt` are kept beside the first machine's.
+- It is launched with `train_cloud.sh mlp 2 75000 <OUT> nosucc` and no `P12R_NEXT`. The command-equality test
+  of 13.3 must pass for it.
+- Cost: about 30 hours at 3.28 yuan per hour, about 100 yuan, added to the figure of section 13. No cost cap
+  is set (user, 2026-12-08, as for seeds 0 and 1).
+- There is no machine-against-variant comparison for seed 2 (as for seed 1, 13.6).
+
+**14.3 What had been seen when this was written.** Stated so the reader can judge how blind each number is.
+- Seen: the cluster diagnostic (job 63788, 8000 iterations, seed 0); the rented seed-0 run's in-run
+  GPU-simulator `score.json` for saves 3000 to 38000 (45 to 50 successes of 50 and 0 to 5 parked at saves
+  20000 to 38000).
+- Not seen: any PyBullet flight of any rented run; anything of rented seed 1 (not started) or seed 2 (not
+  started); any flight of any checkpoint on the span of 14.4.
+- The commit that adds this section and registers the span is the timestamp. Any rented-run PyBullet flight
+  made before that commit voids 14.6 for the run concerned, and the report says so.
+
+**14.4 The span.** Courses **1440000–1440149** (150 courses, scenario `challenge`; unused on main and on this
+branch, next block in the per-phase pattern) are registered in `data/planned-ranges.json` as
+"phase 12r follow-up final test" in the same commit as this section. Each checkpoint of 14.5 is flown on
+them once. They are not used for selection, by any arm, before or after.
+
+**14.5 What is flown (PyBullet, then the GPU simulator).** The procedure of §5 "Final test", with the span of
+14.4 in place of 1430000–1430149 and nothing else changed (same success, collision and timeout definitions,
+same goal-progress code, same flight script apart from the span and the list of runs).
+1. **Variant:** for each of the three rented runs, the three checkpoints of §5: the final one; the best-on-C
+   one, picked by the rule of 13.6 from that run's own PyBullet C flights; the median-of-last-3 one.
+2. **Original:** for main runs mlp-s0, mlp-s1 and mlp-s2, the same three checkpoints that job 63732 flew
+   (already selected; nothing is selected again).
+3. **Baselines:** the three P-gpu finals and the three P-sim finals that job 63732 flew.
+4. Each final checkpoint of items 1 to 3 is then flown on the same span in the GPU simulator, only after all
+   PyBullet rows are recorded, and never used for selection (§5).
+S-gru is not flown: it has no variant run. `final_fly.py` and `final_part2.py` hard-code the span and the
+set of runs (`FINAL_IDS`, line 34 of each); the plan adds the span and the run list as inputs, with tests
+that fail on a planted wrong span and on a row from another span.
+
+**14.6 Measures and predictions (falsifiable; thresholds are proposals until the user fixes them).**
+The headline number is the count of strict successes of 450 (150 courses, three seeds) at the **final**
+checkpoints, for variant, original, P-gpu and P-sim, with mean goal progress and the outcome breakdown
+(success, parked, collision, other timeout) beside it. A parked flight is not a success (section 12's
+definition, no other).
+- **F1, no collapse** (prediction 2 of §6, posed again): for at least 2 of the 3 rented runs, the final
+  checkpoint's goal progress on the span is within 0.10 of its best-on-C checkpoint's goal progress on the
+  span.
+- **F2, the final policy works:** the variant's final checkpoints total at least **360 of 450** successes
+  (0.80), and no seed is below 100 of 150.
+- **F3, close to PPO:** the variant's final-checkpoint total is within **45 successes** (0.10 of 450) of
+  P-gpu's final-checkpoint total on the same span. Variant above P-gpu passes.
+- **Control reading, no threshold:** the original S-mlp finals on the new span. If they do not collapse
+  there (total above 225 of 450), the comparison of variant against original is marked not interpretable and
+  the report says the collapse did not repeat.
+- **Reading.** F1 and F2 pass: "the late collapse is removed by dropping the success termination, on fresh
+  courses". F3 also passes: "and the final policy is within 0.10 of PPO". Any fail is reported as a fail in
+  the same table; no threshold, checkpoint or seed is changed after a flight.
+- **Blind subset.** Every number is also given for seeds 1 and 2 alone, because seed 0 was partly seen
+  (14.3). Where the two-seed reading and the three-seed reading disagree, the report gives both and the
+  three-seed verdict is marked as depending on seed 0.
+- **Supporting, no prediction:** the best-on-C and median-of-last-3 rows; transitions to 0.90 on the
+  GPU-simulator curve of each rented run beside prediction 3's figures; the sim-to-sim gap of the finals.
+
+**14.7 What does not change.** The main table and the verdicts of predictions 1 to 5; the primary measure of
+13.6 (still reported, still exploratory); the span 1430000–1430149 (not flown again); the rule that
+wall-clock time on a rented machine supports no speed claim (13.6).
+
+**14.8 Limits, stated in the report.**
+- The variant was chosen after the pre-registered test failed. This is a confirmation of a post-hoc fix.
+- Seed 0's training curve was partly seen before the thresholds were written (14.3).
+- The rented runs differ from their controls in variant and machine at once (13.6).
+- The baselines are not retrained; their job-63732 checkpoints are flown on new courses.
+- The thresholds of F2 and F3 were set by us after seeing seed 0's in-run scores, which were above both.
+
+**14.9 Order.** (1) This section and the span registration are committed. (2) Adversarial review; user
+approval of 14.3 to 14.10 and of the F2 and F3 thresholds. (3) The plan's code changes pass their gates.
+(4) When all three rented runs have ended and are copied: C flights and the pick of 13.6. (5) The PyBullet
+flights of 14.5 items 1 to 3, in one job where the queue allows. (6) The GPU-simulator flights of item 4.
+(7) The table and verdicts go into part2-results.md under their own heading.
+
+**14.10 Questions for the user (open).**
+1. F2 and F3 thresholds: 360 of 450 with no seed under 100, and within 45 of P-gpu. Accept or change.
+2. S-gru left out of the new flights. Accept, or fly its job-63732 checkpoints as a second control.
+3. The flights run on a Cloud Bursting CPU partition as run-sheet step 4 did (the user types the lines), or
+   on the user's PC if the hours are short.
+
+**14.11 Rev 2: changes from the adversarial review (2026-12-08). Where 14.1 to 14.10 differ, this governs.**
+1. **F1 is on strict successes.** The collapsed main runs passed prediction 2 on goal progress (2 of 3 seeds)
+   while succeeding on 10 of 450, because parked flights score 0.81 to 0.90. F1 becomes: for at least 2 of
+   the 3 rented runs, the final checkpoint's successes on the span are at least its best-on-C checkpoint's
+   successes on the span minus 15 (of 150), in PyBullet. If both are the same save, F1 passes for that run.
+   The goal-progress version (absolute difference at most 0.10, as `final_part2.py` 105) is a supporting row.
+   14.1 reads: the S finals passed prediction 2 on goal progress while succeeding on 10 and 1 of 450.
+2. **F2 and F3, exact.** F2: the variant's three final checkpoints total at least 360 of 450 successes in
+   PyBullet, and each seed's final checkpoint has at least 100 of 150. F3: variant total ≥ P-gpu total − 45,
+   both at final checkpoints in PyBullet on the span. F3 is read only together with F2 and is worded "within
+   0.10 of P-gpu", never "of PPO" (P-sim was higher). Stated: with P-gpu at 406 on the old span, F3 is close
+   to F2; 45 is about 5 binomial standard deviations of a 450 count.
+3. **The reading depends on the control.** Original S-mlp finals on the span: at most 45 of 450 = "collapse
+   repeated"; 46 to 225 = "collapse partly repeated"; above 225 = "collapse did not repeat". The sentence
+   "the rented runs without the success termination show no late collapse where the original runs collapse,
+   on fresh courses" is used only if F1 and F2 pass and the control reads "collapse repeated". It is never
+   worded "removed by": variant and machine differ together (14.8).
+4. **Two-seed blind subset has its own thresholds** (seeds 1 and 2): F1 both runs; F2 at least 240 of 300 and
+   neither below 100; F3 variant ≥ P-gpu (seeds 1 and 2) − 30. Stated: seeds 0 and 1 share a machine, seed 2
+   is on another.
+5. **Which runs count.** A run counts only if it reaches `ckpt-074999` from one launch (launcher restarts
+   allowed and marked). A run that does not is not relaunched and not replaced; no seed other than 0, 1, 2
+   is trained for this section. With fewer than three counting runs F1 to F3 are "not evaluated (n < 3)" and
+   the rows are exploratory.
+6. **Freeze.** The thresholds and rules of 14.6 and 14.11 are fixed by a commit, made after the user's
+   approval and pushed to the fork `yikai` (the user's yes is needed for the push) before any C or span
+   flight of a rented run. That commit records the highest save of each rented seed whose in-run score had
+   been seen. Hash and push time go into part2-results.md. Seen in addition to 14.3: the rise in collisions
+   in rented seed 0 after iteration 25000 (8 in saves 20000 to 38000, 3 of 50 at 29000); the whole job-63732
+   table, including P-gpu 406; in-run scores of the rented runs go on being seen until the freeze.
+7. **One file, one commit, one host type.** All rows of 14.5 items 1 to 3 go into one named FINAL file, flown
+   from one commit (recorded), on one host type, with the same `--workers`; a second file or a mix voids the
+   test (PyBullet outcomes move with the host, amendment A10). The span is a named constant selected by a
+   flag, not a free `--courses` input. The variant is its own arm, `S-mlp-nosucc` (rows are keyed on arm,
+   seed, pick and simulator, and would collide with the original S-mlp). Items 2 and 3 are flown by
+   checkpoint label, checked against job 63732's FINAL.json rows; a label mismatch stops the tool.
+8. **Uncertainty, reported:** per-seed counts; the binomial 95 % interval of each 450 total; the
+   course-paired difference variant minus P-gpu with its interval. Three seeds support no between-seed
+   interval, and the report says so.
+9. **GPU-simulator flights (14.5 item 4)** cover the variant, original and baseline finals; the 0.05 limit
+   of prediction 5 is report-only here. The parked split needs code in `final_part2.py` (per-flight goal
+   progress and outcome are already stored by `final_fly.py`); the plan names it.
+10. **Registration.** `data/planned-ranges.json`, `tests/test_p12r_ranges.py` and
+    `tests/test_gpusim_layout_pool.py` (both pin the range list) change in the same commit as this section.
+11. **Second machine (corrects 14.2).** The cap is `P12R_CAP=99999` as on the first machine; the rate is
+    read from the order screen. Which of the checks of 13.5 are repeated on it is the user's decision (open;
+    proposed: 0, 1, 2 and 4, with 3, 5 and 6 recorded as not repeated because the launcher is unchanged).
+
+**14.12 Rev 3: the user's approval (2026-12-08). Where 14.1 to 14.11 differ, this governs.**
+1. **Approved as written:** 14.3 to 14.11, with F2 at 360 of 450 and no seed below 100, and F3 at a margin of
+   45 (two-seed subset: 240 of 300, neither below 100, margin 30). Answers to 14.10: (1) thresholds
+   accepted; (2) S-gru is not flown, so every statement of this section covers S-mlp only; (3) the flights
+   run on the Cloud Bursting CPU partition, the host type of job 63732. The PC is used only if the queue
+   would pass 2026-12-18, and then every row of 14.5, baselines included, is flown on the PC (14.11 item 7).
+2. **Second machine, as done (corrects 14.2 and 14.11 item 11).** AutoDL instance `db401188fa-71bb3437`, one
+   A100-PCIE-40GB, 3.28 yuan per hour, `P12R_CAP=99999`. Of the checks of 13.5 only check 1 (pool
+   checksums) was run; speed and GPU memory (check 2's limits) were read off the first 300 iterations of the
+   real run (1.17 seconds per iteration, peak 26447 MiB). Checks 0, 3, 4, 5 and 6 were not repeated (user's
+   decision: the launcher and copy script are the files tested on the first machine). Seed 2 started
+   2026-12-09 07:31 Beijing time. Details: part2-results.md "Rented machine 2: seed 2".
+3. **Seen at the freeze (14.11 item 6).** Rented seed 0: in-run `score.json` up to save 38000; after that only
+   iteration counts. Rented seed 1: not started, nothing seen. Rented seed 2: wall-clock times of
+   iterations 0 to 310 and the training-log line of iteration 0; no `score.json`. No PyBullet flight of any
+   rented run, and no flight of any checkpoint on 1440000–1440149.
