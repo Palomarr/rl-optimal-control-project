@@ -1005,7 +1005,7 @@ git commit -m "Phase 12r: follow-up table and verdicts in final_part2.py"
 
 ## Flight time and the lines the user types
 
-**Job 63732's wall time was not printed** (`fly_cpu.sbatch` prints no time). From file times it took at most about 28 minutes for 3600 flights on 24 workers (it was submitted after 16:10 and its output ended 16:38 on 2026-12-07). The exact figure is one line on the cluster: `sacct -j 63732 --format=JobID,Elapsed,State`. The follow-up job flies at most 3600 flights too (24 rows, minus copied saves), so the 4-hour limit of `fly_cpu.sbatch` is far above it.
+**Job 63732 took 12 min 52 s** for 3600 flights on 24 workers (`sacct -j 63732 --format=JobID,Elapsed,State`, typed by the user 2026-12-08: Elapsed 00:12:52, COMPLETED; `fly_cpu.sbatch` itself prints no time). The follow-up job flies at most 3600 flights too (24 rows, minus copied saves), so the 4-hour limit of `fly_cpu.sbatch` is far above it.
 
 After all three rented runs are unpacked under `$R` and the repo on the cluster is at the commit that passed Task 6 (in the repo directory; `R=/scratch/$USER/p12r/runs`, `W=/scratch/$USER/p12r`):
 
