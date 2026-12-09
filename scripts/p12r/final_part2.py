@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import math
 import re
 import statistics
 import sys
@@ -40,6 +41,11 @@ TOL = 1e-9                                   # float slack on the "within" compa
 S_CKPT = re.compile(r"ckpt-\d{6}")
 S_SNAP = re.compile(r"snap-\d{6}")
 P_CKPT = re.compile(r"ckpt-\d{12}")
+PARKED_GP = 0.90                                # a timeout at or above this goal progress is "parked" (spec 14.11)
+F1_DROP = 15                                    # F1: final successes may drop at most 15 of 150 (spec 14.11)
+CONTROL_BANDS = (45, 225)                       # the control collapse bands (spec 14.12)
+THREE = {"seeds": (0, 1, 2), "f1_need": 2, "f2_total": 360, "f2_seed": 100, "f3_margin": 45}
+TWO = {"seeds": (1, 2), "f1_need": 2, "f2_total": 240, "f2_seed": 100, "f3_margin": 30}
 
 
 def _read(path):
@@ -143,6 +149,84 @@ def final_gp(rows, arm, seed, pick, sim) -> float:
     if len(hit) != 1:
         raise ValueError(f"{len(hit)} final-test rows for {(arm, seed, pick, sim)}")
     return float(hit[0]["gp"])
+
+
+def tally(row) -> dict:
+    """One FINAL row -> {n, success, parked, collision, other_timeout, gp}.
+
+    parked = an outcome "timeout" with gps[i] >= PARKED_GP (no TOL); the other outcomes split by name.
+    ValueError on a broken row: an unknown outcome, or gps/outcomes/lids of different lengths.
+    """
+    key = (row["arm"], row["seed"], row["pick"], row["sim"])
+    outcomes, gps, lids = row["outcomes"], row["gps"], row["lids"]
+    if len(gps) != len(outcomes) or len(lids) != len(outcomes):
+        raise ValueError(f"row {key} has {len(gps)} gps for {len(outcomes)} outcomes")
+    counts = {"success": 0, "parked": 0, "collision": 0, "other_timeout": 0}
+    for o, g in zip(outcomes, gps):
+        if o == "success":
+            counts["success"] += 1
+        elif o == "collision":
+            counts["collision"] += 1
+        elif o == "timeout":
+            counts["parked" if g >= PARKED_GP else "other_timeout"] += 1
+        else:
+            raise ValueError(f"row {key} has outcome {o}")
+    return {"n": len(outcomes), **counts, "gp": float(row["gp"])}
+
+
+def f1(finals, bests, need) -> dict:
+    """F1 per run: the final successes are within F1_DROP of the best-on-C successes."""
+    ok = [f >= b - F1_DROP for f, b in zip(finals, bests, strict=True)]
+    return {"ok": ok, "pass": sum(ok) >= need}
+
+
+def f2(finals, total_min, seed_min) -> dict:
+    """F2: the total successes reach total_min and every seed reaches seed_min."""
+    total = sum(finals)
+    return {"total": total, "pass": total >= total_min and min(finals) >= seed_min}
+
+
+def f3(variant, pgpu, margin) -> dict:
+    """F3: the variant total is within the one-sided margin of the P-gpu total."""
+    return {"diff": variant - pgpu, "pass": variant >= pgpu - margin}
+
+
+def control_reading(total) -> str:
+    """The control collapse band of a total: <= 45, 46-225, or > 225 (spec 14.12)."""
+    if total <= CONTROL_BANDS[0]:
+        return "collapse repeated"
+    if total <= CONTROL_BANDS[1]:
+        return "collapse partly repeated"
+    return "collapse did not repeat"
+
+
+def wilson(k, n) -> list:
+    """The Wilson score interval [lo, hi] of k/n with z = 1.96."""
+    z = 1.96
+    p = k / n
+    denom = 1 + z * z / n
+    centre = p + z * z / (2 * n)
+    spread = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return [(centre - spread) / denom, (centre + spread) / denom]
+
+
+def paired_diff(variant_rows, pgpu_rows) -> dict:
+    """Per-course success difference of the variant rows over the P-gpu rows, with a 95% band.
+
+    Both lists are FINAL rows on the same courses. d = the per-course difference of the success
+    counts; diff = sum(d); half = 1.96 * stdev(d) * sqrt(len(d)); returns {diff, lo, hi}.
+    """
+    rows = list(variant_rows) + list(pgpu_rows)
+    if any(list(r["lids"]) != list(rows[0]["lids"]) for r in rows):
+        raise ValueError("paired rows are on different courses")
+
+    def successes(rs, j):
+        return sum(1 for r in rs if r["outcomes"][j] == "success")
+
+    d = [successes(variant_rows, j) - successes(pgpu_rows, j) for j in range(len(rows[0]["lids"]))]
+    diff = sum(d)
+    half = 1.96 * statistics.stdev(d) * math.sqrt(len(d))
+    return {"diff": diff, "lo": diff - half, "hi": diff + half}
 
 
 def s_curve(run) -> list:
