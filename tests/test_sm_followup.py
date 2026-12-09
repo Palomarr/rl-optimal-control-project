@@ -250,3 +250,111 @@ def test_main_followup_prints_and_writes(tmp_path, capsys):
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "FOLLOWUP span 1440000-1440149 (PyBullet unless marked)"
     assert json.loads((tmp_path / "o" / "followup.json").read_text(encoding="utf-8"))["three"]["f2"]["total"] == 390
+
+
+# --- added with the Task 6 mutants (each one kills a mutant the tests above let through) ---
+
+
+def swap(rows, new):
+    """rows with the row of new's (arm, seed, pick, sim) replaced by new."""
+    key = (new["arm"], new["seed"], new["pick"], new["sim"])
+    hit = [i for i, r in enumerate(rows) if (r["arm"], r["seed"], r["pick"], r["sim"]) == key]
+    assert len(hit) == 1
+    rows[hit[0]] = new
+    return rows
+
+
+def test_tally_refuses_lids_of_another_length():
+    r = row("S-mlp", 0, "final", success=10)
+    r["lids"] = r["lids"][:-1]
+    with pytest.raises(ValueError, match="has 150 gps for 150 outcomes"):
+        fp.tally(r)
+
+
+def test_f1_needs_as_many_bests_as_finals():
+    with pytest.raises(ValueError):
+        fp.f1([135, 100, 150], [150, 116], 2)
+
+
+def test_f3_has_no_upper_limit():
+    assert fp.f3(452, 406, 45) == {"diff": 46, "pass": True}
+
+
+def test_parked_flights_are_not_successes_in_the_verdicts(tmp_path):
+    rows = followup_rows(variant=((90, 90), (90, 90), (90, 90)), gpusim=False)
+    for s in range(3):
+        swap(rows, row("S-mlp-nosucc", s, "final", success=90, parked=50, label="ckpt-074999"))
+    r = built(tmp_path, rows)
+    assert r["three"]["final"] == [90, 90, 90] and r["three"]["f2"] == {"total": 270, "pass": False}
+    assert r["totals"]["S-mlp-nosucc"]["success"] == 270
+
+
+def test_f1_reads_the_best_on_c_rows_not_the_median_rows(tmp_path):
+    rows = followup_rows(variant=((100, 140), (100, 140), (100, 140)), gpusim=False)
+    for s in range(3):
+        swap(rows, row("S-mlp-nosucc", s, "median_of_last3", success=100))
+    r = built(tmp_path, rows)
+    assert r["three"]["best_on_c"] == [140, 140, 140]
+    assert r["three"]["f1"] == {"ok": [False, False, False], "pass": False}
+
+
+def test_the_sentence_needs_f1(tmp_path):
+    r = built(tmp_path, followup_rows(variant=((120, 140), (120, 140), (120, 120))))
+    assert r["three"]["f1"]["pass"] is False and r["three"]["f2"]["pass"] is True
+    assert r["control"]["reading"] == "collapse repeated" and r["sentence"] is False
+
+
+def test_the_sentence_needs_f2(tmp_path):
+    r = built(tmp_path, followup_rows(variant=((110, 110), (110, 110), (110, 110))))
+    assert r["three"]["f1"]["pass"] is True and r["three"]["f2"] == {"total": 330, "pass": False}
+    assert r["control"]["reading"] == "collapse repeated" and r["sentence"] is False
+
+
+def test_the_two_seed_reading_can_disagree_on_f1_alone(tmp_path):
+    # seed 2 drops by 20: 2 of 3 runs hold (three-seed F1 passes), 1 of 2 holds (two-seed F1 fails)
+    r = built(tmp_path, followup_rows(variant=((140, 140), (140, 140), (120, 140))))
+    assert r["three"]["f1"]["pass"] is True and r["two"]["f1"]["pass"] is False
+    assert r["three"]["f2"]["pass"] is True and r["two"]["f2"]["pass"] is True
+    assert r["three"]["f3"]["pass"] is True and r["two"]["f3"]["pass"] is True
+    assert r["depends_on_seed0"] is True
+
+
+def test_the_two_seed_reading_can_disagree_on_f3_alone(tmp_path):
+    # three-seed: 400 >= 400 - 45; two-seed: 250 < 300 - 30
+    r = built(tmp_path, followup_rows(variant=((150, 150), (125, 125), (125, 125)), pgpu=(100, 150, 150)))
+    assert r["three"]["f3"] == {"diff": 0, "pass": True} and r["two"]["f3"] == {"diff": -50, "pass": False}
+    assert r["three"]["f1"]["pass"] is True and r["two"]["f1"]["pass"] is True
+    assert r["three"]["f2"]["pass"] is True and r["two"]["f2"]["pass"] is True
+    assert r["depends_on_seed0"] is True
+
+
+def test_the_gap_takes_only_final_rows_with_a_pybullet_partner(tmp_path):
+    rows = followup_rows()
+    rows.append(row("S-mlp-nosucc", 0, "best_on_c", sim="gpusim", success=100))   # not a final row
+    rows.append(row("S-gru", 0, "final", sim="gpusim", success=100))              # no PyBullet partner
+    r = built(tmp_path, rows)
+    assert len(r["gap"]) == 12 and r["gap"][0]["within"] is True
+    assert not any(g["name"].startswith("S-gru") for g in r["gap"])
+
+
+def test_the_gap_limit_is_0_05(tmp_path):
+    rows = swap(followup_rows(), row("S-mlp-nosucc", 0, "final", sim="gpusim", success=100))
+    g = built(tmp_path, rows)["gap"][0]
+    assert g["name"] == "S-mlp-nosucc s0" and g["success_gpusim"] == 100
+    assert g["pybullet"] - g["gpusim"] == pytest.approx(20 / 150) and g["within"] is False
+
+
+def test_main_followup_passes_the_runs_and_the_run_list(tmp_path, capsys):
+    for i, gp in ((0, 0.5), (1, 0.92), (2, 0.93)):
+        d = tmp_path / "runs" / "rent-mlp-s0-nosucc" / f"ckpt-00{i}000"
+        d.mkdir(parents=True)
+        (d / "meta.json").write_text(json.dumps(
+            {"cfg": {"n_envs": 4096}, "transitions": (i + 1) * 4096000, "wall_s": 10.0 * i}), encoding="utf-8")
+        (d / "score.json").write_text(json.dumps({"gp_mean": gp}), encoding="utf-8")
+    entry = {"arm": "S-mlp-nosucc", "seed": 0, "kind": "s", "root": "runs", "run": "rent-mlp-s0-nosucc",
+             "labels": "select"}
+    (tmp_path / "list.json").write_text(json.dumps({"rows": [entry]}), encoding="utf-8")
+    (tmp_path / "F.json").write_text(json.dumps({"rows": followup_rows()}), encoding="utf-8")
+    assert fp.main(["--span", "followup", "--final", str(tmp_path / "F.json"), "--runs", str(tmp_path / "runs"),
+                    "--run-list", str(tmp_path / "list.json")]) == 0
+    assert "CURVE rent-mlp-s0-nosucc 0.9: crossed transitions 8192000 wall_s 10.0" in capsys.readouterr().out

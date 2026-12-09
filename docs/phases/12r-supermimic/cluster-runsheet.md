@@ -168,6 +168,81 @@ safe, and tell Claude if the download is not practical:
 cd $W && tar -czf p12r-part2-weights.tgz --exclude='resume*.pt' runs/mlp-s? runs/gru-s? runs/ppo-s? runs/ppo-snap-s? && ls -la p12r-part2-weights.tgz
 ```
 
+## Follow-up final test (spec 14)
+
+Written 2026-12-08, after steps 1 to 9 were done. It flies the three rented runs (`rent-mlp-s0-nosucc`,
+`rent-mlp-s1-nosucc`, `rent-mlp-s2-nosucc`) and the old runs again on the new courses 1440000–1440149. The
+old courses 1430000–1430149 are spent: `final_fly.py --span final` now stops with `ValueError: span final is
+spent`, and there is no option that switches this off.
+
+Before the first line:
+
+- All three rented runs are unpacked under `$R` (`cloud-runsheet.md`, "After the runs").
+- The repository on the cluster is at the commit Claude names for this test (`git rev-parse HEAD` prints it).
+  The same commit is used for every line below: do not `git pull` between them.
+- `R` and `W` are set as at the top of this sheet.
+
+Rules:
+
+- Never delete or edit `$W/final14/FINAL-followup.json`. If a job stops with a `ValueError`, change nothing
+  and send Claude the line.
+- All 24 PyBullet rows come from one commit, one `--workers` value and one partition. The file records them;
+  a line with another commit, another `--workers` or on another partition is refused and the file stays as
+  it was. If a job is killed, submit exactly the same line again.
+- `--span final` and `$W/final/FINAL.json` are only read here (`--reference`). Nothing writes to `$W/final`.
+
+### F1: selection flights on C for the rented runs (CPU, three jobs, may run at the same time)
+
+```bash
+for s in 0 1 2; do sbatch --time=02:00:00 scripts/p12r/hpc/fly_cpu.sbatch scripts/p12r/select_part2.py --run $R/rent-mlp-s$s-nosucc --out $W/select/rent-mlp-s$s-nosucc.json; done
+```
+
+1000 flights per job. Check: `ls $W/select` shows the three new files `rent-mlp-s0-nosucc.json` …
+`rent-mlp-s2-nosucc.json` beside the six old ones.
+
+### F2: the folder of the follow-up file must not exist yet
+
+```bash
+ls $W/final14
+```
+
+Must print `No such file or directory`. If it shows a file, do not delete it; tell Claude.
+
+### F3: follow-up flights in PyBullet (CPU, one job)
+
+```bash
+sbatch scripts/p12r/hpc/fly_cpu.sbatch scripts/p12r/final_fly.py --span followup --run-list scripts/p12r/followup-runs.json --reference $W/final/FINAL.json --commit $(git rev-parse HEAD) --runs $R --select $W/select --final $W/final14/FINAL-followup.json --sim pybullet --psim-train $W/psim/train --workers 24
+```
+
+It flies 24 rows on 1440000–1440149: three picks per rented run (9), the three picks of job 63732 per old
+S-mlp run (9), the last save per P-gpu run (3), the final save per P-sim run (3). Before any flight it
+compares the labels of the old runs with `$W/final/FINAL.json` and checks that each rented run ended at
+`ckpt-074999`. Must end with `FINAL pybullet rows 24/24` and `FLY exit=0`. Job 63732 (the same number of
+flights, 24 workers) took 12 min 52 s; the limit is 4 hours.
+
+### F4: follow-up flights in the GPU simulator (GPU, one job, only after F3 printed 24/24)
+
+```bash
+sbatch scripts/p12r/hpc/gpu.sbatch scripts/p12r/final_fly.py --span followup --run-list scripts/p12r/followup-runs.json --reference $W/final/FINAL.json --commit $(git rev-parse HEAD) --runs $R --select $W/select --final $W/final14/FINAL-followup.json --sim gpusim --psim-train $W/psim/train
+```
+
+It flies the 12 final saves on the same courses. Must end with `FINAL gpusim rows 12/12` and `GPU exit=0`.
+
+### F5: table and verdicts (CPU, one job, about a minute)
+
+```bash
+sbatch --time=00:10:00 scripts/p12r/hpc/fly_cpu.sbatch scripts/p12r/final_part2.py --span followup --final $W/final14/FINAL-followup.json --runs $R --run-list scripts/p12r/followup-runs.json --out $W/final14/followup.json
+```
+
+It flies nothing. It prints one `ROW` line per row, the totals, the control reading, the F1 to F3 verdicts
+for three seeds and for seeds 1 and 2, and writes `followup.json`. It may also be run after F3 and before
+F4; then it prints no `GAP` lines. Send Claude the `.out` files of F1 to F5 and `followup.json`.
+
+Not tried before this section was written: any of these lines on the cluster, and any flight on
+1440000–1440149 (the span may be flown only once). Tried locally: the refusals and the table code, on
+stand-in files (tests `test_sm_final_fly.py`, `test_sm_followup.py`), and the label comparison on the real
+`FINAL.json` of job 63732.
+
 ## What was and was not tried before this sheet was written
 
 - Tried locally: every tool on stand-in run directories with a few spent courses (see `part2-results.md`,

@@ -1840,3 +1840,38 @@ tests). It was pushed to the fork `yikai`, branch `yikai-supermimic`, at 2026-12
 20:41 EST); `git ls-remote` showed `a989e4ec2198` as the remote head. At that time no PyBullet flight of any
 rented run had been made, and no checkpoint had been flown on the span. What had been seen is listed in
 spec 14.3, 14.11 item 6 and 14.12 item 3.
+
+### Follow-up flight scripts: checks before the test (plan-followup-flights Task 6, 2026-12-08)
+
+The flight-script changes for the follow-up final test (spec 14.5, 14.11) are commits `2931348` to
+`9e064ae` plus the commit that adds this section.
+
+**Real-file check (no flight).** `list_targets` in `scripts/p12r/final_fly.py` was run on the PC against
+the real file of job 63732, `runs/phase12r/part2-small/final/FINAL.json` (36 rows), for the 9 entries of
+`scripts/p12r/followup-runs.json` that carry literal labels. Stand-in save files were used, so only the
+label rules could refuse. It accepted all 15 labels:
+
+| arm | seed 0 | seed 1 | seed 2 |
+|---|---|---|---|
+| S-mlp final | ckpt-074999 | ckpt-074999 | ckpt-074999 |
+| S-mlp best_on_c | ckpt-004000 | ckpt-052000 | ckpt-016000 |
+| S-mlp median_of_last3 | ckpt-072000 | ckpt-068000 | ckpt-064000 |
+| P-gpu final | ckpt-000307200000 | ckpt-000307200000 | ckpt-000307200000 |
+| P-sim final | ckpt-final | ckpt-final | ckpt-final |
+
+A changed label was refused: with S-mlp seed 1 best_on_c set to `ckpt-053000` it raised
+`run list: S-mlp s1 best_on_c is ckpt-053000, the reference flew ckpt-052000`.
+
+**Live smoke: none with real flights.** A live smoke with real flights is not possible before the test
+itself, because both named spans may be flown only once and the script takes no other course input. This
+stands in for it:
+
+1. The flight functions are unchanged from job 63732. The seven functions that fly and score (`fly_s`,
+   `fly_ppo`, `_fly`, `flights`, `make_pool`, `score_s`, `score_ppo`; lines 109–181 at `5f4197c`) have the
+   same syntax tree at `5f4197c` and now (compared with Python's `ast`).
+2. Every refusal happens before the first flight and before any write, so a wrong path or label on the
+   cluster ends the job with a `ValueError` and an untouched file.
+3. The C flights of `select_part2.py` run first on the same partition and exercise the same
+   `launch_gate.fly_course` on the rented saves.
+
+The first real flight on the span 1440000–1440149 is therefore the test itself.

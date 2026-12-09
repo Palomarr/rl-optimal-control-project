@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Phase 12r Part 2 T17 final_fly mutants (Claude). Each mutant must turn at least one test red. Run from Git Bash.
-# MUT_ROOT=<dir holding scripts/p12r/{final_fly,final_part2}.py and tests/test_sm_final_fly.py> runs it on a copy
+# MUT_ROOT=<dir holding scripts/p12r/{final_fly,final_part2}.py + followup-runs.json and tests/test_sm_final_fly.py>: a copy
 # outside the repo (dreamnav is then imported from the repo).
 REPO="C:/Users/Palomar/Desktop/RL&OC/Project/rl-optimal-control-project"
 WREPO="/mnt/c/Users/Palomar/Desktop/RL&OC/Project/rl-optimal-control-project"
@@ -9,7 +9,7 @@ M=scripts/p12r/final_fly.py
 T=tests/test_sm_final_fly.py
 KD=$(mktemp -d); cp "$M" "$KD/m.py"
 restore() { cp "$KD/m.py" "$M"; }
-trap 'restore; rm -rf "$KD"' EXIT
+trap 'restore; [ -f "$KD/l.json" ] && cp "$KD/l.json" scripts/p12r/followup-runs.json; rm -rf "$KD"' EXIT
 PT() {
   if [ -n "$MUT_ROOT" ]; then
     MSYS_NO_PATHCONV=1 wsl -e bash -lc "cd '$(wsl -e wslpath -a "$(pwd -W)")' && PYTHONPATH='$WREPO' /home/palomar/venvs/dreamnav/bin/python -m pytest -p no:cacheprovider $*" 2>&1
@@ -123,7 +123,7 @@ mutant m_sim_default     'p.add_argument("--sim", required=True, choices=SIMS)' 
 mutant m_psim_default    'p.add_argument("--psim-train", default="runs/phase12/train")' 'p.add_argument("--psim-train", default="runs/phase12/c")'
 mutant m_workers_default 'p.add_argument("--workers", type=int, default=24)' 'p.add_argument("--workers", type=int, default=8)'
 mutant m_device_default  'p.add_argument("--device", default="cuda")' 'p.add_argument("--device", default="cpu")'
-mutant m_courses_default 'or list(FINAL_IDS)' 'or list(FINAL_IDS[:50])'
+mutant m_span_lids       'lids = list(SPANS[a.span])' 'lids = list(SPANS[a.span][:50])'
 mutant m_no_check        'have = check_stored(rows, want, lids)' 'have = {(r["arm"], r["seed"], r["pick"], r["sim"]): r for r in rows}'
 mutant m_no_gate         '        if missing:' '        if False:'
 mutant m_gate_finals     'missing = [t for t in want if (t["arm"]' 'missing = [t for t in want if t["pick"] == "final" and (t["arm"]'
@@ -158,8 +158,8 @@ mutant m_row_gp_max      '"gp": sum(gps) / len(gps),' '"gp": max(gps),'
 mutant m_row_sim         '"sim": a.sim, "label": t["label"],' '"sim": "pybullet", "label": t["label"],'
 mutant m_row_lids        '"lids": lids, "gps": gps,' '"lids": list(FINAL_IDS), "gps": gps,'
 mutant m_have_no_update  '        have[key] = row' '        pass'
-mutant m_write_at_end    '        _write(final, {"rows": rows})' '        if t is todo[-1]:
-            _write(final, {"rows": rows})'
+mutant m_write_at_end    '        _write(final, {"meta": meta, "rows": rows} if a.span == "followup" else {"rows": rows})' '        if t is todo[-1]:
+            _write(final, {"meta": meta, "rows": rows} if a.span == "followup" else {"rows": rows})'
 mutant m_print_success   "outcomes.count('success')" "outcomes.count('timeout')"
 mutant m_print_total     'print(f"FINAL {a.sim} rows {done}/{len(todo)}", flush=True)' 'print(f"FINAL {a.sim} rows {done}/{len(want)}", flush=True)'
 mutant m_code            '    return 0
@@ -169,6 +169,97 @@ if __name__' '    return 1
 
 
 if __name__'
+# follow-up final test (spec 14, plan-followup-flights.md Task 6)
+mutant fu_ids_old_span   'range(1440000, 1440150)' 'range(1430000, 1430150) '
+mutant fu_ids_shift      'range(1440000, 1440150)' 'range(1440001, 1440151)'
+mutant fu_spans_swap     'SPANS = {"final": FINAL_IDS, "followup": FOLLOWUP_IDS}' 'SPANS = {"final": FINAL_IDS, "followup": FINAL_IDS}'
+mutant spent_empty       'SPENT = ("final",)' 'SPENT = ()'
+mutant spent_followup    'SPENT = ("final",)' 'SPENT = ("followup",)'
+mutant spent_after_write '    if a.span in SPENT:
+        raise ValueError(f"span {a.span} is spent: no new flights on it")
+' '' '        have[key] = row
+        _write(final, {"meta": meta, "rows": rows} if a.span == "followup" else {"rows": rows})' '        have[key] = row
+        _write(final, {"meta": meta, "rows": rows} if a.span == "followup" else {"rows": rows})
+        if a.span in SPENT:
+            raise ValueError(f"span {a.span} is spent: no new flights on it")'
+mutant spent_after_read  '    if a.span in SPENT:
+        raise ValueError(f"span {a.span} is spent: no new flights on it")
+' '' '    have = check_stored(rows, want, lids)
+' '    have = check_stored(rows, want, lids)
+    if a.span in SPENT:
+        raise ValueError(f"span {a.span} is spent: no new flights on it")
+'
+mutant last_save         'LAST_SAVE = "ckpt-074999"' 'LAST_SAVE = "ckpt-074000"'
+mutant lt_no_keys        'if set(e) != {"arm", "seed", "kind", "root", "run", "labels"}:' 'if False:'
+mutant lt_no_arm         'if e["arm"] not in LIST_ARMS or e["kind"]' 'if e["kind"]'
+mutant lt_no_kind        'not in LIST_ARMS or e["kind"] not in FILES or' 'not in LIST_ARMS or'
+mutant lt_no_root        'not in FILES or e["root"] not in ROOTS:' 'not in FILES:'
+mutant lt_no_twice       '        if (e["arm"], e["seed"]) in seen:' '        if False:'
+mutant lt_seen_arm       '        seen.add((e["arm"], e["seed"]))' '        seen.add((e["arm"], -1))'
+mutant lt_no_select_rule 'if (labels == "select") != (e["arm"] == "S-mlp-nosucc"):' 'if False:'
+mutant lt_select_arm     'if (labels == "select") != (e["arm"] == "S-mlp-nosucc"):' 'if (labels == "select") != (e["arm"] == "S-mlp"):'
+mutant lt_no_last_save   '            if select["final"] != LAST_SAVE:' '            if False:'
+mutant lt_no_picks_rule  'if set(labels) - set(PICKS) or "final" not in labels:' 'if False:'
+mutant lt_picks_no_final 'if set(labels) - set(PICKS) or "final" not in labels:' 'if set(labels) - set(PICKS):'
+mutant lt_picks_no_extra 'if set(labels) - set(PICKS) or "final" not in labels:' 'if "final" not in labels:'
+mutant lt_no_ref_missing '                if want is None:' '                if False:'
+mutant lt_no_ref_label   '                if labels[pick] != want:' '                if False:'
+mutant lt_ref_gpusim     'want = ref.get((e["arm"], e["seed"], pick, "pybullet"))' 'want = ref.get((e["arm"], e["seed"], pick, "gpusim"))'
+mutant lt_ref_any_pick   'want = ref.get((e["arm"], e["seed"], pick, "pybullet"))' 'want = ref.get((e["arm"], e["seed"], "final", "pybullet"))'
+mutant lt_root_swap      'base = runs if e["root"] == "runs" else psim_train' 'base = psim_train if e["root"] == "runs" else runs'
+mutant lt_select_name    'select = _read(select_dir / f"{e['"'"'run'"'"']}.json")' 'select = _read(select_dir / f"mlp-s{e['"'"'seed'"'"']}.json")'
+mutant lt_dir_no_label   '"dir": str(base / e["run"] / label), "kind": e["kind"]})' '"dir": str(base / e["run"] / LAST_SAVE), "kind": e["kind"]})'
+mutant lt_kind_s         '"dir": str(base / e["run"] / label), "kind": e["kind"]})' '"dir": str(base / e["run"] / label), "kind": "s"})'
+mutant lt_no_files       '    return check_files(out)
+
+
+def check_stored' '    return out
+
+
+def check_stored'
+mutant sm_no_unstamped   '        if has_rows:' '        if False:'
+mutant sm_no_span        '    if meta["span"] != span:' '    if False:'
+mutant sm_no_compare     '    if sim in meta and meta[sim] != stamp:' '    if False:'
+mutant sm_no_stamp       '    return {**meta, sim: stamp}' '    return dict(meta)'
+mutant sm_other_sim      '    return {**meta, sim: stamp}' '    return {**meta, "pybullet": stamp}'
+mutant mf_no_inputs      '        if not (a.run_list and a.reference and a.commit):' '        if False:'
+mutant mf_no_commit      '        if not (a.run_list and a.reference and a.commit):' '        if not (a.run_list and a.reference):'
+mutant mf_final_inputs   '        if a.run_list or a.reference or a.commit:' '        if False:'
+mutant mf_meta_any_span  '        if a.span != "followup":
+            raise ValueError("the file is of span followup")' '        if False:
+            raise ValueError("the file is of span followup")'
+mutant mf_meta_dropped   '        meta, rows = data["meta"], data["rows"]' '        meta, rows = None, data["rows"]'
+mutant mf_host_pc        'host = os.environ.get("SLURM_JOB_PARTITION") or "pc"' 'host = "pc"'
+mutant mf_host_var       'host = os.environ.get("SLURM_JOB_PARTITION") or "pc"' 'host = os.environ.get("SLURM_JOB_NAME") or "pc"'
+mutant mf_stamp_workers  'stamp = {"commit": a.commit, "workers": a.workers, "host": host} if' 'stamp = {"commit": a.commit, "host": host} if'
+mutant mf_stamp_commit   'stamp = {"commit": a.commit, "workers": a.workers, "host": host} if' 'stamp = {"commit": "x", "workers": a.workers, "host": host} if'
+mutant mf_stamp_gpusim   'else {"commit": a.commit, "host": host}' 'else {"commit": a.commit, "workers": a.workers, "host": host}'
+mutant mf_no_stamp_check '        meta = stamp_meta(meta, bool(rows), a.span, a.sim, stamp)' '        meta = {**(meta or {"span": a.span}), a.sim: stamp}'
+mutant mf_has_rows_false '        meta = stamp_meta(meta, bool(rows), a.span, a.sim, stamp)' '        meta = stamp_meta(meta, False, a.span, a.sim, stamp)'
+mutant mf_write_no_meta  '_write(final, {"meta": meta, "rows": rows} if a.span == "followup" else {"rows": rows})' '_write(final, {"rows": rows})'
+mutant mf_write_meta_all '_write(final, {"meta": meta, "rows": rows} if a.span == "followup" else {"rows": rows})' '_write(final, {"meta": meta, "rows": rows})'
+mutant mf_targets_old    '        want = list_targets(_read(a.run_list), a.runs, a.select, a.psim_train, _read(a.reference)["rows"])' '        want = targets(a.runs, a.select, a.psim_train)'
+# the committed run list
+L=scripts/p12r/followup-runs.json
+cp "$L" "$KD/l.json"
+listmutant() {  # name, old, new: a fixed string of the run list, every occurrence replaced
+  restore; cp "$KD/l.json" "$L"
+  python -c 'import sys
+p, old, new = sys.argv[1:]
+s = open(p, encoding="utf-8", newline="").read()
+assert old in s, old
+open(p, "w", encoding="utf-8", newline="").write(s.replace(old, new))' "$L" "$2" "$3" \
+    || { echo "MUTANT $1: pattern not found"; fail=1; cp "$KD/l.json" "$L"; return; }
+  out=$(PT "$T" | grep -E "^FAILED|^ERROR| passed| failed")
+  if echo "$out" | grep -qE "^FAILED|^ERROR"; then echo "killed   $1 -> $(echo "$out" | grep -cE '^FAILED|^ERROR') red"
+  else echo "SURVIVED $1"; fail=1; fi
+  cp "$KD/l.json" "$L"
+}
+listmutant list_arm_renamed  '"S-mlp-nosucc"' '"S-mlp"'
+listmutant list_one_renamed  '{"arm": "S-mlp-nosucc", "seed": 2,' '{"arm": "S-mlp", "seed": 2,'
+listmutant list_label        '"best_on_c": "ckpt-052000"' '"best_on_c": "ckpt-053000"'
+listmutant list_run          '"run": "rent-mlp-s1-nosucc"' '"run": "rent-mlp-s1"'
+listmutant list_seed         '"arm": "P-sim", "seed": 0' '"arm": "P-sim", "seed": 9'
 restore
 echo "restored: $(PT $T | grep -oE '[0-9]+ passed')"
 exit $fail

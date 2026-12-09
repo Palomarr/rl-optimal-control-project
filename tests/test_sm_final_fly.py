@@ -82,7 +82,7 @@ def small_spans(request, monkeypatch):
 @pytest.fixture(autouse=True)
 def unspent(request, monkeypatch):
     """The old tests still fly the spent span; only the refusal test sees the real rule."""
-    if request.function.__name__ != "test_the_spent_span_is_refused":
+    if not request.function.__name__.startswith("test_the_spent_span_is_refused"):
         monkeypatch.setattr(ff, "SPENT", ())
 
 
@@ -180,6 +180,13 @@ def test_the_spent_span_is_refused(tmp_path, monkeypatch):
     assert ff.SPENT == ("final",)
     make_tree(tmp_path)
     calls = patch_bullet(monkeypatch)
+    with pytest.raises(ValueError, match="span final is spent: no new flights on it"):
+        ff.main(argv(tmp_path, "pybullet"))
+    assert calls == [] and not (tmp_path / "o").exists()
+
+
+def test_the_spent_span_is_refused_before_any_file_is_read(tmp_path, monkeypatch):
+    calls = patch_bullet(monkeypatch)                      # no make_tree: nothing exists to read
     with pytest.raises(ValueError, match="span final is spent: no new flights on it"):
         ff.main(argv(tmp_path, "pybullet"))
     assert calls == [] and not (tmp_path / "o").exists()
@@ -973,3 +980,19 @@ def test_followup_gpusim_flies_the_12_finals_after_all_pybullet_rows(tmp_path, m
 def test_the_final_span_file_has_no_meta(tmp_path, monkeypatch):
     flown_bullet(tmp_path, monkeypatch)
     assert set(stored(tmp_path)) == {"rows"}
+
+
+def test_stamp_meta_refuses_a_file_of_another_span():
+    with pytest.raises(ValueError, match="the file is of span final"):
+        ff.stamp_meta({"span": "final"}, True, "followup", "pybullet", {"commit": "c"})
+    assert ff.stamp_meta({"span": "followup"}, True, "followup", "pybullet", {"commit": "c"}) == {
+        "span": "followup", "pybullet": {"commit": "c"}}
+
+
+def test_a_followup_file_is_refused_on_another_span(tmp_path, monkeypatch):
+    calls = followup_flown(tmp_path, monkeypatch)
+    before = (tmp_path / "o" / "FINAL.json").read_bytes()
+    del calls[:]
+    with pytest.raises(ValueError, match="the file is of span followup"):
+        ff.main(argv(tmp_path, "pybullet"))
+    assert calls == [] and (tmp_path / "o" / "FINAL.json").read_bytes() == before
