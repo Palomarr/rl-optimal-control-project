@@ -1831,3 +1831,12 @@ run instead of a 300-iteration test run.
 machine 1 about 1.4 later in its run). Peak GPU memory over the first 8 minutes: 26447 MiB (limit 36864).
 The launcher shuts the machine down at the end after waiting 1 hour for a `PULLED` file; no copy loop runs
 for this seed, so the files stay on the shut-down instance until one verified pull.
+
+### Spec section 14 freeze (2026-12-08)
+
+The user approved spec 14.3 to 14.11 on 2026-12-08 (recorded as 14.12). The freeze commit of 14.11 item 6
+is `a989e4e` (spec section 14, `data/planned-ranges.json` with the span 1440000–1440149, the two range
+tests). It was pushed to the fork `yikai`, branch `yikai-supermimic`, at 2026-12-09 01:41 UTC (2026-12-08
+20:41 EST); `git ls-remote` showed `a989e4ec2198` as the remote head. At that time no PyBullet flight of any
+rented run had been made, and no checkpoint had been flown on the span. What had been seen is listed in
+spec 14.3, 14.11 item 6 and 14.12 item 3.
