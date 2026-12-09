@@ -1,8 +1,36 @@
-# DreamNav: initial implementation results
+# DreamNav results
 
-The core prototype is implemented and trained. It includes PyBullet physics/PID, 32-ray local sensing, episode data generation, a GRU world model, CEM-MPC, PPO, matched evaluation, and video exports. The optional Transformer and memory/occlusion experiments are not implemented.
+## Training speed
 
-## Navigation
+The training benchmark asks whether a policy reaches the same navigation target with fewer simulator steps or less elapsed training time when it gets gradients from a small GRU. The approach follows SuperMimic's use of fresh simulator data and short differentiable model rollouts. DreamNav uses the imagined gradients as extra actor updates on top of simulator PPO. [SuperMimic paper](https://arxiv.org/abs/2610.28480)
+
+Both methods start from scratch and use the same PPO architecture, optimizer settings, layout seeds, and real transition budget. The assisted arm collects fresh transitions during PPO, fits the GRU from a bounded replay buffer, and updates the actor through five predicted steps rooted in real flight histories. The GRU is held fixed during each actor update. The imagined return scores progress, clearance, smoothness, and predicted collision risk within the current waypoint segment. All validation and test scores come from the physics simulator.
+
+The benchmark measures the first checkpoint with at least 80% mission success and at most 10% collisions on 10 validation courses. It checks that checkpoint, when one exists, and the final checkpoint on 30 separate test courses. Training time includes rollout collection, PPO, world-model fitting, and imagined actor updates. Validation, test evaluation, and checkpoint writes are outside that clock. The measured simulator is CPU PyBullet. A GPU-accelerated comparison would require moving the quadcopter task to a batched simulator and running both methods against the same backend. [Benchmark implementation](dreamnav/benchmark.py) · [Online training loop](dreamnav/imagination.py) · [MuJoCo Warp](https://mujoco.readthedocs.io/en/stable/mjwarp/index.html)
+
+### Measured learning speed
+
+With a cap of **65,536 simulator transitions per run**, GRU-assisted PPO reached the validation target in **three of three seeds**, compared with **one of three** for PPO. Checkpoints were evaluated every 8,192 simulator transitions.
+
+| Training seed | PPO first validation target | GRU-assisted PPO first validation target | PPO final test success | GRU-assisted PPO final test success |
+|---:|---:|---:|---:|---:|
+| 0 | Missed at cap (102.4 s) | 49,152 steps / 83.9 s | 0/30 | 26/30 |
+| 1 | Missed at cap (101.5 s) | 57,344 steps / 95.3 s | 12/30 | 29/30 |
+| 2 | 57,344 steps / 88.9 s | 40,960 steps / 68.0 s | 24/30 | 26/30 |
+
+For seed 2, where both methods reached the validation target, assistance used **29% fewer simulator transitions** and **24% less training time**. The early assisted checkpoint for that seed scored 23/30 on the separate test courses with four collisions. Only one of the three assisted first-target checkpoints also met both thresholds on the test split. The observed speed difference measures time to the validation target, and the learning curves show that early success can regress at the next checkpoint.
+
+At the full simulator budget, assisted PPO completed **81/90** test missions with **4 collisions**, versus **36/90** with **5 collisions** for PPO. These totals pool three independent training seeds evaluated on the same 30 layouts. The assisted arms took **110.2 s** on average at the full budget versus **101.8 s** for PPO, about **8% more training time**. The GRU improved policy quality at the same simulator budget in this experiment. The courses preserve a clear route, and the GPU-simulator comparison remains open.
+
+The bundled seed 0 policy completed test layout 2000000 in 9.3 simulated seconds without a collision when loaded through the demo command. [Demo instructions](README.md#quick-start)
+
+[Benchmark summary](runs/training-benchmark/summary.json) · [Learning curves](runs/training-benchmark/learning_curves.png) · [Checkpoint metrics CSV](runs/training-benchmark/learning_curves.csv)
+
+## Original navigation and forecasting experiments
+
+The original experiments cover PyBullet physics and PID, 32-ray local sensing, flight data generation, a GRU world model, CEM-MPC, PPO, matched evaluation, and annotated video exports.
+
+### Navigation
 
 One trained checkpoint per learned controller was evaluated on the same 30 held-out sparse courses, layout IDs 2000000–2000029. Each mission had three waypoints. Model and planner choices were checked on five validation courses before this final comparison.
 
@@ -16,7 +44,7 @@ Flight times are simulation time. Latencies are local measurements, exclude rend
 
 Evidence: [summary](runs/evaluation/summary.json), [episode-level CSV](runs/evaluation/episodes.csv), [comparison chart](runs/evaluation/comparison.png), [trajectories](runs/evaluation/trajectories.png).
 
-## Data and training
+### Data and training
 
 - World-model training: **200,056 transitions in 1,534 complete episodes**, including 495 terminal collision events. No external dataset.
 - Validation: **20,049 transitions in 148 episodes**, disjoint layouts.
@@ -29,7 +57,7 @@ The GRU's extra validation simulation data and collection time are reported sepa
 
 Evidence: [data manifest](data/flights/train/manifest.json), [GRU training record](runs/world/training.json), [PPO training record](runs/ppo/training.json), [loss curve](runs/world/loss.png).
 
-## Prediction quality
+### Prediction quality
 
 All horizons use the same 256 sampled test windows, with up to 32 steps of real-history warm-up. No prediction crosses a waypoint change. Persistence means holding the current observation constant.
 
@@ -44,7 +72,7 @@ One-step collision estimates over all 20,010 test transitions had **88.4% recall
 
 Evidence: [forecast metrics](runs/forecasts/forecast.json), [forecast comparison](runs/forecasts/forecast.png), [example rollout](runs/forecasts/forecast_example.png).
 
-## Verification and demonstrations
+### Verification and demonstrations
 
 The automated tests cover the Gymnasium interface, reproducible resets, hover/velocity/yaw control, collisions, LiDAR, waypoint target handling, time limits, independent simulator clients, split IDs, sequence boundaries, padding masks, angle wrapping, recurrent planning history, invalid-prediction fallback, and matched forecast populations.
 
@@ -56,8 +84,8 @@ The end-to-end smoke run exercised collection, GRU training, PPO training, check
 
 The videos were decoded and frames/plots inspected after export. See the [README](README.md) for launch and reproduction commands.
 
-## Limits and next experiments
+### Limits of the original benchmark
 
 These initial courses are intentionally forgiving: fixed room size and starting location, modest waypoint jitter, and a reserved collision-free tube along the waypoint route. The scripted controller also succeeds on every course. The result demonstrates a functioning learned-prediction control pipeline, **not superiority over PPO or general obstacle-avoidance reliability**.
 
-The next scientific step is a separate challenge set with obstacles blocking direct waypoint paths, varied room widths/start positions, and narrow passages, followed by multiple independent training seeds. More diverse on-policy world-model data and collision calibration should precede longer horizons or moving obstacles. Longer missions and denser layouts are exposed by CLI flags but were not benchmarked in this initial run.
+A separate challenge set with obstacles blocking direct waypoint paths, varied room widths and starts, and narrow passages would test generalization beyond the original benchmark. Longer missions and denser layouts are exposed by CLI flags. The original evaluation used the sparse three-waypoint scenario.

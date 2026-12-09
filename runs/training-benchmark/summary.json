@@ -1,0 +1,308 @@
+{
+  "protocol": {
+    "target_success": 0.8,
+    "target_collision": 0.1,
+    "target_split": "validation",
+    "validation_episodes": 10,
+    "test_episodes": 30,
+    "env_config": {
+      "physics_hz": 240,
+      "control_hz": 60,
+      "navigation_hz": 10,
+      "max_steps": 200,
+      "waypoints": 3,
+      "scenario": "sparse",
+      "max_speed_xy": 0.8,
+      "max_speed_z": 0.4,
+      "max_yaw_rate": 0.6,
+      "lidar_range": 5.0,
+      "goal_radius": 0.3,
+      "progress_weight": 5.0,
+      "collision_weight": 20.0,
+      "smoothness_weight": 0.03,
+      "clearance_weight": 0.1,
+      "clearance_distance": 0.3,
+      "time_cost": 0.01,
+      "goal_bonus": 5.0
+    },
+    "simulator_budget_per_arm": 65536,
+    "eval_every": 8192,
+    "n_envs": 4,
+    "ppo_rollout_steps": 256,
+    "training_seeds": [
+      0,
+      1,
+      2
+    ],
+    "imagined_horizon": 5,
+    "imagined_history_steps": 5,
+    "world_model_batches_per_update": 12,
+    "imagined_actor_batches_per_update": 4,
+    "world_model_warmup_simulator_transitions": 4096,
+    "simulator": "PyBullet CPU",
+    "torch_device": "cpu",
+    "torch_version": "2.15.0",
+    "os": "macOS-26.7.1-arm64-arm-64bit",
+    "timing": "Includes initialization, simulator rollouts, PPO, GRU fitting and imagined updates; excludes evaluation, plots and checkpoint writes."
+  },
+  "arms": [
+    {
+      "method": "ppo",
+      "seed": 0,
+      "first_validation_target": null,
+      "final_validation": {
+        "method": "ppo",
+        "seed": 0,
+        "simulator_transitions": 65536,
+        "training_seconds": 102.41418812423944,
+        "simulator_seconds": 89.02294820663519,
+        "ppo_seconds": 9.401079001603648,
+        "world_model_seconds": 0.0,
+        "imagined_actor_seconds": 0.0,
+        "imagined_transitions": 0,
+        "world_model_batches": 0,
+        "latest_world_model_training_loss": null,
+        "success_rate": 0.0,
+        "collision_rate": 0.2,
+        "mean_waypoints": 1.9,
+        "mean_return": 25.8201370994954
+      },
+      "held_out_test_at_target": null,
+      "held_out_test_final": {
+        "success_rate": 0.0,
+        "collision_rate": 0.03333333333333333,
+        "mean_waypoints": 1.9666666666666666,
+        "mean_return": 28.851297026798367
+      }
+    },
+    {
+      "method": "gru_assisted",
+      "seed": 0,
+      "first_validation_target": {
+        "method": "gru_assisted",
+        "seed": 0,
+        "simulator_transitions": 49152,
+        "training_seconds": 83.87210087408312,
+        "simulator_seconds": 68.49652266083285,
+        "ppo_seconds": 7.211072957608849,
+        "world_model_seconds": 4.46373975276947,
+        "imagined_actor_seconds": 0.8661929566878825,
+        "imagined_transitions": 54225,
+        "world_model_batches": 540,
+        "latest_world_model_training_loss": 0.6192414164543152,
+        "success_rate": 0.8,
+        "collision_rate": 0.1,
+        "mean_waypoints": 2.7,
+        "mean_return": 40.8093763685267
+      },
+      "final_validation": {
+        "method": "gru_assisted",
+        "seed": 0,
+        "simulator_transitions": 65536,
+        "training_seconds": 112.31747374893166,
+        "simulator_seconds": 91.79097676859237,
+        "ppo_seconds": 9.60595362400636,
+        "world_model_seconds": 6.058344419114292,
+        "imagined_actor_seconds": 1.1661484555806965,
+        "imagined_transitions": 72125,
+        "world_model_batches": 732,
+        "latest_world_model_training_loss": 0.5188196301460266,
+        "success_rate": 0.7,
+        "collision_rate": 0.2,
+        "mean_waypoints": 2.4,
+        "mean_return": 35.12724068093242
+      },
+      "held_out_test_at_target": {
+        "success_rate": 0.7666666666666667,
+        "collision_rate": 0.1,
+        "mean_waypoints": 2.6,
+        "mean_return": 39.28242127005258
+      },
+      "held_out_test_final": {
+        "success_rate": 0.8666666666666667,
+        "collision_rate": 0.06666666666666667,
+        "mean_waypoints": 2.7666666666666666,
+        "mean_return": 43.29362636049475
+      }
+    },
+    {
+      "method": "gru_assisted",
+      "seed": 1,
+      "first_validation_target": {
+        "method": "gru_assisted",
+        "seed": 1,
+        "simulator_transitions": 57344,
+        "training_seconds": 95.30479679210111,
+        "simulator_seconds": 78.58016091701575,
+        "ppo_seconds": 8.134129251120612,
+        "world_model_seconds": 4.997543122153729,
+        "imagined_actor_seconds": 0.963732376229018,
+        "imagined_transitions": 62920,
+        "world_model_batches": 636,
+        "latest_world_model_training_loss": 0.6232622861862183,
+        "success_rate": 0.9,
+        "collision_rate": 0.0,
+        "mean_waypoints": 2.9,
+        "mean_return": 45.97184151448754
+      },
+      "final_validation": {
+        "method": "gru_assisted",
+        "seed": 1,
+        "simulator_transitions": 65536,
+        "training_seconds": 109.08627591701224,
+        "simulator_seconds": 89.95074226288125,
+        "ppo_seconds": 9.281457708915696,
+        "world_model_seconds": 5.749235330149531,
+        "imagined_actor_seconds": 1.105249292217195,
+        "imagined_transitions": 71725,
+        "world_model_batches": 732,
+        "latest_world_model_training_loss": 0.5401403307914734,
+        "success_rate": 1.0,
+        "collision_rate": 0.0,
+        "mean_waypoints": 3.0,
+        "mean_return": 47.74169237432086
+      },
+      "held_out_test_at_target": {
+        "success_rate": 0.8333333333333334,
+        "collision_rate": 0.03333333333333333,
+        "mean_waypoints": 2.8333333333333335,
+        "mean_return": 44.8068944015481
+      },
+      "held_out_test_final": {
+        "success_rate": 0.9666666666666667,
+        "collision_rate": 0.0,
+        "mean_waypoints": 2.9,
+        "mean_return": 46.390391387211785
+      }
+    },
+    {
+      "method": "ppo",
+      "seed": 1,
+      "first_validation_target": null,
+      "final_validation": {
+        "method": "ppo",
+        "seed": 1,
+        "simulator_transitions": 65536,
+        "training_seconds": 101.52988625038415,
+        "simulator_seconds": 89.34801657823846,
+        "ppo_seconds": 9.275714710354805,
+        "world_model_seconds": 0.0,
+        "imagined_actor_seconds": 0.0,
+        "imagined_transitions": 0,
+        "world_model_batches": 0,
+        "latest_world_model_training_loss": null,
+        "success_rate": 0.1,
+        "collision_rate": 0.1,
+        "mean_waypoints": 1.5,
+        "mean_return": 22.228925366631266
+      },
+      "held_out_test_at_target": null,
+      "held_out_test_final": {
+        "success_rate": 0.4,
+        "collision_rate": 0.03333333333333333,
+        "mean_waypoints": 2.1,
+        "mean_return": 32.74806702827868
+      }
+    },
+    {
+      "method": "ppo",
+      "seed": 2,
+      "first_validation_target": {
+        "method": "ppo",
+        "seed": 2,
+        "simulator_transitions": 57344,
+        "training_seconds": 88.86641070921905,
+        "simulator_seconds": 78.2905920476187,
+        "ppo_seconds": 8.05558567168191,
+        "world_model_seconds": 0.0,
+        "imagined_actor_seconds": 0.0,
+        "imagined_transitions": 0,
+        "world_model_batches": 0,
+        "latest_world_model_training_loss": null,
+        "success_rate": 0.8,
+        "collision_rate": 0.0,
+        "mean_waypoints": 2.5,
+        "mean_return": 39.474361818354126
+      },
+      "final_validation": {
+        "method": "ppo",
+        "seed": 2,
+        "simulator_transitions": 65536,
+        "training_seconds": 101.60371925029904,
+        "simulator_seconds": 89.52032622275874,
+        "ppo_seconds": 9.207280004629865,
+        "world_model_seconds": 0.0,
+        "imagined_actor_seconds": 0.0,
+        "imagined_transitions": 0,
+        "world_model_batches": 0,
+        "latest_world_model_training_loss": null,
+        "success_rate": 0.7,
+        "collision_rate": 0.2,
+        "mean_waypoints": 2.5,
+        "mean_return": 36.262612507623324
+      },
+      "held_out_test_at_target": {
+        "success_rate": 0.8666666666666667,
+        "collision_rate": 0.06666666666666667,
+        "mean_waypoints": 2.7666666666666666,
+        "mean_return": 42.75609791113695
+      },
+      "held_out_test_final": {
+        "success_rate": 0.8,
+        "collision_rate": 0.1,
+        "mean_waypoints": 2.6,
+        "mean_return": 39.6634818377807
+      }
+    },
+    {
+      "method": "gru_assisted",
+      "seed": 2,
+      "first_validation_target": {
+        "method": "gru_assisted",
+        "seed": 2,
+        "simulator_transitions": 40960,
+        "training_seconds": 67.95503266574815,
+        "simulator_seconds": 56.09311010199599,
+        "ppo_seconds": 5.801003459608182,
+        "world_model_seconds": 3.4987532552331686,
+        "imagined_actor_seconds": 0.6744275032542646,
+        "imagined_transitions": 44295,
+        "world_model_batches": 444,
+        "latest_world_model_training_loss": 0.6501458883285522,
+        "success_rate": 0.9,
+        "collision_rate": 0.1,
+        "mean_waypoints": 2.9,
+        "mean_return": 44.61353359969952
+      },
+      "final_validation": {
+        "method": "gru_assisted",
+        "seed": 2,
+        "simulator_transitions": 65536,
+        "training_seconds": 109.26457474869676,
+        "simulator_seconds": 90.11671502515674,
+        "ppo_seconds": 9.260920375818387,
+        "world_model_seconds": 5.772965297102928,
+        "imagined_actor_seconds": 1.1045944180805236,
+        "imagined_transitions": 71185,
+        "world_model_batches": 732,
+        "latest_world_model_training_loss": 0.43240809440612793,
+        "success_rate": 0.7,
+        "collision_rate": 0.1,
+        "mean_waypoints": 2.1,
+        "mean_return": 30.57834000097389
+      },
+      "held_out_test_at_target": {
+        "success_rate": 0.7666666666666667,
+        "collision_rate": 0.13333333333333333,
+        "mean_waypoints": 2.7333333333333334,
+        "mean_return": 42.035605645270714
+      },
+      "held_out_test_final": {
+        "success_rate": 0.8666666666666667,
+        "collision_rate": 0.06666666666666667,
+        "mean_waypoints": 2.7333333333333334,
+        "mean_return": 42.573302839907846
+      }
+    }
+  ]
+}

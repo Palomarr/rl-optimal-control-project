@@ -18,6 +18,12 @@ runs/*
 !runs/demo/
 !runs/demo-mpc/
 !runs/demo-ppo/
+!runs/training-benchmark/
+runs/training-benchmark/*
+!runs/training-benchmark/learning_curves.csv
+!runs/training-benchmark/learning_curves.png
+!runs/training-benchmark/summary.json
+!runs/training-benchmark/gru-assisted-seed-0/
 dist/
 build/
 tmp/pdfs/
