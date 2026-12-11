@@ -2138,3 +2138,14 @@ The checks below stand in for the smoke.
   `sbatch --time=32:00:00 scripts/p12r/hpc/train.sbatch mlp 1 75000 $R/clu-mlp-s1-nosucc nosucc` → job
   **73542**; `sbatch --time=32:00:00 scripts/p12r/hpc/train.sbatch mlp 2 75000 $R/clu-mlp-s2-nosucc nosucc`
   → job **73543**. Start times and the first output lines (`commit=`, `TRAIN variant=`) not yet read.
+- **Cluster nodes did not come up; no training started.** `sacct -D -X` (the user typed, about 13:53 EST;
+  times UTC): from 18:06 to 18:52 each job was given a node 12 times (`b-19-105`, `b-19-4`, `b-19-5`,
+  `b-19-16`, `b-19-111`, `b-19-42`, `b-19-3`, `b-19-27`, `b-19-35`, `b-19-8`, `b-19-28`, `b-19-37`,
+  `b-19-36`, `b-19-34`, `b-19-51`, `b-19-29`, `b-19-22`), sat in `CF` for 1:14 to 1:58 and was `REQUEUED`,
+  one attempt about every 4 minutes. No `p12r-train-73542.out` or `-73543.out` in `p12r-repo` and no
+  `clu-mlp-s1-nosucc` or `clu-mlp-s2-nosucc` folder under `runs`, so neither run has launched.
+- **The failed attempts are charged.** `sshare` at about 14:00 EST: `gres/gpu=13779` (13739 at 12:30),
+  `cpu=189636` (187887): 40 GPU-minutes used with no training, **70.35 GPU-hours left**; the loop costs
+  about 0.45 GPU-hours per hour. Claude advised `scontrol hold 73542,73543` (a hold keeps the submission;
+  a later `scontrol release` is not a second launch). Whether the hold was applied was not reported when
+  this was written.
