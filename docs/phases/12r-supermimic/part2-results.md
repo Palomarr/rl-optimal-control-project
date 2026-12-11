@@ -2103,3 +2103,29 @@ The checks below stand in for the smoke.
   they stop if that session or the PC stops and can be started again (`~/p12r-cloud/pull.sh K`). Their logs
   `~/p12r-cloud/pull-sK.log` begin with lines of earlier runs.
 - No course of 1450000–1450149 has been flown.
+
+### Replication: first day of the runs and the cluster reading (2026-12-11)
+
+- **Check 0, console side.** The AutoDL console has no power-on field. Its spending page (read by Claude in
+  the user's browser, shown in the PC's time zone) has a first charge for the machine of 0.50 yuan at
+  2026-12-11 12:59:59 Beijing time: 183 seconds at 9.84 yuan per hour, so billing began at about 12:56:56,
+  2 seconds from the ledger's 12:56:54. The balance after that charge was 93.86 yuan (about 9.5 hours); the
+  user was told at 00:25 EST. The machine was still running at 00:56 Beijing time on 2026-12-12; the balance
+  was not read again by Claude.
+- **Old folders on the machine.** On the user's instruction, `rent-mlp-s2-nosucc` (5.1 GB; the local copy
+  equal by `rsync -c`, `shutdown.txt` copied first) and `chk2-gru-c0` to `chk2-gru-c2` were deleted at about
+  13:20 Beijing time. 42 GB free afterwards.
+- **Copies stopped for about 11 hours.** The PC shut down; the three pull loops ended with the local copies
+  at about iteration 1600 (about 00:40 EST). Restarted at 11:58 EST on 2026-12-11; within a minute each local
+  folder held `ckpt-000000` to `ckpt-032000`. The runs were not affected.
+- **Progress** at 2026-12-12 01:01 Beijing time (12:01 EST on 12-11): iterations 32310, 33060, 33100 for
+  seeds 0, 1, 2; about 1.30 seconds per iteration; expected end about 16:15 Beijing time on 12-12.
+- **Cluster reading** (the user typed, 2026-12-11 about 12:30 EST, `sshare -U -u $USER -n -P -o GrpTRESRaw`,
+  account `rob_gy_6323-2026fa`): `gres/gpu=13739` of 18000 GPU-minutes, so **71.0 GPU-hours left**;
+  `cpu=187887` of 360000 CPU-minutes, 172113 left. `sacct`: 72152 `p12r-fly` 00:06:50; 72160, 72300, 72302,
+  72301 `p12r-gpu` 00:18:12, 00:14:42, 00:17:38, 00:23:13 (1.23 GPU-hours), all COMPLETED. Since the
+  2026-12-07 reading (13437) the account used 302 GPU-minutes.
+- **Rule on the reading** (plan, 15.16 item 4): 71.0 is at least 64, so the rule allows both cluster runs.
+  Two 32-hour limits reserve 64 GPU-hours and 46080 CPU-minutes, which leaves 7.0 GPU-hours for the five
+  scoring jobs (limit 0.75 hours each) and the GPU-simulator job. No cluster run had been submitted when
+  this was written.
