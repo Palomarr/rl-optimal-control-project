@@ -2169,3 +2169,13 @@ The checks below stand in for the smoke.
   was reported and nothing trained. Reading after the cancel: `gres/gpu=13787` = 70.22 GPU-hours left (2
   GPU-minutes for the two attempts). Seed 2 was not submitted. Nothing is queued. Next submission waits for
   a job of any user on this partition with a start time after 19:18 on the cluster clock.
+- **Third attempt: `clu-mlp-s1-nosucc` launched** (the user typed, 2026-12-11, cluster clock). Three jobs of
+  other users had started at 21:31 to 21:35. Reading before the submission: `gres/gpu=13787` = 70.22
+  GPU-hours left (rule of 15.16 item 4 allows both runs). Same line as above for seed 1 → job **73906**.
+  First boot (`b-19-125`, `StartTime` 21:43:35) failed (`Restarts=1`); the second started on `b-19-25` at
+  **21:50:04** and was `RUNNING` 15:44 later. This is the first launch of the run. First lines of
+  `p12r-train-73906.out`: `TRAIN arm=mlp seed=1 N=75000 out=/scratch/ys4035/p12r/runs/clu-mlp-s1-nosucc
+  limit=1-08:00:00 wall_limit_s=113400 commit=39dfbc27f256ff2884e3af0bd214694c3cddc780`, `TRAIN
+  variant=nosucc flags=--no-success-term`, `TRAIN gpu NVIDIA A100-SXM4-40GB`, `TRAIN progress before: 0`.
+- **`clu-mlp-s2-nosucc` submitted** right after, same line for seed 2 → job **73934**. Start time and first
+  output lines not yet read.
