@@ -1210,9 +1210,9 @@ def train_ppo_gpu(seed, max_transitions, out, train_ids, score_ids, s_save_trans
 
 ### T18: Results, gates, merge, handoff (Claude)
 
-- [ ] `part2-results.md`: method-vs-paper table (every row of spec §3.1 with its realised value, E1–E14
+- [x] `part2-results.md`: method-vs-paper table (every row of spec §3.1 with its realised value, E1–E14
   disclosed), N and the budget arithmetic, every §5 metric (gp, success and collision rate, sim transitions,
   `wall_s`, imagined transitions, the 7-step WM error from `wm_heldout.json`), the four predictions with their numbers, takeovers, 4–5 figures at most.
-- [ ] Full gates: suite, ruff, `tools/port-guard.py`, env golden, Part 1 gpusim gates re-run (fp32 + fp64).
+- [x] Full gates: suite, ruff, `tools/port-guard.py`, env golden, Part 1 gpusim gates re-run (fp32 + fp64).
 - [ ] Merge to local `main`, push to `yikai` only, update handoff docs and the phase memory; delete
   `.claude/continuation.md`, `.claude/upstream-semantics.md`, `.claude/upstream-condensed.md`.

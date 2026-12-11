@@ -1475,7 +1475,7 @@ again below the errata table.
 |---|---|---|---|---|
 | C1 | Network | MLP (256, 128) → 1, input not normalised | `build_mlp(53, (256, 128), 1)` (`nets.py:75–77`, `runner.py:52`), no input normalisation. Input 53 = rep 15 + body-frame subgoal 3 + lidar 32 + goal-index one-hot 3 (`imagine.py:83–85`). The one-hot and the body frame are not in spec C1 (E10, E14) | TASK (T6); one-hot: ours, disclosed |
 | C2 | Target | GAE with soft dones, λ = 0.95, current critic under `no_grad`, no target net | `gae_returns(γ 0.99, λ 0.95)` on termination probabilities, under `no_grad` (`policy_learner.py:10–24`, `:70–76`) | identical |
-| C3 | Clamp | v_max = 10, max side only, on the bootstrap and the GAE targets | `V_MAX = 560.0` (`policy_learner.py:7`), max side only, on the bootstrap (`:64`) and the targets (`:76`). As the spec discloses, a realistic V is about 65, so the clamp is not expected to bind. Whether it ever bound in the 9 runs: PENDING (after T16/T17) | TASK |
+| C3 | Clamp | v_max = 10, max side only, on the bootstrap and the GAE targets | `V_MAX = 560.0` (`policy_learner.py:7`), max side only, on the bootstrap (`:64`) and the targets (`:76`). As the spec discloses, a realistic V is about 65, so the clamp is not expected to bind. Whether it ever bound in the six S runs: not logged per sample. The logged `Policy/return` (one value every 10 iterations) peaks at 13.9 to 21.0 across the six runs, far below 560 | TASK |
 | C4 | Fit | 5 epochs × 4 minibatches over H·B samples, one permutation reused, Muon + Adam (0.9, 0.999), lr 2e-4, clip norm 1.0 | One permutation from a CPU generator, remainder dropped, 5 × 4 steps (`policy_learner.py:79–84`); `build_optimizers([critic], 2e-4)` (`policy_learner.py:39`), clip norm 1.0 (`:84`) | identical |
 
 **Reward, termination and resets**
@@ -1514,10 +1514,10 @@ Line numbers in the last column are lines of this file at 29b57e7.
 | E9 | R4 success | Success = clip end, collision = termination, time-out bootstraps from `V[bin]` | `ReturnSampler.record` / `_returns` (`reset_sampler.py:80–107`); pinned by the 19 (now 25) sampler tests and the mutation batteries (32/32, then 12/12 after A15). The three branches were not re-read line by line for this draft | T10, l. 158–177; l. 642–646 |
 | E10 | Critic "state" | 15-d rep; width 53 | `build_mlp(53, …)` (`nets.py:75–77`) | code |
 | E11 | Run length | One common N from the 250 GPU-h rule; calendar check; never changed during T16 | N = 75000, G(N) = 248.2 GPU-h; `wall_h` 41.3 h at C = 9; C ≥ 9 confirmed when all nine started together | T14, l. 455–466; T16, l. 729 |
-| E12 | Resume | Added; bit-identical on CPU | CPU: pinned by `test_resume_bit_identical` / `test_resume_from_periodic_save`. CUDA: resumed run bit-identical to an uninterrupted one on the 4090 and on the A100 (`cuda_checks`). Smoke 3 (kill at 1000, resume at 1001, reach 3000, no gap, no duplicate): pass. Limit: two A100 nodes are not bit-identical to each other. Whether any of the 9 runs resubmitted: PENDING (after T16) | T13, l. 356–358; T14, l. 468–469; l. 675–677, 692–695 |
+| E12 | Resume | Added; bit-identical on CPU | CPU: pinned by `test_resume_bit_identical` / `test_resume_from_periodic_save`. CUDA: resumed run bit-identical to an uninterrupted one on the 4090 and on the A100 (`cuda_checks`). Smoke 3 (kill at 1000, resume at 1001, reach 3000, no gap, no duplicate): pass. Limit: two A100 nodes are not bit-identical to each other. None of the 9 runs was resubmitted or restarted: `sacct` shows one COMPLETED job per run, and each S log has `TRAIN progress before: 0` once and iterations in unbroken order (T16 results) | T13, l. 356–358; T14, l. 468–469; l. 675–677, 692–695 |
 | E13 | `p_succ` leg gate | `p_succ · (goal_index ≥ 2)` | `imagine.py:107–108` | code; T7 |
 | E14 | Critic subgoal frame and goal index | Body-frame subgoal + one-hot of `goal_index.clamp(max=2)` | `imagine.py:74`, `:83–85`. The one-hot is an addition to the paper's critic input | code |
-| D1 | Task setting | Keep the challenge + subgoal task and the 0.90 threshold; add report-only 0.95; 12-11 shows smoke 1 | Task unchanged. Smoke 1b numbers for the presentation: launch gate mean gp 0.9582 (PyBullet) / 0.9901 (GPU sim), difference 0.0320 (limit 0.05), outcomes agree on 42 of 50. Threshold results: PENDING (after T17) | l. 689–691, 715 |
+| D1 | Task setting | Keep the challenge + subgoal task and the 0.90 threshold; add report-only 0.95; 12-11 shows smoke 1 | Task unchanged. Smoke 1b numbers for the presentation: launch gate mean gp 0.9582 (PyBullet) / 0.9901 (GPU sim), difference 0.0320 (limit 0.05), outcomes agree on 42 of 50. Threshold results (step 8, median transitions to the crossing in the GPU simulator): 0.90, S-mlp 1.23 M against P-gpu 2.46 M (prediction 3 PASS); 0.95, report only, S-mlp 8.20 M against P-gpu 2.87 M. With the success term removed (follow-up, rented runs) the 0.90 median is 0.82 M | l. 689–691, 715 |
 
 ### Where the code differs from the spec's "Ours" column
 
@@ -1572,8 +1572,10 @@ N = 320000 about 1058 GPU-h. Per run with the 1.15 margin: S-mlp 31.95 h, S-gru 
 - Sim transitions per run: 75 000 × 4096 = 307 200 000, of the paper's 320 000 × 4096 = 1 310 720 000
   (1.31B) = 23.4 %. P-gpu: 3125 rollouts × 98 304 = 307 200 000, the same count.
 - Actor updates: 0.4 per iteration, about 30 000 against the paper's about 128 000; the smokes gave 1194 in
-  3000 iterations. Exact count per run: PENDING (after T16).
-- Imagined steps per run: 131 072 per round; total PENDING (after T16).
+  3000 iterations. Count per run: 29 997 rounds in each of the six S runs (imagined total divided by
+  131 072; the last log line, iteration 74 990, reads `rounds` 29 994).
+- Imagined steps per run: 131 072 per round; total 3 931 766 784 in each of the six S runs (`meta.json` of
+  `ckpt-074999`), 12.8 times the 307 200 000 simulator transitions.
 
 **GPU-hour ledger (allocation: `gres/gpu=18000` GPU-min = 300 A100-hours).**
 
@@ -1592,24 +1594,26 @@ N = 320000 about 1058 GPU-h. Per run with the 1.15 margin: S-mlp 31.95 h, S-gru 
 | P-gpu early-snapshot re-runs: jobs 60385 (42:00), 60386 (43:08), 60387 (45:00, timeout) | 2.17 | recorded |
 | P-gpu early-snapshot re-runs: job 60633 (seed 2 resume, limit 20:00) | NOT FOUND (elapsed not recorded; at most 0.33) | |
 | Job 60637 (cancelled after 14 s) | under 0.01 | recorded |
-| Run-sheet steps 2, 3 and 7 (limits: 30 min, 6 × 45 min, 30 min) | at most 5.5; actual PENDING (after T17) | estimate |
+| Run-sheet steps 2, 3 and 7 (limits: 30 min, 6 × 45 min, 30 min) | step 3: 2.95 (five jobs 2.46 + job 63604 at 00:29:12 = 0.49); steps 2 and 7: elapsed NOT READ, at most 0.5 each | step 3 measured |
 | Reading on 2026-12-07 (`sshare -n -P -o GrpTRESRaw`, user `ys4035`; job 63604 running or just ended) | 223.95 used (`gres/gpu=13437` of 18000 GPU-min); **76.05 left**. Also `cpu=173197` of 360000 CPU-min used, 186803 left (GPU jobs ask for 12 CPUs, `fly_cpu.sbatch` for 24) | measured |
 | Sum of the rows above at that time (6.97 + 210.24 + at most 2.50 + step 2 at most 0.50 + step 3: 2.46 + at most 0.75) | at most 223.42; the reading is 0.53 higher, difference not explained | computed here |
-| Total used at the end (`sshare` / `sacctmgr` reading) | PENDING (after T17) | |
+| Total used at the end (`sshare` / `sacctmgr` reading) | NOT READ. After the 2026-12-07 reading the GPU jobs were 63788 (2.85), 63795 (step 7, at most 0.5), and on 2026-12-10 the follow-up jobs 72160 and 72300 to 72302 (elapsed not read) | |
 
 Headroom arithmetic: 293.0 − 258 = 35.0 GPU-h if every run used its whole limit; 293.0 − 248.2 = 44.8 at the
 expected use; the early-snapshot re-runs (2.17 to 2.50) and steps 2, 3, 7 (at most 5.5) come out of that.
 Selection flights, the PyBullet final test and the report tool run on the CPU partition and cost no GPU-hours.
 
 **Calendar.** `wall_h = 1.25 · max(33.02, 248.2 / min(C, 9))` = 41.3 h at C = 9. All nine started together on
-2026-12-06 at 09:28 cluster time (C ≥ 9). Deadline for T16: the end of 2026-12-15. Actual end: PENDING
-(after T16).
+2026-12-06 at 09:28 cluster time (C ≥ 9). Deadline for T16: the end of 2026-12-15. Actual end: 2026-12-07, about 14:55 cluster time
+(the longest run, `gru-s0`, 1-05:26:58 after the common start), about 29.5 h against the 41.3 h planned.
 
 ### Open cells in this draft
 
 - NOT FOUND: elapsed time of job 60633.
-- PENDING (after T16/T17): elapsed times and resubmits of seven runs; rounds and imagined steps per run;
-  whether the value clamp ever bound; GPU-hours of steps 2, 3, 7; the final budget reading; D1's thresholds.
+- Closed 2026-12-10 from the T16/T17 results and the local `log.jsonl` / `meta.json` files: elapsed times and
+  resubmits, rounds and imagined steps per run, D1's thresholds, step 3's GPU-hours.
+- NOT READ: elapsed times of steps 2 and 7 and of the 2026-12-10 follow-up GPU jobs; the final budget reading.
+- Not logged: whether the value clamp bound on any single sample (the logged mean return never came near it).
 - Not re-read for this draft: the three E9 branches in `reset_sampler.py` (cited by test results only).
 
 ### Rented machine: cluster reference
@@ -1875,3 +1879,129 @@ stands in for it:
    `launch_gate.fly_course` on the rented saves.
 
 The first real flight on the span 1440000–1440149 is therefore the test itself.
+
+## Follow-up final test (spec section 14; cluster jobs of 2026-12-10 on 1d49fe2)
+
+Three full-length S-mlp runs with the success term removed (`S-mlp-nosucc`, seeds 0 to 2, 75 000 iterations,
+trained on rented A100s; see the "Rented machine" sections) were tested against the frozen plan of spec
+section 14. The span 1440000–1440149 was flown once and is spent. All numbers below are the tool's
+(`final_part2.py`, job 72303); the local file `runs/phase12r/part2-small/final14/followup-rows.json` is a
+hand transcription of the tallies (goal progress to 4 decimals). The cluster's `FINAL-followup.json`,
+`followup.json` and the job output files have not been copied to the PC.
+
+**Pre-test on C (selection courses 1350000–1350049, local).** Every flown rented save from iteration 4000 on
+scores 45 to 50 of 50; the finals score 50, 49, 50. The original S-mlp finals scored 0 to 3 of 50. The test
+plan was not changed after these numbers.
+
+**Jobs.** F1 selection flights 72145–72147 (`FLY exit=0` each; picks: final `074999` for all seeds,
+best_on_c `008000` / `012000` / `004000`, median_of_last3 `068000` for all). F3 PyBullet flights 72152
+(`pybullet rows 24/24`). F4 GPU-simulator flights 72160 (`gpusim rows 12/12`). Snapshot scoring 72300–72302
+(`SNAPS scored 18` each). F5 report 72303 (`FLY exit=0`).
+
+**Successes out of 150, PyBullet (mean goal progress in brackets).**
+
+| Run | final | best_on_c | median_of_last3 | final, GPU simulator |
+|---|---|---|---|---|
+| S-mlp-nosucc s0 | 148 (0.9966) | 149 (0.9963) | 148 (0.9947) | 148 (0.9983) |
+| S-mlp-nosucc s1 | 146 (0.9879) | 148 (0.9995) | 144 (0.9985) | 148 (0.9959) |
+| S-mlp-nosucc s2 | 147 (0.9943) | 150 (1.0000) | 150 (1.0000) | 148 (0.9996) |
+| S-mlp s0 (control) | 0 (0.9002) | 48 (0.9483) | 2 (0.8830) | 0 (0.8870) |
+| S-mlp s1 (control) | 0 (0.8179) | 133 (0.9895) | 5 (0.8887) | 0 (0.8192) |
+| S-mlp s2 (control) | 9 (0.8877) | 42 (0.9732) | 0 (0.8994) | 8 (0.8874) |
+| P-gpu s0 / s1 / s2 | 140 (0.9736) / 135 (0.9273) / 141 (0.9699) | – | – | 130 (0.9257) / 133 (0.9395) / 136 (0.9501) |
+| P-sim s0 / s1 / s2 | 138 (0.9602) / 141 (0.9721) / 138 (0.9614) | – | – | 136 (0.9487) / 136 (0.9634) / 135 (0.9454) |
+
+**Outcomes of the 450 final-save flights in PyBullet** (parked = timeout with goal progress at or above 0.90,
+counted as a failure):
+
+| Arm | success | parked | collision | other timeout |
+|---|---|---|---|---|
+| S-mlp-nosucc | 441 | 3 | 4 | 2 |
+| S-mlp (control) | 9 | 364 | 4 | 73 |
+| P-gpu | 416 | 0 | 34 | 0 |
+| P-sim | 417 | 2 | 26 | 5 |
+
+**Verdicts (from the tool).**
+
+| Criterion | Three seeds | Seeds 1 and 2 only |
+|---|---|---|
+| F1: final within 15 of 150 of best_on_c on at least 2 of 3 seeds | PASS (differences 1, 2, 3) | PASS |
+| F2: finals total at least 360 of 450, no seed under 100 | PASS (441; lowest seed 146) | PASS (293 of 300) |
+| F3: total within 45 of P-gpu | PASS (+25 against 416; paired 95 % interval +11.8 to +38.2) | PASS (+17) |
+
+- Control: the original S-mlp finals score 9 of 450, read by the tool as `collapse repeated`, so the new
+  courses are not easier than the first final-test span.
+- `depends-on-seed-0`: False. Seed 0 was the seed of the variant N diagnostic.
+- Sim-to-sim: all 12 GAP lines PASS.
+- Curves, transitions to 0.90 goal progress in the GPU simulator: 823 296 / 1 232 896 / 823 296 (median
+  823 296; P-gpu 2 461 696). Wall-clock 285 / 421 / 397 s on the rented machines; not compared with the
+  cluster arms, which ran on other hardware.
+
+**Limits.** The fix was chosen after the first final test had been seen; the plan of section 14 was frozen
+and pushed (`a989e4e`) before any rented save was flown in PyBullet. The rented runs trained on different
+machines from the nine cluster runs. Three seeds.
+
+## T18: spec section 5 metrics
+
+Final saves, first final test (courses 1430000–1430149, PyBullet, 150 flights per run), with the training
+cost of each run. Imagined transitions and the world-model error exist only for the S arms.
+
+| Run | gp | success | collision | sim transitions | training `wall_s` | imagined transitions | WM 7-step RMS: root_pos / root_ori / int_yaw / drpy |
+|---|---|---|---|---|---|---|---|
+| S-mlp s0 | 0.9013 | 1 | 0 | 307 200 000 | 91 043 | 3 931 766 784 | 0.00297 / 0.00303 / 0.02845 / 0.00302 |
+| S-mlp s1 | 0.8146 | 0 | 1 | 307 200 000 | 87 644 | 3 931 766 784 | 0.00259 / 0.00271 / 0.03487 / 0.00226 |
+| S-mlp s2 | 0.8715 | 9 | 2 | 307 200 000 | 91 071 | 3 931 766 784 | 0.00221 / 0.00214 / 0.02382 / 0.00200 |
+| S-gru s0 | 0.9051 | 1 | 1 | 307 200 000 | 97 809 | 3 931 766 784 | 0.00296 / 0.00281 / 0.01847 / 0.00266 |
+| S-gru s1 | 0.8812 | 0 | 1 | 307 200 000 | 93 774 | 3 931 766 784 | 0.00321 / 0.00272 / 0.02680 / 0.00254 |
+| S-gru s2 | 0.9018 | 0 | 0 | 307 200 000 | 94 601 | 3 931 766 784 | 0.00280 / 0.00271 / 0.01942 / 0.00236 |
+| P-gpu s0 | 0.9178 | 129 | 21 | 307 200 000 | job elapsed 13:54:42 | – | – |
+| P-gpu s1 | 0.9411 | 136 | 14 | 307 200 000 | job elapsed 14:04:14 | – | – |
+| P-gpu s2 | 0.9624 | 141 | 9 | 307 200 000 | job elapsed 14:23:46 | – | – |
+| P-sim s0 | 0.9650 | 139 | 10 | phase 12 saves | – | – | – |
+| P-sim s1 | 0.9686 | 140 | 6 | phase 12 saves | – | – | – |
+| P-sim s2 | 0.9508 | 136 | 10 | phase 12 saves | – | – | – |
+
+Sources: `runs/phase12r/part2-small/final/FINAL.json` (gp and outcomes), `meta.json` and `wm_heldout.json`
+of each `ckpt-074999` (`wall_s`, imagined, `rms_step7`), `sacct` elapsed for P-gpu (its `wall_s` was not
+copied to the PC). The S `wall_s` is the runner's training clock: collection plus training rounds, without the in-job scoring of saves (`runner.py:200-207`). Every flight of an S
+final that is neither a success nor a collision is a timeout (139 to 150 per run). The same metrics for the
+follow-up runs are in the section above; transitions and wall-clock to the 0.90 and 0.95 crossings are in
+step 8.
+
+## T18: predictions
+
+| Prediction (spec 6) | Result | Where |
+|---|---|---|
+| 1. Analytic observation | folded into the Part 1 gate (E3, E5): pass | `part1-results.md` |
+| 2. No collapse (gp) | PASS, 2 of 3 seeds within 0.10 | step 8 |
+| 3. Sample efficiency at 0.90 (gp) | PASS, S-mlp median 1.23 M against P-gpu 2.46 M; FAIL at the report-only 0.95 | step 8 |
+| 4. GRU vs MLP (gp) | PASS, +0.0304 | step 8 |
+| 5. Sim-to-sim gap | PASS, largest difference 0.0318 | steps 7 and 8 |
+
+Predictions 2 to 4 are on mean goal progress and passed while the method failed on success: the S finals
+succeed on 10 (S-mlp) and 1 (S-gru) of 450 flights against 406 for P-gpu, because the policy parks near the
+last goal. The predictions did not register success counts; the follow-up criteria F1 to F3 do, and pass
+with the success term removed.
+
+**Takeovers.** None in T7 to T12 (each delegate diff byte-identical to Claude's trial implementation). The
+T17 tools record no re-delegation.
+
+**Figures.** In `report/figures/`: `p12r_selection_curves.png`, `p12r_final_outcomes.png`,
+`p12r_diagnostic_nosucc.png`, `p12r_speed_to_goal_progress.png`, `p12r_followup_outcomes.png` (five).
+
+## T18: full gates (2026-12-10, on 1d49fe2 plus the results-doc edits)
+
+- Suite (`scripts/p12r/pytest.sh`, WSL): 1458 passed, 0 failed, 7 min 48 s. The working tree also held an
+  uncommitted change to `dreamnav/dream.py` and `tests/test_bptt.py` that is not part of this branch; the
+  five test files that use `dreamnav.dream` were run again on a clean checkout of 1d49fe2: 40 passed. The
+  env goldens are part of the suite.
+- Ruff: 322 findings, the recorded limit (plan-followup-flights: at most 322).
+- Part 1 simulator gates, T15 flags (`--gates e1,e2,e3,e4,e5,e5h,gate3,e6`; fp32 also `--half test
+  --thresholds runs/phase12r/gate/fp32_thresholds.json`): fp64 74 PASS lines, fp32 74 PASS lines, no gate-level
+  FAIL. The only non-PASS lines are the two INFO-level E6 entries recorded on 2026-12-05, with the same
+  values (fp64 `E6.final.gp` 0.021355; fp32 `E6.final.outcome_agree` 46).
+- A first run of `gate.sh` without those flags was a mistake (default gate list, fp32 judged on fp64
+  thresholds); its output is discarded. Both runs rewrote `runs/phase12r/gate/float64.{json,log}` and
+  `float32.{json,log}`; the files now hold the correct run above. Log of the suite: `runs/phase12r/t18/gates.log`.
+- `tools/port-guard.py`: NOT RUN, the file is not in this repo. A grep of the phase diff (`main..HEAD`,
+  code only) for host and port literals found none.
