@@ -53,6 +53,14 @@ F1_DROP = 15                                    # F1: final successes may drop a
 CONTROL_BANDS = (45, 225)                       # the control collapse bands (spec 14.12)
 THREE = {"seeds": (0, 1, 2), "f1_need": 2, "f2_total": 360, "f2_seed": 100, "f3_margin": 45}
 TWO = {"seeds": (1, 2), "f1_need": 2, "f2_total": 240, "f2_seed": 100, "f3_margin": 30}
+G = {"arm": "S-gru-nosucc", "seeds": (0, 1, 2), "f1_need": 2, "f2_total": 360, "f2_seed": 100, "f3_margin": 45}
+M = {"arm": "S-mlp-nosucc-clu", "seeds": (1, 2), "f1_need": 2, "f2_total": 240, "f2_seed": 100, "f3_margin": 30}
+R = {"arm": "S-mlp-nosucc", "seeds": (0, 1, 2), "f1_need": 2, "f2_total": 360, "f2_seed": 100, "f3_margin": 45}
+M4_DIFF = 15                                        # M4: |cluster - rented| per seed (spec 15.8)
+PAIR_BANDS = (30, 150)                              # the cluster-pair collapse bands of 300 (spec 15.16)
+PGPU_MEDIAN_090 = 2_461_696                         # the P-gpu median 0.90 crossing (spec 15.17)
+WHY_FAIL = ("stopped", "late")
+WHY_SKIP = ("node", "provider", "queue", "budget")
 
 
 def _read(path):
@@ -367,8 +375,8 @@ def render(result) -> list:
     return lines
 
 
-def verdicts(rows, rule) -> dict:
-    """F1-F3 of one rule (THREE or TWO) on the PyBullet follow-up rows of S-mlp-nosucc against P-gpu."""
+def verdicts(rows, rule, arm="S-mlp-nosucc") -> dict:
+    """F1-F3 of one rule (THREE, TWO, G, M or R) on the PyBullet rows of arm against P-gpu."""
     S = list(rule["seeds"])
 
     def get(arm, pick, seed):
@@ -377,9 +385,9 @@ def verdicts(rows, rule) -> dict:
             raise ValueError(f"{len(hit)} follow-up rows for {(arm, seed, pick, 'pybullet')}")
         return hit[0]
 
-    fin = [tally(get("S-mlp-nosucc", "final", s))["success"] for s in S]
-    best = [tally(get("S-mlp-nosucc", "best_on_c", s))["success"] for s in S]
-    gp = [(get("S-mlp-nosucc", "final", s)["gp"], get("S-mlp-nosucc", "best_on_c", s)["gp"]) for s in S]
+    fin = [tally(get(arm, "final", s))["success"] for s in S]
+    best = [tally(get(arm, "best_on_c", s))["success"] for s in S]
+    gp = [(get(arm, "final", s)["gp"], get(arm, "best_on_c", s)["gp"]) for s in S]
     pg = [tally(get("P-gpu", "final", s))["success"] for s in S]
     return {"evaluated": True, "seeds": S,
             "f1": f1(fin, best, rule["f1_need"]),
@@ -387,6 +395,48 @@ def verdicts(rows, rule) -> dict:
             "f2": f2(fin, rule["f2_total"], rule["f2_seed"]),
             "f3": f3(sum(fin), sum(pg), rule["f3_margin"]),
             "final": fin, "best_on_c": best, "pgpu": pg}
+
+
+def arm_state(seeds, present, absent) -> str:
+    """The state of one arm's seeds: evaluated, fail, or not evaluated.
+
+    present = the seeds flown; absent = [{seed, why}] with why in WHY_FAIL or WHY_SKIP.
+    ValueError on an unexplained absent set (unknown why, an absent seed also flown, or a missing
+    seed that no entry in absent accounts for).
+    """
+    for a in absent:
+        if a["why"] not in WHY_FAIL and a["why"] not in WHY_SKIP:
+            raise ValueError(f"absent seed {a['seed']} has unknown reason {a['why']}")
+    if any(a["seed"] in present for a in absent):
+        raise ValueError(f"absent seed(s) {sorted(a['seed'] for a in absent)} are also in present")
+    if set(present) | {a["seed"] for a in absent} != set(seeds):
+        raise ValueError("present and the absent entries do not cover exactly the arm's seeds")
+    if not absent:
+        return "evaluated"
+    if any(a["why"] in WHY_FAIL for a in absent):
+        return "fail"
+    return "not evaluated"
+
+
+def m4(clu, rented) -> dict:
+    """M4 per seed: the cluster-minus-rented success difference; pass = every |diff| <= M4_DIFF."""
+    diffs = [c - r for c, r in zip(clu, rented, strict=True)]
+    return {"diffs": diffs, "pass": all(abs(d) <= M4_DIFF for d in diffs)}
+
+
+def pair_reading(total) -> str:
+    """The cluster-pair collapse band of a total of 300: <= 30, 31-150, or > 150 (spec 15.16)."""
+    if total <= PAIR_BANDS[0]:
+        return "collapse repeated"
+    if total <= PAIR_BANDS[1]:
+        return "collapse partly repeated"
+    return "not interpretable"
+
+
+def w1(hits) -> dict:
+    """W1: each cluster run crosses 0.90 in fewer than PGPU_MEDIAN_090 transitions; pass = all."""
+    ok = [h["crossed"] and h["transitions"] < PGPU_MEDIAN_090 for h in hits]
+    return {"ok": ok, "pass": all(ok)}
 
 
 def build_followup(final_path, runs="", run_list="") -> dict:
