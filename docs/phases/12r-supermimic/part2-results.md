@@ -2129,3 +2129,12 @@ The checks below stand in for the smoke.
   Two 32-hour limits reserve 64 GPU-hours and 46080 CPU-minutes, which leaves 7.0 GPU-hours for the five
   scoring jobs (limit 0.75 hours each) and the GPU-simulator job. No cluster run had been submitted when
   this was written.
+- **Cluster launch** (the user typed, 2026-12-11 about 13:05 EST, Jupyter-app terminal, in
+  `p12r-repo`). The clone was on `yikai-supermimic` at `1d49fe2`; `git diff 1d49fe2 39dfbc2 -- dreamnav
+  scripts/p12r/hpc` is empty (checked on the PC), but the flight and table scripts differ, so the clone was
+  switched first: `git fetch origin && git checkout yikai-nosucc-replication`, `git rev-parse --short HEAD`
+  printed `39dfbc2`. The budget was not read again after the 12:30 reading. Then, with
+  `R=/scratch/$USER/p12r/runs`:
+  `sbatch --time=32:00:00 scripts/p12r/hpc/train.sbatch mlp 1 75000 $R/clu-mlp-s1-nosucc nosucc` → job
+  **73542**; `sbatch --time=32:00:00 scripts/p12r/hpc/train.sbatch mlp 2 75000 $R/clu-mlp-s2-nosucc nosucc`
+  → job **73543**. Start times and the first output lines (`commit=`, `TRAIN variant=`) not yet read.
