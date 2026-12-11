@@ -19,6 +19,12 @@ over P-gpu, the three-seed and two-seed verdicts F1-F3 (spec 14.11/14.12), the P
 (report only, limit 0.05), and, with --runs and --run-list, the 0.90 goal-progress curves of the rented
 S-mlp-nosucc runs.
 
+--span replication (spec 15) reads a FINAL.json whose meta.span is "replication" (1450000-1450149) and a
+--run-list (required) and builds the replication table: per-arm totals, the verdicts G1-G3, M1-M4 and R1-R2
+with the S-mlp and S-gru control bands and the cluster-pair band, the paired differences over P-gpu, the
+two sentence conditions, the PyBullet vs GPU-sim gap, and, with --runs, the cost rows and the 0.90 W1 check
+of the new runs.
+
 Prediction 3 (GPU-sim scores on C): crossing = the first save at or above the threshold whose next save is also
 at or above it; a run that never crosses counts as its last save plus one K1 save. P-gpu saves sit at the first
 rollout boundary at or after an S save count, so they are moved onto the S counts before the comparison;
@@ -521,6 +527,204 @@ def render_followup(result) -> list:
     return lines
 
 
+def cost_row(run_dir) -> dict:
+    """The cost row of one new run: final-save cost, held-out rms_step7, and the 0.90/0.95 crossings."""
+    run = Path(run_dir)
+    meta = _read(run / "ckpt-074999" / "meta.json")
+    rms = {g: v["rms_step7"] for g, v in _read(run / "ckpt-074999" / "wm_heldout.json").items()}
+    snaps = [d for d in run.iterdir() if S_SNAP.fullmatch(d.name)]
+    if not snaps or not all((d / "score.json").is_file() for d in snaps):
+        hits = {str(t): "not scored" for t in THRESHOLDS}
+    else:
+        curve = s_curve(run)
+        hits = {str(t): transitions_to(curve, t) for t in THRESHOLDS}
+    return {"run": run.name, "transitions": meta["transitions"], "wall_s": meta["wall_s"],
+            "imagined": meta["imagined"], "rms_step7": rms, **hits}
+
+
+def build_replication(final_path, run_list, runs="") -> dict:
+    """The replication table on the 1450000-1450149 span (spec 15); it reads only, it flies nothing."""
+    data = _read(final_path)
+    span = data.get("meta", {}).get("span")
+    if span != "replication":
+        raise ValueError(f"the file is of span {span}")
+    rows = check_rows(data["rows"], SPANS["replication"])
+    lst = _read(run_list)
+    entries, absent = lst["rows"], lst.get("absent", [])
+    for a in absent:
+        if a["arm"] not in (G["arm"], M["arm"]):
+            raise ValueError(f"absent lists {a['arm']} but only the two new arms may be absent")
+        if a["why"] == "budget" and a["arm"] != M["arm"]:
+            raise ValueError(f"absent {a['arm']} s{a['seed']}: only a cluster run may be left out by the budget")
+
+    def finals(arm):
+        return [r for r in rows if (r["arm"], r["pick"], r["sim"]) == (arm, "final", "pybullet")]
+
+    def succ(arm, seed):
+        return tally(next(r for r in finals(arm) if r["seed"] == seed))["success"]
+
+    g_state = arm_state(G["seeds"], {r["seed"] for r in finals(G["arm"])},
+                        [a for a in absent if a["arm"] == G["arm"]])
+    m_state = arm_state(M["seeds"], {r["seed"] for r in finals(M["arm"])},
+                        [a for a in absent if a["arm"] == M["arm"]])
+    have = {(r["arm"], r["seed"]) for r in rows if (r["pick"], r["sim"]) == ("final", "pybullet")}
+    for e in entries:
+        if (e["arm"], e["seed"]) not in have:
+            raise ValueError(f"no final PyBullet row of {e['arm']} seed {e['seed']}")
+    g = {"state": g_state, **verdicts(rows, G, G["arm"])} if g_state == "evaluated" \
+        else {"state": g_state, "evaluated": False}
+    m = {"state": m_state, **verdicts(rows, M, M["arm"])} if m_state == "evaluated" \
+        else {"state": m_state, "evaluated": False}
+    r = {"state": "evaluated", **verdicts(rows, R, R["arm"])}
+    m4r = {"state": m_state}
+    if m_state == "evaluated":
+        m4r.update(m4([succ(M["arm"], s) for s in M["seeds"]], [succ(R["arm"], s) for s in M["seeds"]]))
+    totals = {}
+    for arm in (G["arm"], M["arm"], R["arm"], "S-mlp", "S-gru", "P-gpu", "P-sim"):
+        fr = sorted(finals(arm), key=lambda x: x["seed"])
+        t = [tally(x) for x in fr]
+        if t:
+            k, n = sum(x["success"] for x in t), sum(x["n"] for x in t)
+            totals[arm] = {"seeds": [x["seed"] for x in fr], "per_seed": [x["success"] for x in t],
+                           "success": k, "n": n, "ci": wilson(k, n)}
+    controls = {a: {"total": totals[a]["success"], "reading": control_reading(totals[a]["success"])}
+                for a in ("S-mlp", "S-gru")}
+    pair_total = sum(succ("S-mlp", s) for s in (1, 2))
+    pair = {"total": pair_total, "reading": pair_reading(pair_total)}
+    paired = []
+    for arm in (G["arm"], M["arm"], R["arm"]):
+        va = finals(arm)
+        if va:
+            pg = [p for p in finals("P-gpu") if p["seed"] in {x["seed"] for x in va}]
+            paired.append({"name": f"{arm} minus P-gpu", **paired_diff(va, pg)})
+    common = {x["seed"] for x in finals(G["arm"])} & {x["seed"] for x in finals(R["arm"])}
+    if common:
+        paired.append({"name": f"{G['arm']} minus {R['arm']}",
+                       **paired_diff([x for x in finals(G["arm"]) if x["seed"] in common],
+                                     [x for x in finals(R["arm"]) if x["seed"] in common])})
+    gru_sentence = bool(g_state == "evaluated" and g["f1"]["pass"] and g["f2"]["pass"]
+                        and controls["S-gru"]["reading"] == "collapse repeated")
+    cluster_sentence = bool(m_state == "evaluated" and m["f1"]["pass"] and m["f2"]["pass"]
+                            and pair["reading"] == "collapse repeated")
+    gap = []
+    for x in rows:
+        if (x["pick"], x["sim"]) != ("final", "gpusim"):
+            continue
+        pb = [r for r in rows
+              if (r["arm"], r["seed"], r["pick"], r["sim"]) == (x["arm"], x["seed"], "final", "pybullet")]
+        if len(pb) != 1:
+            continue
+        p = pb[0]
+        gap.append({"name": f"{x['arm']} s{x['seed']}", "pybullet": float(p["gp"]), "gpusim": float(x["gp"]),
+                    "success_pybullet": tally(p)["success"], "success_gpusim": tally(x)["success"],
+                    "within": within(float(p["gp"]), float(x["gp"]), 0.05)})
+    cost, cluster = [], []
+    if runs:
+        for e in entries:
+            if e["arm"] in (G["arm"], M["arm"]):
+                c = cost_row(Path(runs) / e["run"])
+                cost.append(c)
+                if e["arm"] == M["arm"]:
+                    cluster.append(c)
+    if m_state != "evaluated":
+        w1r = {"state": m_state}
+    elif not runs:
+        w1r = {"state": "not read"}
+    elif any(c["0.9"] == "not scored" for c in cluster):
+        w1r = {"state": "not evaluated (budget)"}
+    else:
+        hits = [transitions_to(s_curve(Path(runs) / e["run"]), 0.90) for e in entries if e["arm"] == M["arm"]]
+        w1r = {"state": "evaluated", **w1(hits)}
+    return {"span": [SPANS["replication"][0], SPANS["replication"][-1]],
+            "rows": [{**{k: x[k] for k in ("arm", "seed", "pick", "sim", "label")}, **tally(x)} for x in rows],
+            "absent": absent, "totals": totals, "G": g, "M": m, "R": r, "m4": m4r, "controls": controls,
+            "pair": pair, "paired": paired, "gru_sentence": gru_sentence, "cluster_sentence": cluster_sentence,
+            "gap": gap, "cost": cost, "w1": w1r}
+
+
+def render_replication(result) -> list:
+    """The printed replication table, one string per line."""
+    span = result["span"]
+    lines = [f"REPLICATION span {span[0]}-{span[1]} (PyBullet unless marked)"]
+    for r in result["rows"]:
+        lines.append(f"ROW {r['arm']} s{r['seed']} {r['pick']} {r['sim']} {r['label']} "
+                     f"success={r['success']}/{r['n']} parked={r['parked']} collision={r['collision']} "
+                     f"other_timeout={r['other_timeout']} gp={r['gp']:.4f}")
+    for arm, t in result["totals"].items():
+        lines.append(f"TOTAL {arm} final: {t['success']}/{t['n']} (95% {t['ci'][0]:.3f}-{t['ci'][1]:.3f}) "
+                     f"seeds {t['seeds']} per seed {' '.join(map(str, t['per_seed']))}")
+    g, m = result["G"], result["M"]
+
+    def fail_or_skip(state, label, prefix, n_fail, n_seeds):
+        if state == "fail":
+            for i in range(1, n_fail + 1):
+                lines.append(f"{prefix}{i}: FAIL (a run was stopped or late, spec 15.16 item 1)")
+        elif state != "evaluated":
+            lines.append(f"{label}: not evaluated (n < {n_seeds})")
+
+    fail_or_skip(g["state"], "G1-G3", "G", 3, 3)
+    if g["state"] == "evaluated":
+        lines.append(f"G1 no collapse (final >= best_on_c - 15, 2 of 3 runs): {_word(g['f1']['pass'])} "
+                     f"final {g['final']} best_on_c {g['best_on_c']}")
+        lines.append(f"G2 final policy works (>= 360 of 450, each seed >= 100): "
+                     f"{_word(g['f2']['pass'])} total {g['f2']['total']}")
+        lines.append(f"G3 within 45 of P-gpu (read with G2): {_word(g['f3']['pass'])} diff {g['f3']['diff']:+d}")
+    fail_or_skip(m["state"], "M1-M4, W1", "M", 4, 2)
+    if m["state"] == "evaluated":
+        lines.append(f"M1 no collapse (final >= best_on_c - 15, both runs): {_word(m['f1']['pass'])} "
+                     f"final {m['final']} best_on_c {m['best_on_c']}")
+        lines.append(f"M2 final policy works (>= 240 of 300, each seed >= 100): "
+                     f"{_word(m['f2']['pass'])} total {m['f2']['total']}")
+        lines.append(f"M3 within 30 of P-gpu seeds 1 and 2 (read with M2): {_word(m['f3']['pass'])} "
+                     f"diff {m['f3']['diff']:+d}")
+        lines.append(f"M4 no gross machine effect (cluster minus rented, at most 15 per seed): "
+                     f"{_word(result['m4']['pass'])} diffs {result['m4']['diffs']}")
+    rb = result["R"]
+    lines.append(f"R1 final policy works (>= 360 of 450, each seed >= 100): "
+                 f"{_word(rb['f2']['pass'])} total {rb['f2']['total']}")
+    lines.append(f"R2 within 45 of P-gpu (read with R1): {_word(rb['f3']['pass'])} diff {rb['f3']['diff']:+d}")
+    for arm in ("S-mlp", "S-gru"):
+        c = result["controls"][arm]
+        lines.append(f"CONTROL {arm} final: {c['total']} -> {c['reading']}")
+    pair = result["pair"]
+    lines.append(f"CONTROL cluster pair mlp-s1 + mlp-s2 final: {pair['total']} of 300 -> {pair['reading']}")
+    for d in result["paired"]:
+        lines.append(f"PAIRED {d['name']}: {d['diff']:+d} (95% {d['lo']:+.1f} to {d['hi']:+.1f})")
+    lines.append(f"SENTENCE GRU no-late-collapse allowed: {result['gru_sentence']}")
+    lines.append(f"SENTENCE cluster causal wording allowed: {result['cluster_sentence']}; "
+                 "also needs the hardware/pool/image check of 15.16 item 5 (run sheet)")
+    for x in result["gap"]:
+        lines.append(f"GAP {x['name']}: pybullet {x['pybullet']:.4f} gpusim {x['gpusim']:.4f} "
+                     f"diff {x['pybullet'] - x['gpusim']:+.4f} success {x['success_pybullet']} vs "
+                     f"{x['success_gpusim']} (limit 0.05, report only: {_word(x['within'])})")
+    w1 = result["w1"]
+    if m["state"] != "not evaluated":
+        if w1["state"] == "fail":
+            lines.append("W1: FAIL (a run was stopped or late, spec 15.16 item 1)")
+        elif w1["state"] == "not read":
+            lines.append("W1: not read (no --runs)")
+        elif w1["state"] == "not evaluated (budget)":
+            lines.append("W1: not evaluated (budget)")
+        else:
+            lines.append(f"W1 cluster runs cross 0.90 below {PGPU_MEDIAN_090} transitions: "
+                         f"{_word(w1['pass'])} {w1['ok']}")
+
+    def hit(h):
+        if h == "not scored":
+            return "not scored"
+        if h["crossed"]:
+            return f"crossed at {h['transitions']} ({h['wall_s']} s)"
+        return "never"
+
+    for c in result["cost"]:
+        rms = " ".join(f"{k}={v:.4f}" for k, v in c["rms_step7"].items())
+        lines.append(f"COST {c['run']}: transitions {c['transitions']} wall_s {c['wall_s']:.0f} "
+                     f"imagined {c['imagined']} rms_step7 {rms} 0.9 {hit(c['0.9'])} 0.95 {hit(c['0.95'])}")
+    for a in result["absent"]:
+        lines.append(f"ABSENT {a['arm']} s{a['seed']}: {a['why']}")
+    return lines
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="phase 12r T17: predictions 2-5 and the table")
     p.add_argument("--runs", default="", help="holds mlp-sS, gru-sS, ppo-sS, ppo-snap-sS")
@@ -532,13 +736,17 @@ def main(argv=None) -> int:
     p.add_argument("--psim-train", default="runs/phase12/train")
     p.add_argument("--out", default="", help="also write the result as json here")
     a = p.parse_args(argv)
-    if a.span == "replication":
-        raise ValueError("--span replication: not built yet")
     if a.span == "final":
         if not a.runs or not a.select:
             raise ValueError("--span final needs --runs and --select")
         result = build(a.runs, a.select, a.final, a.psim_c, a.psim_train)
         for line in render(result):
+            print(line)
+    elif a.span == "replication":
+        if not a.run_list:
+            raise ValueError("--span replication needs --run-list")
+        result = build_replication(a.final, a.run_list, a.runs)
+        for line in render_replication(result):
             print(line)
     else:
         result = build_followup(a.final, a.runs, a.run_list)
