@@ -126,11 +126,31 @@ def committed():
     return json.loads((P12R / "replication-runs.json").read_text(encoding="utf-8"))
 
 
+def _e(arm, seed, run, labels="select", kind="s", root="runs"):
+    return {"arm": arm, "seed": seed, "kind": kind, "root": root, "run": run, "labels": labels}
+
+
+def full():
+    """The 20 runs of spec 15.7 as a literal, so that an `absent` commit to the file changes one test only."""
+    best = {0: "ckpt-008000", 1: "ckpt-012000", 2: "ckpt-004000"}
+    return {"rows": (
+        [_e("S-gru-nosucc", s, f"rent-gru-s{s}-nosucc") for s in (0, 1, 2)]
+        + [_e("S-mlp-nosucc-clu", s, f"clu-mlp-s{s}-nosucc") for s in (1, 2)]
+        + [_e("S-mlp-nosucc", s, f"rent-mlp-s{s}-nosucc",
+              {"final": "ckpt-074999", "best_on_c": best[s], "median_of_last3": "ckpt-068000"}) for s in (0, 1, 2)]
+        + [_e("S-mlp", s, f"mlp-s{s}", {"final": "ckpt-074999"}) for s in (0, 1, 2)]
+        + [_e("S-gru", s, f"gru-s{s}", {"final": "ckpt-074999"}) for s in (0, 1, 2)]
+        + [_e("P-gpu", s, f"ppo-s{s}", {"final": "ckpt-000307200000"}, kind="ppo") for s in (0, 1, 2)]
+        + [_e("P-sim", s, f"psim-s{s}", {"final": "ckpt-final"}, kind="ppo", root="psim") for s in (0, 1, 2)])}
+
+
 def meta(arm, seed):
     name, nosucc = CFG[arm]
     cfg = {"arm": name, "seed": seed, "actor_hidden": [8], "dtype": "float32"}
     if nosucc:
         cfg["no_success_term"] = True
+    elif seed == 2:
+        cfg["no_success_term"] = False            # key present and false: still a main-run save
     return {"cfg": cfg}
 
 
@@ -176,7 +196,7 @@ def listed(root, entries, refs):
 
 
 def argv(root, sim, refs, *, span="replication", commit="abc123", final=None, drop=()):
-    (root / "list.json").write_text(json.dumps(committed()), encoding="utf-8")
+    (root / "list.json").write_text(json.dumps(full()), encoding="utf-8")
     pairs = [("--runs", root / "runs"), ("--select", root / "select"), ("--psim-train", root / "psim"),
              ("--final", final or root / "o" / "FINAL-replication.json"), ("--sim", sim), ("--workers", 1),
              ("--span", span), ("--run-list", root / "list.json"), ("--commit", commit)]
@@ -230,6 +250,7 @@ def test_the_committed_run_list_is_the_20_runs_of_spec_15_7(tmp_path):
         [("S-gru-nosucc", s) for s in (0, 1, 2)] + [("S-mlp-nosucc-clu", s) for s in (1, 2)]
         + [(a, s) for a in ("S-mlp-nosucc", "S-mlp", "S-gru", "P-gpu", "P-sim") for s in (0, 1, 2)])
     assert committed().get("absent", []) == []
+    assert entries == full()["rows"]
     got = listed(tmp_path, entries, make_tree(tmp_path, entries))
     assert len(got) == 36 and sum(t["pick"] == "final" for t in got) == 20
     assert all(t["label"] == LAST for t in got if t["pick"] == "final" and t["kind"] == "s")
@@ -241,7 +262,7 @@ def test_the_committed_run_list_is_the_20_runs_of_spec_15_7(tmp_path):
 
 
 def test_without_rules_the_new_arms_are_refused(tmp_path):
-    entries = committed()["rows"]
+    entries = full()["rows"]
     refs = make_tree(tmp_path, entries)
     rows = ff.merge_refs([json.loads(r.read_text(encoding="utf-8"))["rows"] for r in refs])
     with pytest.raises(ValueError, match="unknown arm/kind/root"):
@@ -268,7 +289,7 @@ def edit(entries, i, **change):
     (8, {"labels": {"final": "ckpt-074000"}}, "the reference flew ckpt-074999"),
 ])
 def test_a_bad_run_list_stops_the_tool(tmp_path, i, change, message):
-    entries = committed()["rows"]
+    entries = full()["rows"]
     refs = make_tree(tmp_path, entries)
     with pytest.raises(ValueError, match=f"run list: .*{message}"):
         listed(tmp_path, edit(entries, i, **change), refs)
@@ -283,7 +304,7 @@ def test_a_bad_run_list_stops_the_tool(tmp_path, i, change, message):
     ("gru-s0", LAST, "S-mlp", 0),
 ])
 def test_a_save_of_another_arm_variant_or_seed_stops_the_tool(tmp_path, run, label, arm, seed):
-    entries = committed()["rows"]
+    entries = full()["rows"]
     refs = make_tree(tmp_path, entries)
     (tmp_path / "runs" / run / label / "meta.json").write_text(json.dumps(meta(arm, seed)), encoding="utf-8")
     with pytest.raises(ValueError, match="run list: .*is a save of arm"):
@@ -291,7 +312,7 @@ def test_a_save_of_another_arm_variant_or_seed_stops_the_tool(tmp_path, run, lab
 
 
 def test_reference_files_that_disagree_stop_the_tool(tmp_path):
-    entries = committed()["rows"]
+    entries = full()["rows"]
     ref1, ref2 = make_tree(tmp_path, entries)
     rows = json.loads(ref2.read_text(encoding="utf-8"))["rows"]
     next(r for r in rows if r["arm"] == "P-gpu" and r["seed"] == 0)["label"] = "ckpt-000000000001"
@@ -301,7 +322,7 @@ def test_reference_files_that_disagree_stop_the_tool(tmp_path):
 
 
 def test_a_label_only_in_the_second_reference_file_is_found(tmp_path):
-    entries = committed()["rows"]
+    entries = full()["rows"]
     ref1, ref2 = make_tree(tmp_path, entries)
     with pytest.raises(ValueError, match="run list: S-mlp-nosucc s0 final is not in the reference file"):
         listed(tmp_path, entries, [ref1])
@@ -309,7 +330,7 @@ def test_a_label_only_in_the_second_reference_file_is_found(tmp_path):
 
 
 def test_replication_flies_36_then_20_rows(tmp_path, fake, two):
-    refs = make_tree(tmp_path, committed()["rows"], same_best=("clu-mlp-s1-nosucc",))
+    refs = make_tree(tmp_path, full()["rows"], same_best=("clu-mlp-s1-nosucc",))
     assert ff.main(argv(tmp_path, "pybullet", refs)) == 0
     data = stored(tmp_path)
     assert data["meta"] == {"span": "replication", "pybullet": {"commit": "abc123", "workers": 1, "host": "pc"}}
@@ -325,13 +346,13 @@ def test_replication_flies_36_then_20_rows(tmp_path, fake, two):
 
 
 def test_the_real_span_is_1450000_to_1450149(tmp_path, fake):
-    refs = make_tree(tmp_path, committed()["rows"])
+    refs = make_tree(tmp_path, full()["rows"])
     ff.main(argv(tmp_path, "pybullet", refs))
     assert all(r["lids"] == list(range(1450000, 1450150)) for r in stored(tmp_path)["rows"])
 
 
 def test_gpusim_before_all_pybullet_rows_is_refused(tmp_path, fake, two):
-    refs = make_tree(tmp_path, committed()["rows"])
+    refs = make_tree(tmp_path, full()["rows"])
     with pytest.raises(ValueError, match="36 of 36 PyBullet rows are missing"):
         ff.main(argv(tmp_path, "gpusim", refs))
     assert not (tmp_path / "o").exists()
@@ -339,13 +360,13 @@ def test_gpusim_before_all_pybullet_rows_is_refused(tmp_path, fake, two):
 
 @pytest.mark.parametrize("drop", ["--run-list", "--reference", "--commit"])
 def test_replication_needs_its_three_inputs(tmp_path, fake, two, drop):
-    refs = make_tree(tmp_path, committed()["rows"])
+    refs = make_tree(tmp_path, full()["rows"])
     with pytest.raises(ValueError, match="--span replication needs --run-list, --reference and --commit"):
         ff.main(argv(tmp_path, "pybullet", refs, drop=(drop,)))
 
 
 def test_a_second_commit_cannot_add_rows(tmp_path, fake, two):
-    refs = make_tree(tmp_path, committed()["rows"])
+    refs = make_tree(tmp_path, full()["rows"])
     ff.main(argv(tmp_path, "pybullet", refs))
     before = (tmp_path / "o" / "FINAL-replication.json").read_bytes()
     with pytest.raises(ValueError, match="pybullet rows were flown with"):
@@ -354,7 +375,7 @@ def test_a_second_commit_cannot_add_rows(tmp_path, fake, two):
 
 
 def test_a_followup_file_is_not_continued_by_replication(tmp_path, fake, two):
-    refs = make_tree(tmp_path, committed()["rows"])
+    refs = make_tree(tmp_path, full()["rows"])
     other = tmp_path / "FINAL-followup-stamped.json"
     other.write_text(json.dumps({"meta": {"span": "followup"}, "rows": []}), encoding="utf-8")
     with pytest.raises(ValueError, match="the file is of span followup"):
@@ -363,7 +384,7 @@ def test_a_followup_file_is_not_continued_by_replication(tmp_path, fake, two):
 
 
 def test_a_replication_file_is_not_continued_by_another_span(tmp_path, fake, two, monkeypatch):
-    refs = make_tree(tmp_path, committed()["rows"])
+    refs = make_tree(tmp_path, full()["rows"])
     ff.main(argv(tmp_path, "pybullet", refs))
     with pytest.raises(ValueError, match="the file is of span replication"):
         ff.stamp_meta(stored(tmp_path)["meta"], True, "followup", "pybullet", {})
@@ -376,7 +397,7 @@ def test_a_replication_file_is_not_continued_by_another_span(tmp_path, fake, two
 
 
 def test_a_stored_row_on_other_courses_stops_the_tool(tmp_path, fake, two):
-    refs = make_tree(tmp_path, committed()["rows"])
+    refs = make_tree(tmp_path, full()["rows"])
     ff.main(argv(tmp_path, "pybullet", refs))
     path = tmp_path / "o" / "FINAL-replication.json"
     data = stored(tmp_path)
@@ -387,7 +408,7 @@ def test_a_stored_row_on_other_courses_stops_the_tool(tmp_path, fake, two):
 
 
 def test_rows_without_a_stamp_are_refused(tmp_path, fake, two):
-    refs = make_tree(tmp_path, committed()["rows"])
+    refs = make_tree(tmp_path, full()["rows"])
     ff.main(argv(tmp_path, "pybullet", refs))
     path = tmp_path / "o" / "FINAL-replication.json"
     path.write_text(json.dumps({"rows": stored(tmp_path)["rows"]}), encoding="utf-8")
@@ -450,7 +471,7 @@ def test_rows_without_a_stamp_are_refused(tmp_path, fake, two):
 6. Module docstring: one paragraph for `--span replication` (span, rules table, repeatable `--reference`, 36 + 20 rows).
 7. In `scripts/p12r/final_part2.py` (the old `test_constants` compares the two scripts' `SPANS`): `REPLICATION_IDS = tuple(range(1450000, 1450150))  # spec 15.6` after `FOLLOWUP_IDS`, `"replication": REPLICATION_IDS` added to `SPANS`, and in `main`, before the `if a.span == "final"` line: `if a.span == "replication": raise ValueError("--span replication: not built yet")` (replaced in Task 3). Nothing else in that file.
 
-- [ ] **Step 5:** `bash scripts/p12r/pytest.sh tests/test_sm_replication_fly.py tests/test_sm_final_fly.py tests/test_sm_followup.py -q` → all pass.
+- [ ] **Step 5:** `bash scripts/p12r/pytest.sh tests/test_sm_replication_fly.py tests/test_sm_final_fly.py tests/test_sm_followup.py tests/test_sm_final_part2.py -q` → all pass.
 - [ ] **Step 6:** `git add scripts/p12r/final_fly.py scripts/p12r/final_part2.py scripts/p12r/replication-runs.json tests/test_sm_replication_fly.py tests/test_sm_final_fly.py && git commit -m "final_fly.py: --span replication with per-arm run rules and save checks"`
 
 **Acceptance (Claude, on the diff):** `git diff f1bcf80 -- scripts/p12r/final_fly.py` shows no changed line inside `targets`, `check_files`, `check_stored`, `fly_s`, `fly_ppo`, `_fly`, `flights`, `make_pool`, `score_s`, `score_ppo`, `stamp_meta`; `tests/test_sm_final_fly.py` differs in one line.
@@ -659,7 +680,7 @@ Note on a test above: `test_g1_needs_two_of_three_within_15` uses finals 134, 13
 | `span` | `[1450000, 1450149]` |
 | `rows` | as in `build_followup` |
 | `absent` | the run list's `absent` list (`[]` if the key is missing) |
-| `totals` | per arm with at least one final PyBullet row, in the order of Global Constraints: `{"seeds", "per_seed", "success", "n", "ci"}` |
+| `totals` | per arm with at least one final PyBullet row, in this order (`S-gru-nosucc`, `S-mlp-nosucc-clu`, `S-mlp-nosucc`, `S-mlp`, `S-gru`, `P-gpu`, `P-sim`): `{"seeds", "per_seed", "success", "n", "ci"}` |
 | `G`, `M`, `R` | `{"state": s, "evaluated": bool, ...}`; when `s == "evaluated"` also every key of `verdicts(rows, RULE, RULE["arm"])` |
 | `m4` | `{"state": M's state}` plus `m4(...)`'s keys when evaluated (cluster finals seeds 1, 2 against `S-mlp-nosucc` finals seeds 1, 2) |
 | `controls` | `{"S-mlp": {"total", "reading"}, "S-gru": {"total", "reading"}}` with `control_reading` on the three finals |
@@ -673,7 +694,7 @@ Note on a test above: `test_g1_needs_two_of_three_within_15` uses finals 134, 13
 
 Rules:
 - The file must be `{"meta": {"span": "replication", ...}, "rows": [...]}`; another or missing `meta.span` → `ValueError(f"the file is of span {span}")` (`None` when there is no meta). Rows pass `check_rows(rows, SPANS["replication"])`.
-- State of `G` = `arm_state(G["seeds"], seeds with a final PyBullet row of the arm, absent entries of the arm)`; `M` alike. `R` is always evaluated (`verdicts` raises if a row is missing). An `absent` entry of an arm other than the two new arms → `ValueError` containing `absent`. The meta check, `check_rows`, the absent-arm check and the two `arm_state` calls run in this order, before any verdict is computed.
+- State of `G` = `arm_state(G["seeds"], seeds with a final PyBullet row of the arm, absent entries of the arm)`; `M` alike. `R` is always evaluated (`verdicts` raises if a row is missing). An `absent` entry of an arm other than the two new arms → `ValueError` containing `absent`; so does an entry with `why == "budget"` on an arm other than `S-mlp-nosucc-clu` (spec 15.16 item 1: only a cluster run can be left out by the budget rule), as part of the same absent-arm check. The meta check, `check_rows`, the absent-arm check and the two `arm_state` calls run in this order, before any verdict is computed. Then, still before any verdict: every run-list entry `(arm, seed)` must have a final PyBullet row, else `ValueError(f"no final PyBullet row of {arm} seed {seed}")` for the first such entry in list order.
 - `cost_row(run_dir)`: `meta = ckpt-074999/meta.json`; returns `{"run": <dir name>, "transitions", "wall_s", "imagined", "rms_step7": {group: value}, "0.9": hit, "0.95": hit}`; `rms_step7` from `ckpt-074999/wm_heldout.json` (each group's `rms_step7`); `hit` = `transitions_to(s_curve(run_dir), thr)`, or the string `"not scored"` for both thresholds if any `snap-NNNNNN` directory of the run lacks `score.json` or the run has no `snap-` directory.
 
 Printed lines of `render_replication` (exact formats; `{W}` = `_word(pass)`):
@@ -705,19 +726,35 @@ ABSENT {arm} s{seed}: {why}
 
 - For a block whose state is `"fail"`, each of its criterion lines (G1–G3; M1–M4 and W1) reads `{name}: FAIL (a run was stopped or late, spec 15.16 item 1)`. For `"not evaluated"`: one line `G1-G3: not evaluated (n < 3)` / `M1-M4, W1: not evaluated (n < 2)`. W1 with state `"not read"` prints `W1: not read (no --runs)`; with `"not evaluated (budget)"` prints `W1: not evaluated (budget)`.
 - In a COST line `{x}` is `not scored`, or `crossed at {transitions} ({wall_s} s)`, or `never`.
+- In a TOTAL line `{seeds}` is the Python list of the arm's seeds (`[0, 1, 2]`) and `{a b c}` is the per-seed successes joined by single spaces (`140 141 142`). Every `{list}` prints as a Python list. `render_replication` returns a list of lines.
+- A block whose state is `"not evaluated"` prints its one combined line and no other line of the block: for M that means no `M1`–`M4` line and no separate `W1` line.
 
 - [ ] **Step 1: append the tests.**
 
 ```python
-def committed():
-    return json.loads((P12R / "replication-runs.json").read_text(encoding="utf-8"))
+def _e(arm, seed, run, labels="select", kind="s", root="runs"):
+    return {"arm": arm, "seed": seed, "kind": kind, "root": root, "run": run, "labels": labels}
+
+
+def full():
+    """The 20 runs of spec 15.7 as a literal, so that an `absent` commit to the file changes one test only."""
+    best = {0: "ckpt-008000", 1: "ckpt-012000", 2: "ckpt-004000"}
+    return {"rows": (
+        [_e("S-gru-nosucc", s, f"rent-gru-s{s}-nosucc") for s in (0, 1, 2)]
+        + [_e("S-mlp-nosucc-clu", s, f"clu-mlp-s{s}-nosucc") for s in (1, 2)]
+        + [_e("S-mlp-nosucc", s, f"rent-mlp-s{s}-nosucc",
+              {"final": "ckpt-074999", "best_on_c": best[s], "median_of_last3": "ckpt-068000"}) for s in (0, 1, 2)]
+        + [_e("S-mlp", s, f"mlp-s{s}", {"final": "ckpt-074999"}) for s in (0, 1, 2)]
+        + [_e("S-gru", s, f"gru-s{s}", {"final": "ckpt-074999"}) for s in (0, 1, 2)]
+        + [_e("P-gpu", s, f"ppo-s{s}", {"final": "ckpt-000307200000"}, kind="ppo") for s in (0, 1, 2)]
+        + [_e("P-sim", s, f"psim-s{s}", {"final": "ckpt-final"}, kind="ppo", root="psim") for s in (0, 1, 2)])}
 
 
 def files(tmp_path, rows, absent=(), span="replication"):
     final = tmp_path / "FINAL-replication.json"
     final.write_text(json.dumps({"meta": {"span": span}, "rows": rows}), encoding="utf-8")
     gone = {(a["arm"], a["seed"]) for a in absent}
-    runs = [e for e in committed()["rows"] if (e["arm"], e["seed"]) not in gone]
+    runs = [e for e in full()["rows"] if (e["arm"], e["seed"]) not in gone]
     (tmp_path / "list.json").write_text(json.dumps({"rows": runs, "absent": list(absent)}), encoding="utf-8")
     return final, tmp_path / "list.json"
 
@@ -746,7 +783,10 @@ def test_the_whole_table_when_everything_passes(tmp_path):
     assert len(res["gap"]) == 20 and res["cost"] == [] and res["w1"] == {"state": "not read"}
     lines = fp.render_replication(res)
     assert lines[0] == "REPLICATION span 1450000-1450149 (PyBullet unless marked)"
-    for want in ("G2 final policy works (>= 360 of 450, each seed >= 100): PASS total 423",
+    for want in ("G1 no collapse (final >= best_on_c - 15, 2 of 3 runs): PASS final [140, 141, 142] "
+                 "best_on_c [140, 141, 142]",
+                 "M1 no collapse (final >= best_on_c - 15, both runs): PASS final [145, 146] best_on_c [145, 146]",
+                 "G2 final policy works (>= 360 of 450, each seed >= 100): PASS total 423",
                  "G3 within 45 of P-gpu (read with G2): PASS diff +7",
                  "M2 final policy works (>= 240 of 300, each seed >= 100): PASS total 291",
                  "M3 within 30 of P-gpu seeds 1 and 2 (read with M2): PASS diff +13",
@@ -761,6 +801,12 @@ def test_the_whole_table_when_everything_passes(tmp_path):
                  "15.16 item 5 (run sheet)",
                  "W1: not read (no --runs)"):
         assert want in lines, want
+    total = next(line for line in lines if line.startswith("TOTAL S-gru-nosucc final: "))
+    assert total.startswith("TOTAL S-gru-nosucc final: 423/450 (95% 0.")
+    assert total.endswith(") seeds [0, 1, 2] per seed 140 141 142")
+    assert sum(line.startswith("PAIRED S-gru-nosucc minus P-gpu: +7 (95% ") for line in lines) == 1
+    assert sum(line.startswith("TOTAL ") for line in lines) == 7
+    assert sum(line.startswith("PAIRED ") for line in lines) == 4
     assert sum(line.startswith("ROW ") for line in lines) == 56
     assert sum(line.startswith("GAP ") for line in lines) == 20
 
@@ -774,6 +820,53 @@ def test_the_sentences_need_their_control(tmp_path):
     assert res["cluster_sentence"] is False and res["controls"]["S-mlp"]["reading"] == "collapse repeated"
     res = fp.build_replication(*files(tmp_path, table({"S-gru-nosucc": {0: 120, 1: 120, 2: 119}})))
     assert res["G"]["f2"]["pass"] is False and res["gru_sentence"] is False
+
+
+def test_each_sentence_needs_both_of_its_criteria(tmp_path):
+    # G1 fails alone: drops of 20, 20, 0 (one of three within 15); total 402 keeps G2
+    res = fp.build_replication(*files(tmp_path, table({"S-gru-nosucc": {0: 130, 1: 130, 2: 142}},
+                                                      best={"S-gru-nosucc": {0: 150, 1: 150, 2: 142}})))
+    assert (res["G"]["f1"]["pass"], res["G"]["f2"]["pass"]) == (False, True)
+    assert res["gru_sentence"] is False and res["cluster_sentence"] is True
+    # M1 fails alone: seed 1 drops 16; total 277 keeps M2; cluster minus rented is -15, -1 (M4 passes)
+    res = fp.build_replication(*files(tmp_path, table({"S-mlp-nosucc-clu": {1: 131, 2: 146}},
+                                                      best={"S-mlp-nosucc-clu": {1: 147, 2: 146}})))
+    assert (res["M"]["f1"]["pass"], res["M"]["f2"]["pass"]) == (False, True) and res["m4"]["pass"] is True
+    assert res["cluster_sentence"] is False and res["gru_sentence"] is True
+    # M2 fails alone: total 239 and seed 2 under 100; best defaults to final, so M1 passes
+    res = fp.build_replication(*files(tmp_path, table({"S-mlp-nosucc-clu": {1: 141, 2: 98}})))
+    assert (res["M"]["f1"]["pass"], res["M"]["f2"]["pass"]) == (True, False)
+    assert res["cluster_sentence"] is False and res["gru_sentence"] is True
+
+
+def test_budget_is_a_reason_for_the_cluster_arm_only(tmp_path):
+    with pytest.raises(ValueError, match="absent"):
+        fp.build_replication(*files(tmp_path, without(table(), "S-gru-nosucc", 2),
+                                    [{"arm": "S-gru-nosucc", "seed": 2, "why": "budget"}]))
+
+
+@pytest.mark.parametrize("arm", ["S-mlp-nosucc", "S-mlp", "S-gru", "P-gpu", "P-sim"])
+def test_a_listed_run_without_a_final_row_stops_the_tool(tmp_path, arm):
+    with pytest.raises(ValueError, match=f"no final PyBullet row of {arm} seed 2"):
+        fp.build_replication(*files(tmp_path, without(table(), arm, 2)))
+
+
+def test_both_cluster_runs_absent_for_budget(tmp_path):
+    absent = [{"arm": "S-mlp-nosucc-clu", "seed": s, "why": "budget"} for s in (1, 2)]
+    rows = without(without(table(), "S-mlp-nosucc-clu", 1), "S-mlp-nosucc-clu", 2)
+    final, run_list = files(tmp_path, rows, absent)
+    res = fp.build_replication(final, run_list, runs_dir(tmp_path))
+    assert res["M"] == {"state": "not evaluated", "evaluated": False}
+    assert res["m4"] == {"state": "not evaluated"} and res["w1"] == {"state": "not evaluated"}
+    assert "S-mlp-nosucc-clu" not in res["totals"] and res["cluster_sentence"] is False
+    assert [p["name"] for p in res["paired"]] == ["S-gru-nosucc minus P-gpu", "S-mlp-nosucc minus P-gpu",
+                                                  "S-gru-nosucc minus S-mlp-nosucc"]
+    assert [c["run"] for c in res["cost"]] == ["rent-gru-s0-nosucc", "rent-gru-s1-nosucc", "rent-gru-s2-nosucc"]
+    assert res["G"]["state"] == "evaluated" and res["gru_sentence"] is True
+    lines = fp.render_replication(res)
+    assert "M1-M4, W1: not evaluated (n < 2)" in lines
+    assert "ABSENT S-mlp-nosucc-clu s1: budget" in lines and "ABSENT S-mlp-nosucc-clu s2: budget" in lines
+    assert not any(line.startswith(("M1 ", "M2 ", "M3 ", "M4 ", "W1")) for line in lines)
 
 
 def test_m4_fails_alone(tmp_path):
@@ -880,7 +973,7 @@ def test_cost_row_of_an_unscored_run(tmp_path, kw):
 
 
 def runs_dir(tmp_path, slow=None, unscored=None):
-    for e in committed()["rows"]:
+    for e in full()["rows"]:
         if e["arm"] in NEW:
             snaps = ((699, 0.91), (799, 0.92)) if e["run"] == slow else ((99, 0.91), (199, 0.92))
             make_run(tmp_path / "runs", e["run"], snaps=snaps, scored=e["run"] != unscored)
@@ -930,7 +1023,7 @@ def test_main_replication(tmp_path, capsys):
 ```
 
 - [ ] **Step 2:** `bash scripts/p12r/pytest.sh tests/test_sm_replication.py -q` → the appended tests fail (`build_replication` missing), Task 2's pass.
-- [ ] **Step 3:** implement `cost_row`, `build_replication`, `render_replication` after `render_followup`, by the table, rules and line formats above; in `main`, `--span replication` requires `--run-list` (`ValueError("--span replication needs --run-list")`), calls `build_replication(a.final, a.run_list, a.runs)` and prints `render_replication`; `--out` works as for the other spans. Module docstring: one paragraph for `--span replication`.
+- [ ] **Step 3:** implement `cost_row`, `build_replication`, `render_replication` after `render_followup`, by the table, rules and line formats above; in `main`, `--span replication` requires `--run-list` (`ValueError("--span replication needs --run-list")`), calls `build_replication(a.final, a.run_list, a.runs)` and prints `render_replication`; `--out` works as for the other spans. Module docstring: one paragraph for `--span replication`. In `main`, delete the Task 1 guard line `if a.span == "replication": raise ValueError("--span replication: not built yet")`.
 - [ ] **Step 4:** `bash scripts/p12r/pytest.sh tests/test_sm_replication.py tests/test_sm_followup.py tests/test_sm_final_part2.py -q` → all pass.
 - [ ] **Step 5:** `git add scripts/p12r/final_part2.py tests/test_sm_replication.py && git commit -m "final_part2.py: --span replication table, verdicts and cost rows"`
 
@@ -966,10 +1059,10 @@ def test_command_equals_train_sbatch(variant, arm):
 
 ### Task 5 (Claude): mutants, real-file check, gates, run sheets, freeze
 
-- [ ] `scripts/p12r/p15_mutants.sh`, each mutant killed by the new tests (and a known-good run of the script first): `REPLICATION_IDS` moved to 1440000 and to 1450001 (each script); `LIST_SPANS` without `"replication"`; each `REPLICATION_RULES` field of each arm changed (run pattern, kind, root, select, cfg); the run/kind/root rule removed; `check_cfg` returning without comparing, ignoring the seed, ignoring `no_success_term`; `merge_refs` keeping the last label silently; the stamped-file refusal removed; `G`/`M`/`R` thresholds ±1 each; `M4_DIFF` 14 and 16; `PAIR_BANDS` 29/31 and 149/151; `PGPU_MEDIAN_090` ±1 and `<` → `<=`; `arm_state` treating `stopped` as skip and `node` as fail; M3 using all three P-gpu seeds; `gru_sentence` without the control condition; `cluster_sentence` using `controls["S-mlp"]` instead of the pair; `cost_row` scoring a run with an unscored snapshot; the cloud launcher with `--arm mlp` hard-coded (Task 4).
+- [ ] `scripts/p12r/p15_mutants.sh`, each mutant killed by the new tests (and a known-good run of the script first): `REPLICATION_IDS` moved to 1440000 and to 1450001 (each script); `LIST_SPANS` without `"replication"`; each `REPLICATION_RULES` field of each arm changed (run pattern, kind, root, select, cfg); the run/kind/root rule removed; `check_cfg` returning without comparing, ignoring the seed, ignoring `no_success_term`; `merge_refs` keeping the last label silently; the stamped-file refusal removed; `G`/`M`/`R` thresholds ±1 each; `M4_DIFF` 14 and 16; `PAIR_BANDS` 29/31 and 149/151; `PGPU_MEDIAN_090` ±1 and `<` → `<=`; `arm_state` treating `stopped` as skip and `node` as fail; M3 using all three P-gpu seeds; `gru_sentence` without the control condition, without `f1`, without `f2`; `cluster_sentence` without `f1`, without `f2`; `budget` accepted for the GRU arm; the missing-final-row check removed; `cluster_sentence` using `controls["S-mlp"]` instead of the pair; `cost_row` scoring a run with an unscored snapshot; the cloud launcher with `--arm mlp` hard-coded (Task 4).
 - [ ] Flight functions unchanged: `git diff f1bcf80 -- scripts/p12r/final_fly.py` shows no line inside the functions named in Global Constraints.
-- [ ] Real-file check, no flight: `merge_refs` + `list_targets(..., rules=REPLICATION_RULES)` label rules run locally against `runs/phase12r/part2-small/final/FINAL.json` for the S-mlp, S-gru, P-gpu and P-sim entries (the rented labels are rechecked by the tool on the cluster against `FINAL-followup.json`, which exists only there); `check_cfg` run against the local `mlp-s*`/`gru-s*` `ckpt-074999/meta.json`.
-- [ ] Gates: full suite in WSL in the background (`bash scripts/p12r/pytest.sh`), ruff ≤ 322, `python tools/port-guard.py` clean, the gpusim fp64 and fp32 gates (owed on this branch).
+- [ ] Real-file check, no flight: `merge_refs` + `list_targets(..., rules=REPLICATION_RULES)` label rules run locally against `runs/phase12r/part2-small/final/FINAL.json` for the S-mlp, S-gru, P-gpu and P-sim entries (the rented labels are rechecked by the tool on the cluster against `FINAL-followup.json`, which exists only there); `check_cfg` run against the local `mlp-s*`/`gru-s*` `ckpt-074999/meta.json`. The local run directories hold only `meta.json`, `score.json` and `wm_heldout.json` (no `actor.pt`), so the check uses a 12-entry subset list (S-mlp, S-gru, P-gpu, P-sim) and passes when the label rules pass and the only error is the `check_files` one ("no actor.pt"); `check_cfg` is called directly on the six S `meta.json` files.
+- [ ] Gates: full suite in WSL in the background (`bash scripts/p12r/pytest.sh`), ruff ≤ 322, port-guard not applicable (no port is touched; `tools/port-guard.py` is not in this repo), the gpusim fp64 and fp32 gates (owed on this branch).
 - [ ] Run sheets (content below) into `cloud-runsheet.md` ("Replication: three GRU runs") and `cluster-runsheet.md` ("Replication final test (spec 15)").
 - [ ] Live smoke: none with real flights is possible before the test itself (the span may be flown once). In its place, recorded as such in part2-results.md: unchanged flight functions; every refusal before any flight (tests); the real-file label check; `final_part2.py --span followup` re-run on the local `final14` rows gives the committed section-14 table byte for byte (no regression of the shared functions).
 - [ ] Freeze commit (spec 15.11): plan status, run sheets, mutant script. Pushed to the fork `yikai` only on the user's yes, before any launch; hash and push time into part2-results.md.
@@ -1015,7 +1108,7 @@ ls $W/final15
 sbatch scripts/p12r/hpc/fly_cpu.sbatch scripts/p12r/final_fly.py --span replication --run-list scripts/p12r/replication-runs.json --reference $W/final/FINAL.json --reference $W/final14/FINAL-followup.json --commit $(git rev-parse HEAD) --runs $R --select $W/select --final $W/final15/FINAL-replication.json --sim pybullet --psim-train $W/psim/train --workers 24
 
 # snapshot scores, one job per new run (cluster runs first; rented runs dropped if under 4.25 GPU-hours are left)
-for r in clu-mlp-s1-nosucc clu-mlp-s2-nosucc rent-gru-s0-nosucc rent-gru-s1-nosucc rent-gru-s2-nosucc; do sbatch --time=00:45:00 scripts/p12r/hpc/gpu.sbatch scripts/p12r/score_snaps.py --run $R/$r; done
+for r in clu-mlp-s1-nosucc clu-mlp-s2-nosucc rent-gru-s0-nosucc rent-gru-s1-nosucc rent-gru-s2-nosucc; do sbatch --time=00:45:00 scripts/p12r/hpc/gpu.sbatch scripts/p12r/score_snaps.py --run $R/$r --score-pool /scratch/$USER/p12r-pools/score.pt; done
 
 # the 20 GPU-simulator rows, after "FINAL pybullet rows 36/36"
 sbatch scripts/p12r/hpc/gpu.sbatch scripts/p12r/final_fly.py --span replication --run-list scripts/p12r/replication-runs.json --reference $W/final/FINAL.json --reference $W/final14/FINAL-followup.json --commit $(git rev-parse HEAD) --runs $R --select $W/select --final $W/final15/FINAL-replication.json --sim gpusim --psim-train $W/psim/train
@@ -1024,11 +1117,17 @@ sbatch scripts/p12r/hpc/gpu.sbatch scripts/p12r/final_fly.py --span replication 
 sbatch --time=00:10:00 scripts/p12r/hpc/fly_cpu.sbatch scripts/p12r/final_part2.py --span replication --final $W/final15/FINAL-replication.json --runs $R --run-list scripts/p12r/replication-runs.json --out $W/final15/replication.json
 ```
 
-(The exact arguments of `score_snaps.py` are copied from jobs 72300–72302's lines in cluster-runsheet.md when the section is written.)
+(The `score_snaps.py` arguments are those of cluster-runsheet.md line 90: the same saved score pool as the main runs.)
 
-**A run that does not count** (15.10, 15.16 item 1): before the PyBullet job, one commit removes its entry from `rows` of `replication-runs.json` and adds `{"arm", "seed", "why"}` to `absent`; Claude changes `test_the_committed_run_list_is_the_20_runs_of_spec_15_7` in the same commit. That commit is the flight commit. No other change to the list after the freeze.
+**Notes written into the run-sheet sections:**
+- Cut-off (spec 15.10): a run that has not reached `ckpt-074999` by 2026-12-16 00:00 EST is recorded as not finished (`late`, unless a node, provider or queue failure is recorded) and is not flown.
+- PC fallback (spec 15.14): the PC is used only if the queue would pass 2026-12-18, and then all 36 rows are flown on the PC, with `FINAL-followup.json` copied from the cluster first.
+- Check 2 for `gru` writes to `$RUNS/chk2-gru`; the speed line of cloud-runsheet.md line 120 is typed with `$RUNS/chk2-gru/log.jsonl`.
+- `W1: not evaluated (budget)` is printed for any cluster run with an unscored snapshot. If a scoring job failed or has not run, it is rerun before the table is read; the report says "budget" only when scoring was dropped under the 4.25 GPU-hour rule.
 
-**Causal sentence, manual check (15.16 item 5):** for each cluster run against main run mlp-s1 / mlp-s2: `diff $R/clu-mlp-sS-nosucc/hardware.txt $R/mlp-sS/hardware.txt` empty; pool sha256 values equal; `image.txt` and the overlay unchanged. The result is written beside the `SENTENCE cluster` line in part2-results.md; the tool prints only "allowed" subject to this check.
+**A run that does not count** (15.10, 15.16 item 1): before the PyBullet job, one commit removes its entry from `rows` of `replication-runs.json` and adds `{"arm", "seed", "why"}` to `absent`; Claude changes `test_the_committed_run_list_is_the_20_runs_of_spec_15_7` in the same commit (the only test that reads the committed file; every other test builds on the literal `full()`). That commit is the flight commit. No other change to the list after the freeze.
+
+**Causal sentence, manual check (15.16 item 5):** for each cluster run against main run mlp-s1 / mlp-s2: `diff $R/clu-mlp-sS-nosucc/hardware.txt $R/mlp-sS/hardware.txt` empty; `sha256sum /scratch/$USER/p12r-pools/*.pt` recorded at launch and compared with a value recorded for the main runs if one exists (if none was recorded, the sentence is reported with "pool files at the same path; their hash at the time of the main runs was not recorded"); `image.txt` and the overlay unchanged where recorded (`train.sbatch` records only `hardware.txt`). The result is written beside the `SENTENCE cluster` line in part2-results.md; the tool prints only "allowed" subject to this check.
 
 ## Choices made here that the spec leaves open (for the user)
 
@@ -1041,3 +1140,20 @@ sbatch --time=00:10:00 scripts/p12r/hpc/fly_cpu.sbatch scripts/p12r/final_part2.
 7. **W1 and the cost rows need `--runs`**; without it the table prints `W1: not read (no --runs)`. A cluster run with an unscored snapshot gives `W1: not evaluated (budget)` (15.16 item 4). P-gpu's wall-clock beside the cluster rows is taken from the existing section of part2-results.md, not recomputed.
 8. **Paired differences** use, for each variant arm, the P-gpu rows of that arm's own seeds (cluster arm: seeds 1 and 2).
 9. **The cluster-pair control** in the tool is the total of the `S-mlp` finals of seeds 1 and 2 with the bands 30/150 of 15.16 item 5 (the older "each at most 15" of 15.9 is replaced by that item).
+
+## Adversarial review (2026-12-11)
+
+One fresh read-only reviewer traced every test against the described implementation and the existing code. No blocker. Each finding was checked against the code and the plan before it was accepted; all are written into the text above.
+
+1. **MAJOR, accepted.** An `absent` commit to `replication-runs.json` would have broken most tests of both new files (indices, the 36/35/56 counts, the cost-row order), not one. Both test files now build on a literal `full()`; only `test_the_committed_run_list_is_the_20_runs_of_spec_15_7` reads the file.
+2. **MAJOR, accepted.** The two sentence gates were pinned only on their control conditions. Added `test_each_sentence_needs_both_of_its_criteria` (G1 alone, M1 alone, M2 alone) and the matching mutants.
+3. **MINOR, accepted.** `budget` is refused for the GRU arm (spec 15.16 item 1), with a test.
+4. **MINOR, accepted.** A listed run without a final PyBullet row now stops the table tool for every arm (`check_rows` checks only course ids and duplicates), with a test.
+5. **MINOR, accepted.** The case of both cluster runs absent for budget has a test.
+6. **MINOR, accepted.** Task 3 names the arm order and the deletion of the Task 1 guard itself.
+7. **MINOR, accepted in part.** G1, M1, TOTAL and PAIRED lines are pinned (TOTAL and PAIRED without their interval digits); the `{seeds}` and `{a b c}` formats and the single "not evaluated" line are stated. ROW and GAP stay counted only: they reuse the `render_followup` formats.
+8. **MINOR, accepted.** The Task 5 real-file check is restated as it can run locally (no `actor.pt` in the local copies).
+9. **MINOR, accepted.** Run sheet: `--score-pool` added to the scoring line (cluster-runsheet.md line 90), the cut-off and PC fallback notes, the `chk2-gru` log path. Open: no pool hash of the main runs is known to be recorded, so the causal-sentence check says so if none is found.
+10. **MINOR, accepted.** Port-guard marked not applicable (the script is not in this repo, no port is touched); Task 1 also runs `tests/test_sm_final_part2.py`; the fixture writes `no_success_term: False` for one main-run seed; the W1 "budget" wording is tied to the 4.25 GPU-hour rule in the run sheet.
+
+Still open from the draft: the `sshare` line of the run sheet is not copied from an earlier sheet (none has one); the user types the line used last time and reads the GPU-hours left.
