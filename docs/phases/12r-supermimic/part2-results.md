@@ -2070,3 +2070,36 @@ The checks below stand in for the smoke.
 - **Not tried.** Three launchers on one machine, the speed of three `gru` runs side by side (check 2 runs on
   all three cards at once for this reason), and the power-off line. Nothing was launched and no course of
   1450000–1450149 was flown before this commit.
+
+### Replication launch on the three-card machine (2026-12-11)
+
+- **Commit.** `0f50891` pushed to the fork remote `yikai` on 2026-12-10 at 23:56 EST, before any launch. The
+  machine (AutoDL `db401188fa-71bb3437`, host 002, now three A100-PCIE-40GB, 40960 MiB each) was brought to
+  `0f50891` with a clean tree. Settings file as on 2026-12-08: rate 3.28 yuan per card per hour,
+  `P12R_CAP=99999`; the ledger held 27.14 hours from the earlier run.
+- **Who typed.** The user typed the update block; from check 0 on, Claude ran the lines over ssh (key login
+  from WSL, alias `p12r2`) on the user's instruction, inside `tmux` session `p12r`.
+- **Check 0.** Ledger start of this boot: 2026-12-11 12:56:54 Beijing time. Not compared with the console by
+  Claude (no console access); the user was asked to look. The cap is 99999, so no cost limit depends on it.
+- **Check 1.** Both pool hashes equal the run sheet's.
+- **Check 2**, three cards at the same time, `gru`, seed 0, 300 iterations, 12:59 to 13:08 Beijing time. Each
+  card: `CLOUD done: stop the machine by hand`, `exit=0`, hardware line `NVIDIA A100-PCIE-40GB | 40960 MiB`.
+
+  | Card | Seconds per iteration (limit 1.7) | Peak memory, MiB (limit 36864) |
+  |---|---|---|
+  | 0 | 1.242 | 19869 |
+  | 1 | 1.277 | 19869 |
+  | 2 | 1.247 | 19869 |
+
+- **Runs.** Started 2026-12-11 13:08:52 Beijing time (00:08:52 EST): `rent-gru-s0-nosucc` on card 0,
+  `rent-gru-s1-nosucc` on card 1, `rent-gru-s2-nosucc` on card 2, each with `P12R_NO_POWEROFF=1`, in `tmux`
+  windows `s0`, `s1`, `s2` (`/root/run-K.sh`, screen output also in `/root/run-sK.txt`). At 13:11 all three
+  were past iteration 40 with about 19.9 GB on each card. At the check 2 speed, 75000 iterations take about
+  26 to 27 hours.
+- **Power-off window.** `tmux` window `poweroff` (`/root/watch-poweroff.sh`), started 13:09: shuts the
+  machine down once `pulled-ok` holds for all three folders. At 13:12 it held for none.
+- **Copies.** Three `pull_cloud.sh` loops on the PC (WSL, host `p12r`, port 15073) into
+  `~/p12r-cloud/rent-gru-sK-nosucc`, started 13:10 Beijing time as background jobs of the Claude session;
+  they stop if that session or the PC stops and can be started again (`~/p12r-cloud/pull.sh K`). Their logs
+  `~/p12r-cloud/pull-sK.log` begin with lines of earlier runs.
+- No course of 1450000–1450149 has been flown.
