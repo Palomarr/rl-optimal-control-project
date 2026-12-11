@@ -2047,3 +2047,26 @@ The checks below stand in for the smoke.
 - `proctor_outcome` could not be recorded for the delegated tasks (no MCP tool in the session).
 - **Freeze (spec 15.11).** Freeze commit `79e327a` on `yikai-nosucc-replication`, pushed to the fork remote
   `yikai` on 2026-12-10 at 22:52 EST, before any launch and before any flight of the span.
+
+### Deviation after the freeze: one machine with three cards (2026-12-10)
+
+- **What changed.** Spec 15 and the run sheet plan three rented machines, one GRU run each. No third machine
+  was free, so the user chose one instance with three A100-PCIE-40GB cards (AutoDL `db401188fa`, host 002),
+  one run per card at the same time, seed K on card K, with the second instance kept as a fallback. The
+  seeds, the variant, the 75000 iterations, the run names, the limits of check 2 and the cut-off are
+  unchanged.
+- **Launcher change after the freeze.** `scripts/p12r/cloud/train_cloud.sh`, the hardware line of the
+  pre-flight: `nvidia-smi` is now asked only about the card in `CUDA_VISIBLE_DEVICES` (`-i`), when that
+  variable is set. Before, the check counted every card of the machine and refused more than one. With the
+  variable unset, or with two cards in it, the launcher still refuses. Nothing under `dreamnav/` changed;
+  the training command is the same.
+- **Tests.** Two new tests in `tests/test_p12r_cloud_sh.py` run the real pre-flight against a stand-in
+  three-card `nvidia-smi`: card 1 alone passes the hardware check and writes `hardware.txt`; no variable and
+  `0,1` are refused. Both failed before the change. Suite (WSL): 1554 passed, 0 failed, 6 min 35 s (1552 at
+  the freeze plus 2), with the same uncommitted `dreamnav/dream.py` and `tests/test_bptt.py` in the tree.
+  Ruff: 322 findings, the recorded limit.
+- **Power-off.** All three runs use `P12R_NO_POWEROFF=1`; a separate line on the machine shuts it down once
+  all three run folders are confirmed copied (run sheet, "Replication on one machine with three cards").
+- **Not tried.** Three launchers on one machine, the speed of three `gru` runs side by side (check 2 runs on
+  all three cards at once for this reason), and the power-off line. Nothing was launched and no course of
+  1450000–1450149 was flown before this commit.

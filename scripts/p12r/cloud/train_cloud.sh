@@ -55,7 +55,7 @@ if [ "${P12R_TEST_NO_PREFLIGHT:-0}" != 1 ]; then
   command -v rsync > /dev/null || refuse "rsync not found"
   [ -z "$(git -C "$REPO" status --porcelain)" ] || refuse "the repo has uncommitted changes"
   git -C "$REPO" diff --quiet "$BASE_COMMIT" HEAD -- dreamnav/ || refuse "dreamnav/ differs from 9d14f6d"
-  HW=$(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits | lib hardware "$P12R_GPU_GB") \
+  HW=$(nvidia-smi ${CUDA_VISIBLE_DEVICES:+-i "$CUDA_VISIBLE_DEVICES"} --query-gpu=name,memory.total --format=csv,noheader,nounits | lib hardware "$P12R_GPU_GB") \
     || refuse "hardware: $HW"
   if [ -f "$OUT/hardware.txt" ]; then
     [ "$(cat "$OUT/hardware.txt")" = "$HW" ] || refuse "hardware differs from $OUT/hardware.txt"
