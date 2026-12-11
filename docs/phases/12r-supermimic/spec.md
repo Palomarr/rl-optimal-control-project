@@ -1010,7 +1010,7 @@ flights of 14.5 items 1 to 3, in one job where the queue allows. (6) The GPU-sim
    iterations 0 to 310 and the training-log line of iteration 0; no `score.json`. No PyBullet flight of any
    rented run, and no flight of any checkpoint on 1440000–1440149.
 
-## 15. Amendment: replication of the no-success-termination variant with the GRU arm, cluster hardware and the cost table (2026-12-10, rev 1 DRAFT; awaits adversarial review and the user)
+## 15. Amendment: replication of the no-success-termination variant with the GRU arm, cluster hardware and the cost table (2026-12-10, rev 2 DRAFT: adversarially reviewed, findings in 15.16, which governs where it differs from 15.1 to 15.15; awaits the user)
 
 **15.1 Why.** The follow-up test of section 14 passed (S-mlp-nosucc 441 of 450 against P-gpu 416), but it is
 weaker than the first final test (§5, §6) in four ways, three of which part2-results.md lists under "Limits":
@@ -1184,3 +1184,69 @@ GPU-simulator rows. (9) Table, verdicts and cost table into part2-results.md und
 4. The original S-gru finals are flown as a second control (proposed: yes).
 5. The causal wording of 15.9 for the cluster pair.
 6. The `sshare` reading needs a Jupyter terminal on the cluster (the user types the line).
+
+**15.16 Rev 2: changes from the adversarial review (2026-12-10). Where 15.1 to 15.15 differ, this governs.**
+1. **No run is stopped on its scores (closes a way to turn a fail into "not evaluated").** No person stops a
+   run because of its `score.json` or training log. A run stopped by a person, or one that does not reach
+   `ckpt-074999` by the cut-off of 15.10 for any reason other than a recorded node, provider or queue
+   failure, counts as a **fail** of every criterion it enters (G1 to G3; M1 to M4 and W1). Only a recorded
+   node, provider or queue failure gives "not evaluated". A run not launched because of the budget rule of
+   item 4 also gives "not evaluated"; that rule depends on the `sshare` reading alone.
+2. **Cluster limits, corrected (15.2, 15.3).** The main runs were submitted at 33 h (mlp) and 34 h (gru), not
+   32 and 33. `--time=32:00:00` here is a new, tighter limit: the MLP runs used 26.53 to 27.58 GPU-hours, so
+   the margin is about 4.4 h. The job starts only if its whole limit fits the allocation (enforcement
+   `safe`), so the automatic self-resubmit, which asks for 32 h again, will not fit. If a node failure ends a
+   job, the user resubmits it by hand with the largest `--time` the allocation still holds; it continues
+   from `resume.pt`, counts as the same launch and is marked. If that time cannot finish the run, the run is
+   "not evaluated" (node failure).
+3. **What "GRU" means (corrects 15.1 item 2 and 15.4).** S-gru is S-mlp with a GRU **dynamics core** in the
+   world model; the actor is the same (§4). Read "GRU arm" as "the arm with the GRU dynamics core"
+   throughout. Row P6 of §3.1 (S-gru burns in the 5 replay frames before each start) is an existing
+   difference between the arms that the variant does not touch. `--no-success-term` changes `imagine.py:112`
+   and logging only, and nothing specific to either arm; R2′ is the only row of §3.1 that changes.
+4. **GPU budget, complete (replaces 15.13's cluster item).** Besides the two training jobs (64 GPU-hours
+   requested), the criteria need GPU jobs after training: snapshot scoring for W1 and the cost table (one
+   job per new run, 45-minute limit each as jobs 72300 to 72302; five runs, 3.75 h) and the 20
+   GPU-simulator rows (one job, 0.5 h). These are submitted only after the training jobs have ended and
+   released their unused time, so they do not raise the precondition. Left on the allocation: about 70 to
+   73 GPU-hours less the unread 2026-12-10 jobs; the `sshare` reading decides. Rule, on that reading alone:
+   at least 64 left, both cluster runs; 32 to 63, seed 1 only; under 32, none. If, after training, less
+   than 4.25 GPU-hours are left, the scoring jobs of the rented runs are dropped first (their cost-table
+   rows read "not scored"), then W1 is "not evaluated (budget)". Each 32 h GPU job also reserves 23 040
+   CPU-minutes (12 CPUs); the plan checks the CPU-minutes left against the flights before launch.
+5. **Readings, tightened (replaces the cluster bullet of 15.9 and adds the missing cases).**
+   - The causal sentence for the cluster pair is used only if all of these hold for each cluster run
+     against its control (main run mlp-s1 or mlp-s2): the whole line of `hardware.txt` is equal; the pool
+     sha256 values are equal; `image.txt` and the overlay are unchanged since the main runs. The code
+     claim is worded "the code differs only by the switch and two logging values (`git diff cca0cd4 9d14f6d
+     -- dreamnav/`)", since the main runs trained at `cca0cd4`. Same-seed runs on this partition diverge
+     from iteration 20 (13.6), so the pair is two runs per variant, not a paired design; the sentence says
+     "two seeds", never "paired".
+   - The control condition is: the finals of main runs mlp-s1 and mlp-s2 total at most 30 of 300 on the
+     span. Between 31 and 150 the wording is "where the original runs partly collapse"; above 150 the
+     comparison is marked not interpretable.
+   - M3 is read only together with M2, R2 only with R1, G3 only with G2. G1 and G2 pass and G3 fails: "no
+     late collapse, but the final policy is more than 0.10 below P-gpu". W1 passes: "on the cluster the
+     variant reaches 0.90 in fewer transitions than P-gpu (two seeds)"; W1 fails: reported as a fail of the
+     sample-efficiency claim for the variant.
+6. **M4, renamed and reworded.** M4 is "no gross machine effect". Pass: "the cluster and rented runs of one
+   seed differ by at most 15 of 150". Fail: "they differ by more than 15". Neither is worded as equivalence
+   or as "depends on the machine": there is no same-machine repeat to give a noise floor, and the rented
+   twins scored 146 and 147 on the section 14 span, near the ceiling. The report says so.
+7. **Rented machines (adds to 15.3 item 2).** Section 14 used two instances; three GRU runs in parallel need
+   a third, set up as in 13.1 and 13.2 (pool rebuilt, checksums compared: check 1 of 13.5). On every
+   instance used, check 1 and check 2 are run for `gru`; check 2's limits for `gru` are set in the plan from
+   the cluster GRU runs (1.26 to 1.37 s per iteration) before the first launch. The plan extends the
+   command-equality test to the arm (`tests/test_p12r_cloud_sh.py` is parametrised on the variant only).
+   Whether the two earlier instances still exist is not known; the user reads it off the AutoDL console.
+   Rate: 3.28 to 3.45 yuan per hour by instance, so about 295 to 310 yuan for 90 machine-hours.
+8. **Rules of section 14 restated, not only inherited (15.7).** A second FINAL file, a second commit, a
+   second host type or a different `--workers` voids the test. Rows of 15.7 items 2 to 4 are flown by
+   checkpoint label; a label that does not match the earlier FINAL files stops the tool. The PC is used
+   only if the queue would pass 2026-12-18, and then every one of the 36 rows is flown on the PC. The
+   labels of 15.7 item 2 are in `FINAL-followup.json`, which is only on the cluster
+   (`/scratch/ys4035/p12r/final14`); it is read there, and copied to the PC before the flights.
+9. **Corrections of wording.** 15.1: part2-results.md "Limits" names the post-hoc choice, the different
+   machines and three seeds; the missing GRU-core arm and the cost table are from 14.12 and 13.6. 15.14
+   gains step 8a: snapshot scoring of the new runs (item 4) before the table. The one-file rule means one
+   late run delays every row; the cut-off of 15.10 is what bounds that.
