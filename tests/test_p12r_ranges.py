@@ -10,6 +10,7 @@ P12R_ROWS = [
     {"name": "phase 12r route golden", "first": 900501, "last": 900501, "scenarios": ["challenge"]},
     {"name": "phase 12r final test", "first": 1430000, "last": 1430149, "scenarios": ["challenge"]},
     {"name": "phase 12r follow-up final test", "first": 1440000, "last": 1440149, "scenarios": ["challenge"]},
+    {"name": "phase 12r replication final test", "first": 1450000, "last": 1450149, "scenarios": ["challenge"]},
 ]
 
 

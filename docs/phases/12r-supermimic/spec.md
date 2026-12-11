@@ -1009,3 +1009,178 @@ flights of 14.5 items 1 to 3, in one job where the queue allows. (6) The GPU-sim
    iteration counts. Rented seed 1: not started, nothing seen. Rented seed 2: wall-clock times of
    iterations 0 to 310 and the training-log line of iteration 0; no `score.json`. No PyBullet flight of any
    rented run, and no flight of any checkpoint on 1440000–1440149.
+
+## 15. Amendment: replication of the no-success-termination variant with the GRU arm, cluster hardware and the cost table (2026-12-10, rev 1 DRAFT; awaits adversarial review and the user)
+
+**15.1 Why.** The follow-up test of section 14 passed (S-mlp-nosucc 441 of 450 against P-gpu 416), but it is
+weaker than the first final test (§5, §6) in four ways, three of which part2-results.md lists under "Limits":
+1. the variant runs were trained on rented machines, the controls and baselines on the cluster, so variant
+   and machine differ together (14.8);
+2. only the MLP actor was run; S-gru has no variant run (14.12 item 1);
+3. the cost table of §5 (transitions, wall-clock, imagined transitions, world-model error) has no row that
+   can be compared with P-gpu, because rented wall-clock supports no speed claim (13.6);
+4. the variant was chosen after the pre-registered test failed.
+This amendment closes 1 to 3 as far as the remaining compute allows and narrows 4 with a second frozen plan on
+never-flown courses. Item 4 cannot be removed. It adds a third, labelled result. It replaces nothing.
+
+**15.2 The compute fact that shapes the design.** The cluster allocation is 300 A100-hours. The last reading
+(2026-12-07) was 223.95 used, 76.05 left. Used since then: job 63788 (2.85), job 63795 (at most 0.5), and the
+2026-12-10 jobs 72160 and 72300 to 72302 (elapsed not read). At most 72.7 GPU-hours are left; the true figure
+is lower and has not been read. One full S run used 26.53 to 29.45 GPU-hours and was submitted with a limit
+of 32 (mlp) or 33 (gru) hours. So the cluster holds **at most two** more full S runs. A replication of both S
+arms on the cluster needs six. The design below therefore splits the runs; 15.14 question 1 lists the
+alternatives.
+
+**15.3 Runs (five new; nothing else is trained).** All: N = 75000, variant `nosucc`
+(`--no-success-term`), code under `dreamnav/` as at `9d14f6d` (unchanged at `da74fc5`: `git diff 9d14f6d
+da74fc5 -- dreamnav/` is empty), one launch each.
+1. **Cluster, MLP, seeds 1 and 2** (`clu-mlp-s1-nosucc`, `clu-mlp-s2-nosucc`): `sbatch --time=32:00:00
+   scripts/p12r/hpc/train.sbatch mlp SEED 75000 $R/clu-mlp-sSEED-nosucc nosucc` on partition `c12m85-a100-1`,
+   the partition of the nine main runs. Each has a cluster control (main run mlp-s1, mlp-s2: same partition,
+   same seed, other variant) and a rented twin (`rent-mlp-s1-nosucc`, `rent-mlp-s2-nosucc`: same seed, same
+   variant, other machine). Seeds 1 and 2 are the seeds of the blind subset of 14.6. P-gpu s1 and s2 were
+   trained on the same partition, so wall-clock can be compared.
+2. **Rented, GRU, seeds 0, 1 and 2** (`rent-gru-s0-nosucc`, `rent-gru-s1-nosucc`, `rent-gru-s2-nosucc`):
+   `train_cloud.sh gru SEED 75000 <OUT> nosucc` on AutoDL instances with one A100-PCIE-40GB each. Sections
+   13.1 to 13.5 and 13.9 apply. The launcher has only run arm `mlp`; before the first GRU launch the
+   command-equality test of 13.3 must pass for `gru`, and check 2 of 13.5 (speed and GPU memory over 300
+   iterations) is run for `gru` on each instance used. Their controls are main runs gru-s0 to gru-s2.
+3. **Not retrained:** the three rented S-mlp-nosucc runs, the six original S runs, P-gpu and P-sim.
+
+**15.4 Method against the paper.** No row of the table in §3.1 changes. The only difference from the nine
+main runs is row R2′ of section 12 (variant N: `term_prob = p_coll`), which is closer to the paper than the
+main runs and not identical to it (the paper has no terminal bonus). The GRU actor is our arm beside the MLP
+arm, as in §4. The adversarial review checks this paragraph against §3.1 and section 12.
+
+**15.5 What had been seen when this was written.**
+- Seen: everything in part2-results.md, including the whole section 14 table (S-mlp-nosucc 441, P-gpu 416,
+  P-sim 417, control 9) and job 63732's table; the cluster diagnostic (job 63788, seed 0, 8000 iterations).
+- Not seen, because it does not exist: any S-gru run without the success term; any cluster run of the
+  variant beyond 8000 iterations; any flight of any checkpoint on the span of 15.6.
+
+**15.6 The span.** Courses **1450000–1450149** (150 courses, scenario `challenge`, next block in the
+per-phase pattern) are registered in `data/planned-ranges.json` as "phase 12r replication final test" in the
+same commit as this section, with `tests/test_p12r_ranges.py` and `tests/test_gpusim_layout_pool.py`. Each
+checkpoint of 15.7 is flown on them once. They are not used for selection by any arm, before or after.
+
+**15.7 What is flown (PyBullet, then the GPU simulator).** The procedure of §5 "Final test" as amended by
+14.5 and 14.11 items 7 to 9, with the span of 15.6 and nothing else changed.
+1. **New runs (5):** the three checkpoints of §5 each: final; best-on-C by the rule of 13.6 from that run's
+   own PyBullet C flights; median-of-last-3. 15 rows.
+2. **Rented S-mlp-nosucc (3):** the same three checkpoints job 72152 flew (labels read from the follow-up
+   FINAL file; nothing is selected again). 9 rows.
+3. **Controls:** the final checkpoints of main runs mlp-s0 to mlp-s2 and gru-s0 to gru-s2 (labels checked
+   against job 63732's FINAL.json). 6 rows.
+4. **Baselines:** the three P-gpu finals and the three P-sim finals of job 63732. 6 rows.
+5. Each final checkpoint of items 1 to 4 (20 rows) is then flown on the span in the GPU simulator, after all
+   PyBullet rows are recorded, and never used for selection.
+All 36 PyBullet rows go into one named FINAL file, from one commit, on one host type (the Cloud Bursting CPU
+partition of jobs 63732 and 72152), with the same `--workers`. Arms are keyed `S-gru-nosucc`,
+`S-mlp-nosucc-clu`, `S-mlp-nosucc` (rented), `S-mlp`, `S-gru`, `P-gpu`, `P-sim`. The plan adds the span as a
+third named constant (`--span replication`) and the two new arms to `final_fly.py` and `final_part2.py`,
+with tests that fail on a planted wrong span, on a row from another span and on a wrong arm for a label.
+
+**15.8 Measures and predictions (falsifiable; thresholds are proposals until the user fixes them).** Every
+count is strict successes at the **final** checkpoint, in PyBullet, on the span of 15.6. A parked flight is
+not a success. Mean goal progress and the outcome breakdown stand beside every count.
+
+*GRU arm (three rented runs; nothing of this arm has been seen).*
+- **G1, no collapse:** for at least 2 of the 3 runs, final ≥ best-on-C − 15 (of 150). Same save: pass.
+- **G2, the final policy works:** the three finals total at least **360 of 450**, each seed at least 100.
+- **G3, close to P-gpu:** S-gru-nosucc total ≥ P-gpu total − 45. Read only together with G2.
+
+*Cluster MLP runs (two runs, seeds 1 and 2).*
+- **M1, no collapse:** both runs, final ≥ best-on-C − 15.
+- **M2, works:** the two finals total at least **240 of 300**, neither below 100.
+- **M3, close to P-gpu:** total ≥ P-gpu (seeds 1 and 2) total − 30.
+- **M4, the machine does not matter:** for each of seeds 1 and 2, the cluster run's final count and its
+  rented twin's final count on this span differ by at most 15 (of 150).
+
+*Rented S-mlp-nosucc, second fresh span (three runs).*
+- **R1:** F2 of 14.11 again: total at least 360 of 450, each seed at least 100.
+- **R2:** F3 again: total ≥ P-gpu total − 45.
+
+*Controls (bands of 14.11 item 3, per arm).* Original S-mlp finals and original S-gru finals: at most 45 of
+450 = "collapse repeated"; 46 to 225 = "partly repeated"; above 225 = "did not repeat".
+
+*Cost table (§5), no threshold except W1.* For each new run: simulator transitions, the runner's `wall_s`,
+imagined transitions, world-model 7-step RMS, and transitions and wall-clock to the 0.90 and 0.95 crossings
+on the GPU-simulator curve (prediction 3's rule).
+- **W1, sample efficiency on the cluster:** each of the two cluster runs crosses 0.90 in fewer transitions
+  than P-gpu's median (2 461 696).
+- **Wall-clock, report-only, expectation written down:** on the cluster the main runs crossed 0.90 at a
+  median of 531 s (S-mlp) against 443 s (P-gpu). We expect **no wall-clock advantage** for the variant. The
+  two cluster runs' times are reported beside P-gpu s1 and s2; rented times are reported and marked as not
+  comparable.
+
+*Supporting, no prediction:* the best-on-C and median-of-last-3 rows; S-gru-nosucc total minus rented
+S-mlp-nosucc total with the course-paired interval (prediction 4 posed on successes; both on rented A100s);
+the sim-to-sim gap of the 20 finals (the 0.05 limit is report-only).
+
+*Uncertainty, reported:* per-seed counts; the binomial 95 % interval of each total; the course-paired
+difference of each variant arm minus P-gpu with its interval. Two or three seeds support no between-seed
+interval, and the report says so.
+
+**15.9 Reading (fixed before any flight).**
+- GRU: G1 and G2 pass and the S-gru control reads "collapse repeated": "the GRU runs without the success
+  termination show no late collapse where the original GRU runs collapse, on fresh courses". G3 also passes:
+  "and the final policy is within 0.10 of P-gpu". Never "removed by": variant and machine differ together.
+- Cluster MLP: M1 and M2 pass and the finals of main runs mlp-s1 and mlp-s2 each score at most 15 of 150 on
+  the span: "on the same partition, with the same seeds and the same code apart from the switch, dropping the
+  success termination removes the late collapse (MLP, two seeds)". This causal wording is used only if each
+  cluster run's `hardware.txt` GPU line equals its control's; otherwise the GRU wording is used.
+- M4 passes: "the rented and cluster runs of one seed agree within 15 of 150"; fails: the section 14 result
+  is reported as depending on the machine.
+- R1 and R2 pass: "the section 14 result repeated on a second span".
+- Any fail is reported as a fail in the same table. No threshold, checkpoint, seed or run is changed after
+  the freeze of 15.11.
+
+**15.10 Which runs count.** A run counts only if it reaches `ckpt-074999` from one launch (cluster
+self-resubmits and launcher restarts allowed and marked). A run that does not is not relaunched and not
+replaced. With fewer than three counting GRU runs, G1 to G3 are "not evaluated (n < 3)"; with fewer than two
+counting cluster runs, M1 to M4 and W1 are "not evaluated (n < 2)"; the rows are then exploratory. A run that
+has not reached `ckpt-074999` by **2026-12-16 00:00 EST** is reported as not finished and is not flown.
+
+**15.11 Freeze.** The rules of 15.7 to 15.10 are fixed by a commit made after the user's approval and pushed
+to the fork `yikai` (the user's yes is needed for the push) **before any of the five runs is launched**.
+Hash and push time go into part2-results.md. In-run `score.json` values of the new runs may be watched for
+health during training; they change nothing.
+
+**15.12 Limits, stated in the report.**
+- The variant was chosen after the pre-registered test failed; this is a second confirmation of a post-hoc
+  fix. The thresholds are those of section 14, which were set before its flights but are now known to have
+  been cleared by the MLP arm by a wide margin.
+- The GRU variant runs exist only on rented machines; the cluster comparison covers the MLP and two seeds.
+- The baselines and the rented S-mlp-nosucc runs are not retrained; their checkpoints fly new courses.
+- Seed 0 has no cluster run of the variant at full length.
+
+**15.13 Cost and calendar.**
+- Cluster: two jobs at `--time=32:00:00` request 64 GPU-hours; expected use about 55. **Precondition:** an
+  `sshare` reading from a Jupyter terminal shows at least 64 GPU-hours left. With 32 to 63 left, only seed 1
+  runs and M1 to M4 and W1 are "not evaluated (n < 2)". With less than 32, no cluster run is made and the
+  section reports limit 1 of 15.1 as still open.
+- Rented: three GRU runs at about 28 to 31 hours each, about 90 machine-hours; at the 3.28 yuan per hour of
+  section 14 about 295 yuan (rate read from the order screen at launch). Three instances in parallel end in
+  about 31 hours; one instance in sequence needs about 4 days and would miss 15.10's cut-off for seed 2.
+- Flights: CPU partition, no GPU-hours. 36 PyBullet rows against the 24 of job 72152; the plan reads job
+  72152's elapsed time and the CPU-minutes left before submitting.
+- Calendar (report due 2026-12-18): freeze and launches by **2026-12-12**; runs end 2026-12-13 to 12-14;
+  C flights and span flights 2026-12-14 to 12-15; table in part2-results.md by 2026-12-16.
+
+**15.14 Order.** (1) This section and the span registration are committed. (2) Adversarial review; the
+user's answers to 15.15. (3) The plan; its tool changes pass their gates. (4) Freeze commit, pushed. (5) The
+`sshare` reading; the launches. (6) When the runs have ended and are copied: C flights and the picks of
+13.6 for the five new runs. (7) The 36 PyBullet rows in one job where the queue allows. (8) The 20
+GPU-simulator rows. (9) Table, verdicts and cost table into part2-results.md under their own heading.
+
+**15.15 Questions for the user (open).**
+1. The split of 15.3: cluster = MLP seeds 1 and 2, rented = GRU seeds 0 to 2. Alternatives: (a) cluster =
+   one MLP and one GRU run of seed 1; (b) ask the course staff for about 120 more GPU-hours and run all six
+   on the cluster; (c) everything rented and P-gpu retrained on the rented machine type (about 42 more
+   machine-hours).
+2. The rented spend (about 295 yuan) and the number of instances (three proposed).
+3. Thresholds: G2 and R1 at 360 of 450 with no seed under 100; G3 and R2 at a margin of 45; M2 at 240 of 300;
+   M3 at a margin of 30; the margin of 15 in G1, M1 and M4.
+4. The original S-gru finals are flown as a second control (proposed: yes).
+5. The causal wording of 15.9 for the cluster pair.
+6. The `sshare` reading needs a Jupyter terminal on the cluster (the user types the line).
