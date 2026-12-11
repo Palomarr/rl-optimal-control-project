@@ -2177,5 +2177,13 @@ The checks below stand in for the smoke.
   `p12r-train-73906.out`: `TRAIN arm=mlp seed=1 N=75000 out=/scratch/ys4035/p12r/runs/clu-mlp-s1-nosucc
   limit=1-08:00:00 wall_limit_s=113400 commit=39dfbc27f256ff2884e3af0bd214694c3cddc780`, `TRAIN
   variant=nosucc flags=--no-success-term`, `TRAIN gpu NVIDIA A100-SXM4-40GB`, `TRAIN progress before: 0`.
-- **`clu-mlp-s2-nosucc` submitted** right after, same line for seed 2 → job **73934**. Start time and first
-  output lines not yet read.
+- **`clu-mlp-s2-nosucc` submitted** right after, same line for seed 2 → job **73934**. Six boots failed
+  (`Restarts=6` at 22:28:37, first attempt on `b-19-199` at 22:06:35), no `p12r-train-73934.out`, nothing
+  trained; meanwhile jobs of other users started at 22:13, 22:22 and 22:25. Claude advised `scancel 73934`;
+  the cancel and the reading after it were NOT pasted (to be confirmed with `squeue`).
+- **`clu-mlp-s2-nosucc` launched** on the resubmission, same line from `p12r-repo` → job **73952**:
+  `CONFIGURING` at 22:31:17, `RUNNING` with `Restarts=0` at 22:32:17 on `b-19-7` (exact `StartTime` not
+  read). This is the first launch of the run. First lines of `p12r-train-73952.out`: `TRAIN arm=mlp seed=2
+  N=75000 out=/scratch/ys4035/p12r/runs/clu-mlp-s2-nosucc limit=1-08:00:00 wall_limit_s=113400
+  commit=39dfbc27f256ff2884e3af0bd214694c3cddc780`, `TRAIN variant=nosucc flags=--no-success-term`, `TRAIN
+  gpu NVIDIA A100-SXM4-40GB`, `TRAIN progress before: 0`.
