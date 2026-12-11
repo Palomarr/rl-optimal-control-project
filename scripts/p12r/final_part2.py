@@ -40,7 +40,8 @@ ONE_SAVE = 4_096_000                         # one K1 save, in transitions
 ROLLOUT = 98_304                             # one P-gpu rollout: 24 steps of 4096 envs
 FINAL_IDS = tuple(range(1430000, 1430150))   # the fresh span (amendment A4)
 FOLLOWUP_IDS = tuple(range(1440000, 1440150))  # spec 14.4
-SPANS = {"final": FINAL_IDS, "followup": FOLLOWUP_IDS}
+REPLICATION_IDS = tuple(range(1450000, 1450150))  # spec 15.6
+SPANS = {"final": FINAL_IDS, "followup": FOLLOWUP_IDS, "replication": REPLICATION_IDS}
 SEEDS = (0, 1, 2)
 ARMS = ("S-mlp", "S-gru", "P-gpu", "P-sim")
 TOL = 1e-9                                   # float slack on the "within" comparisons
@@ -481,6 +482,8 @@ def main(argv=None) -> int:
     p.add_argument("--psim-train", default="runs/phase12/train")
     p.add_argument("--out", default="", help="also write the result as json here")
     a = p.parse_args(argv)
+    if a.span == "replication":
+        raise ValueError("--span replication: not built yet")
     if a.span == "final":
         if not a.runs or not a.select:
             raise ValueError("--span final needs --runs and --select")

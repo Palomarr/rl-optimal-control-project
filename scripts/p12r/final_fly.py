@@ -25,6 +25,16 @@ gains a stamp: {"meta": {"span": "followup", "pybullet": {commit, workers, host}
 "rows": [...]}; host is $SLURM_JOB_PARTITION or "pc". A stored file with a different stamp (other commit,
 workers or host for the same sim) or without a stamp stops the tool; a stamped file is never continued by
 `--span final`, which still writes {"rows": [...]} with no meta.
+
+`--span replication` (spec 15.6) flies the 20 replication runs (spec 15.7) on 1450000-1450149: 36 PyBullet rows
+(5 select arms x 3 picks + 15 literal finals) and 20 gpusim finals, stamped like the follow-up file. Its
+per-arm rules (REPLICATION_RULES) fix each arm's run name, kind, root, select/literal labels and the save
+variant (cfg arm and no_success_term) that every save must be, checked against the save's own meta.json:
+S-gru-nosucc rent-gru-sS-nosucc (gru, nosucc, select), S-mlp-nosucc-clu clu-mlp-sS-nosucc (mlp, nosucc,
+select), S-mlp-nosucc rent-mlp-sS-nosucc (mlp, nosucc, literal), S-mlp mlp-sS (mlp, literal), S-gru gru-sS
+(gru, literal), P-gpu ppo-sS, P-sim psim-sS (no cfg check). `--reference` is repeatable: the labels are
+checked against the rows of all the given reference files as one list, the first row of a key winning, and
+two files that name the same (arm, seed, pick, sim) with different labels stop the tool.
 """
 from __future__ import annotations
 
@@ -42,7 +52,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 FINAL_IDS = tuple(range(1430000, 1430150))   # the fresh span (amendment A4)
 FOLLOWUP_IDS = tuple(range(1440000, 1440150))  # spec 14.4
-SPANS = {"final": FINAL_IDS, "followup": FOLLOWUP_IDS}
+REPLICATION_IDS = tuple(range(1450000, 1450150))  # spec 15.6
+SPANS = {"final": FINAL_IDS, "followup": FOLLOWUP_IDS, "replication": REPLICATION_IDS}
+LIST_SPANS = ("followup", "replication")
 SPENT = ("final",)  # flown by job 63732; never again
 SEEDS = (0, 1, 2)
 PICKS = ("final", "best_on_c", "median_of_last3")
@@ -53,6 +65,18 @@ FILES = {"s": ("actor.pt", "meta.json"), "ppo": ("ppo.zip", "vecnormalize.pkl")}
 LIST_ARMS = ("S-mlp-nosucc", "S-mlp", "P-gpu", "P-sim")
 LAST_SAVE = "ckpt-074999"
 ROOTS = ("runs", "psim")
+REPLICATION_RULES = {
+    "S-gru-nosucc": {"run": "rent-gru-s{seed}-nosucc", "kind": "s", "root": "runs", "select": True,
+                     "cfg": ("gru", True)},
+    "S-mlp-nosucc-clu": {"run": "clu-mlp-s{seed}-nosucc", "kind": "s", "root": "runs", "select": True,
+                         "cfg": ("mlp", True)},
+    "S-mlp-nosucc": {"run": "rent-mlp-s{seed}-nosucc", "kind": "s", "root": "runs", "select": False,
+                     "cfg": ("mlp", True)},
+    "S-mlp": {"run": "mlp-s{seed}", "kind": "s", "root": "runs", "select": False, "cfg": ("mlp", False)},
+    "S-gru": {"run": "gru-s{seed}", "kind": "s", "root": "runs", "select": False, "cfg": ("gru", False)},
+    "P-gpu": {"run": "ppo-s{seed}", "kind": "ppo", "root": "runs", "select": False, "cfg": None},
+    "P-sim": {"run": "psim-s{seed}", "kind": "ppo", "root": "psim", "select": False, "cfg": None},
+}
 
 
 def _load(name, path):
@@ -108,11 +132,32 @@ def check_files(out) -> list:
     return out
 
 
-def list_targets(run_list, runs, select_dir, psim_train, reference_rows) -> list:
+def merge_refs(row_lists) -> list:
+    """The rows of several reference files as one list, first row of a key kept.
+
+    Key is (arm, seed, pick, sim); a later row with the same key and another label is a ValueError, one
+    with the same label is dropped.
+    """
+    out, seen = [], {}
+    for rows in row_lists:
+        for r in rows:
+            key = (r["arm"], r["seed"], r["pick"], r["sim"])
+            if key in seen:
+                if seen[key] != r["label"]:
+                    raise ValueError(f"reference files disagree on {key}: {seen[key]} and {r['label']}")
+                continue
+            seen[key] = r["label"]
+            out.append(r)
+    return out
+
+
+def list_targets(run_list, runs, select_dir, psim_train, reference_rows, rules=None) -> list:
     """The saves of the follow-up test, from the run list, in run-list order, picks in PICKS order.
 
-    Each {arm, seed, pick, label, dir, kind}. ValueError ("run list: ...") on a bad entry, a bad select
-    file or a label that disagrees with the reference file; ValueError if a save or one of its files is missing.
+    Each {arm, seed, pick, label, dir, kind}. Without rules every line runs as a follow-up line; with rules,
+    per entry: the run name, kind and root must be the rule's, and labels are select/literal per the rule.
+    ValueError ("run list: ...") on a bad entry, a bad select file or a label that disagrees with the
+    reference file; ValueError if a save or one of its files is missing.
     """
     runs, select_dir, psim_train = Path(runs), Path(select_dir), Path(psim_train)
     ref = {(r["arm"], r["seed"], r["pick"], r["sim"]): r["label"] for r in reference_rows}
@@ -120,13 +165,23 @@ def list_targets(run_list, runs, select_dir, psim_train, reference_rows) -> list
     for i, e in enumerate(run_list["rows"]):
         if set(e) != {"arm", "seed", "kind", "root", "run", "labels"}:
             raise ValueError(f"run list: entry {i} has keys {sorted(e)}")
-        if e["arm"] not in LIST_ARMS or e["kind"] not in FILES or e["root"] not in ROOTS:
+        arms = rules if rules is not None else LIST_ARMS
+        if e["arm"] not in arms or e["kind"] not in FILES or e["root"] not in ROOTS:
             raise ValueError(f"run list: entry {i} has unknown arm/kind/root")
         if (e["arm"], e["seed"]) in seen:
             raise ValueError(f"run list: {e['arm']} s{e['seed']} appears twice")
         seen.add((e["arm"], e["seed"]))
+        if rules is not None:
+            rule = rules[e["arm"]]
+            want = rule["run"].format(seed=e["seed"])
+            if e["run"] != want or e["kind"] != rule["kind"] or e["root"] != rule["root"]:
+                raise ValueError(f"run list: {e['arm']} s{e['seed']} must be run {want}, "
+                                 f"kind {rule['kind']}, root {rule['root']}")
+            needs_select = rule["select"]
+        else:
+            needs_select = e["arm"] == "S-mlp-nosucc"
         labels = e["labels"]
-        if (labels == "select") != (e["arm"] == "S-mlp-nosucc"):
+        if (labels == "select") != needs_select:
             raise ValueError(f"run list: {e['arm']} s{e['seed']} labels must be 'select' or literal")
         base = runs if e["root"] == "runs" else psim_train
         if labels == "select":
@@ -151,7 +206,24 @@ def list_targets(run_list, runs, select_dir, psim_train, reference_rows) -> list
         for pick, label in picks.items():
             out.append({"arm": e["arm"], "seed": e["seed"], "pick": pick, "label": label,
                         "dir": str(base / e["run"] / label), "kind": e["kind"]})
+    if rules is not None:
+        return check_cfg(check_files(out), rules)
     return check_files(out)
+
+
+def check_cfg(out, rules) -> list:
+    """The save meta of every target whose rule has a cfg; ValueError if a save is of another arm, variant
+    or seed."""
+    for t in out:
+        want = rules[t["arm"]]["cfg"]
+        if want is None:
+            continue
+        cfg = _read(Path(t["dir"]) / "meta.json")["cfg"]
+        got = (cfg["arm"], bool(cfg.get("no_success_term", False)))
+        if got != want or cfg["seed"] != t["seed"]:
+            raise ValueError(f"run list: {t['arm']} s{t['seed']} {t['pick']}: {t['dir']} "
+                             f"is a save of arm {cfg['arm']} seed {cfg['seed']} no_success_term {got[1]}")
+    return out
 
 
 def check_stored(rows, want, lids) -> dict:
@@ -270,31 +342,34 @@ def main(argv=None) -> int:
     p.add_argument("--span", required=True, choices=sorted(SPANS), help="the named course span")
     p.add_argument("--workers", type=int, default=24)
     p.add_argument("--device", default="cuda")
-    p.add_argument("--run-list", default="", help="the follow-up run list (with --span followup)")
-    p.add_argument("--reference", default="", help="the FINAL.json the run-list labels were committed with")
+    p.add_argument("--run-list", default="", help="the follow-up run list (with --span followup or replication)")
+    p.add_argument("--reference", action="append", default=[],
+                   help="a FINAL.json the run-list labels were committed with; may be given more than once")
     p.add_argument("--commit", default="", help="the flight-code commit stamp for the follow-up file")
     a = p.parse_args(argv)
     if a.span in SPENT:
         raise ValueError(f"span {a.span} is spent: no new flights on it")
-    if a.span == "followup":
+    if a.span in LIST_SPANS:
         if not (a.run_list and a.reference and a.commit):
-            raise ValueError("--span followup needs --run-list, --reference and --commit")
-        want = list_targets(_read(a.run_list), a.runs, a.select, a.psim_train, _read(a.reference)["rows"])
+            raise ValueError(f"--span {a.span} needs --run-list, --reference and --commit")
+        want = list_targets(_read(a.run_list), a.runs, a.select, a.psim_train,
+                            merge_refs([_read(r)["rows"] for r in a.reference]),
+                            rules=REPLICATION_RULES if a.span == "replication" else None)
     else:
         if a.run_list or a.reference or a.commit:
-            raise ValueError("--run-list, --reference and --commit go with --span followup")
+            raise ValueError("--run-list, --reference and --commit go with --span followup or replication")
         want = targets(a.runs, a.select, a.psim_train)
     final = Path(a.final)
     lids = list(SPANS[a.span])
     data = _read(final) if final.exists() else None
     if data is not None and "meta" in data:
-        if a.span != "followup":
-            raise ValueError("the file is of span followup")
+        if a.span not in LIST_SPANS:
+            raise ValueError(f"the file is of span {data['meta']['span']}")
         meta, rows = data["meta"], data["rows"]
     else:
         meta, rows = None, (data["rows"] if data is not None else [])
     have = check_stored(rows, want, lids)
-    if a.span == "followup":
+    if a.span in LIST_SPANS:
         host = os.environ.get("SLURM_JOB_PARTITION") or "pc"
         stamp = {"commit": a.commit, "workers": a.workers, "host": host} if a.sim == "pybullet" \
             else {"commit": a.commit, "host": host}
@@ -325,7 +400,7 @@ def main(argv=None) -> int:
                "gp": sum(gps) / len(gps), "lids": lids, "gps": gps, "outcomes": outcomes}
         rows.append(row)
         have[key] = row
-        _write(final, {"meta": meta, "rows": rows} if a.span == "followup" else {"rows": rows})
+        _write(final, {"meta": meta, "rows": rows} if a.span in LIST_SPANS else {"rows": rows})
         print(f"FINAL {t['arm']} s{t['seed']} {t['pick']} {a.sim} {t['label']} gp={row['gp']:.4f} "
               f"success={outcomes.count('success')}/{len(lids)} ({how})", flush=True)
     done = sum(1 for t in todo if (t["arm"], t["seed"], t["pick"], a.sim) in have)
