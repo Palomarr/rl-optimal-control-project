@@ -1010,7 +1010,7 @@ flights of 14.5 items 1 to 3, in one job where the queue allows. (6) The GPU-sim
    iterations 0 to 310 and the training-log line of iteration 0; no `score.json`. No PyBullet flight of any
    rented run, and no flight of any checkpoint on 1440000–1440149.
 
-## 15. Amendment: replication of the no-success-termination variant with the GRU arm, cluster hardware and the cost table (2026-12-10, rev 2 DRAFT: adversarially reviewed, findings in 15.16, which governs where it differs from 15.1 to 15.15; awaits the user)
+## 15. Amendment: replication of the no-success-termination variant with the GRU arm, cluster hardware and the cost table (2026-12-10, rev 3 APPROVED by the user 2026-12-10, see 15.17, which governs where it differs from the rest; adversarially reviewed, findings in 15.16, which governs where it differs from 15.1 to 15.15)
 
 **15.1 Why.** The follow-up test of section 14 passed (S-mlp-nosucc 441 of 450 against P-gpu 416), but it is
 weaker than the first final test (§5, §6) in four ways, three of which part2-results.md lists under "Limits":
@@ -1250,3 +1250,17 @@ GPU-simulator rows. (9) Table, verdicts and cost table into part2-results.md und
    machines and three seeds; the missing GRU-core arm and the cost table are from 14.12 and 13.6. 15.14
    gains step 8a: snapshot scoring of the new runs (item 4) before the table. The one-file rule means one
    late run delays every row; the cut-off of 15.10 is what bounds that.
+
+**15.17 Rev 3: the user's approval (2026-12-10). Where 15.1 to 15.16 differ, this governs.**
+1. **Approved as written:** 15.1 to 15.16. The thresholds of 15.8 are no longer proposals. Answers to 15.15:
+   (1) the split of 15.3: cluster = S-mlp-nosucc seeds 1 and 2, rented = S-gru-nosucc seeds 0 to 2; none of
+   the alternatives (a) to (c) is taken; (2) rented spend of about 295 to 310 yuan, three instances in
+   parallel; (3) G2 and R1 at 360 of 450 with no seed below 100, G3 and R2 at a margin of 45, M2 at 240 of
+   300 with neither below 100, M3 at a margin of 30, the margin of 15 in G1, M1 and M4; (4) the original
+   S-gru finals are flown as a second control; (5) the causal wording for the cluster pair, under the
+   conditions of 15.16 item 5 only; (6) the user reads `sshare` in a Jupyter terminal before any launch, and
+   the rule of 15.16 item 4 is applied to that reading alone.
+2. **Still to come before any launch (15.14).** The plan (`plan-replication.md`), its adversarial review and
+   the user's approval of it; the tool changes and their gates; the freeze commit of 15.11, pushed to the
+   fork on the user's yes. Nothing has been launched and no course of 15.6 has been flown.
+3. **Seen at this approval.** Nothing beyond 15.5.
