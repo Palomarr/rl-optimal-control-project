@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** APPROVED by the user 2026-12-11 (after the adversarial review, commit 0dd9eea). Execution starts with Task 0.
+**Status:** APPROVED by the user 2026-12-11 (after the adversarial review, commit 0dd9eea). EXECUTED 2026-12-10: Tasks 1–4 committed (ed8814c, 1dc5b83, aa974ef, 360b57a); Task 5 done up to the freeze commit (checks recorded in part2-results.md, "Replication scripts: checks before the test"). Owed: the push of the freeze commit to the fork on the user's yes, before any launch; then the launches and flights of the run sheets.
 
 **Goal:** Let `final_fly.py` fly the 36 saves of spec 15.7 on courses 1450000–1450149 into one stamped file, and let `final_part2.py` turn that file into the table, the verdicts G1–G3, M1–M4, R1–R2, W1 and the cost rows of spec 15.8/15.16.
 

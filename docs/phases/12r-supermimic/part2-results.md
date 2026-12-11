@@ -2005,3 +2005,43 @@ T17 tools record no re-delegation.
   `float32.{json,log}`; the files now hold the correct run above. Log of the suite: `runs/phase12r/t18/gates.log`.
 - `tools/port-guard.py`: NOT RUN, the file is not in this repo. A grep of the phase diff (`main..HEAD`,
   code only) for host and port literals found none.
+
+## Replication scripts: checks before the test (spec section 15; 2026-12-10, on aa974ef plus the freeze-commit files)
+
+No live smoke with real flights is possible before the test: the span 1450000–1450149 may be flown once.
+No course of that span has been flown, and nothing has been launched on the cluster or on rented machines.
+The checks below stand in for the smoke.
+
+- **Flight functions unchanged.** The 11 protected functions of `scripts/p12r/final_fly.py` (plan-replication,
+  Global Constraints) are the same as at `f1bcf80`, compared by AST.
+- **Every refusal comes before any flight.** Covered by the tests in `tests/test_sm_replication_fly.py` and
+  `tests/test_sm_replication.py`; with the cloud-launcher test file, 107 passed in WSL.
+- **Real-file check, no flight.** A 12-entry subset of `scripts/p12r/replication-runs.json` (S-mlp, S-gru,
+  P-gpu, P-sim) was run through `merge_refs` and `list_targets(..., rules=REPLICATION_RULES)` against the
+  local `runs/phase12r/part2-small/final/FINAL.json` (36 reference rows). The label rules pass; the only
+  error is the expected one, `S-mlp s0 final: no actor.pt in .../mlp-s0/ckpt-074999` (the PC holds no
+  weights). A wrong label (`ckpt-074998`) is refused by the label rule. `check_cfg` accepts the six local S
+  `meta.json` files and refuses a wrong arm, seed or variant. The rented labels can only be rechecked on the
+  cluster, against `FINAL-followup.json`.
+- **No regression of the follow-up table.** The cluster's `FINAL-followup.json` is not on the PC, so the
+  planned byte-for-byte re-run of the section-14 table could not be done on the original rows. In its place:
+  per-flight rows were rebuilt from the 36 tallies of `runs/phase12r/part2-small/final14/followup-rows.json`,
+  and `build_followup` + `render_followup` were run from `final_part2.py` at `f1bcf80` and at this commit.
+  The two outputs (printed table plus the result JSON) are identical byte for byte. The rebuilt table has the
+  recorded row tallies, totals (441 / 9 / 416 / 417), control reading, paired difference (+25), F1–F3
+  verdicts for three and two seeds, and `depends-on-seed-0` False. The paired 95 % interval is +10.4 to
+  +39.6 instead of the recorded +11.8 to +38.2, because the per-course order of the outcomes is not on the
+  PC; the curve lines were not run (the rented run directories are on the cluster).
+- **Mutants.** `scripts/p12r/p15_mutants.sh` works on a copy outside the repo. First run: 121 killed, 2
+  survived (`cost_any_scored`: a run with only some snapshots scored; `g_fail_two_lines`: the number of
+  `G: FAIL` lines). One test was added and one extended in `tests/test_sm_replication.py`; second run: 123
+  of 123 killed, known-good and restored runs both 107 passed. R's `f1_need` is not mutated (R has no F1
+  criterion).
+- **Gates.** Suite (`scripts/p12r/pytest.sh`, WSL): 1552 passed, 0 failed, 7 min 25 s (1458 on main plus
+  94 new). The working tree also held the uncommitted change to `dreamnav/dream.py` and
+  `tests/test_bptt.py` that is not part of this branch. Ruff: 322 findings, the recorded limit. Part 1
+  simulator gates with the T15 flags: fp64 74 PASS lines, fp32 74 PASS lines, no gate-level FAIL; the only
+  non-PASS lines are the two INFO-level E6 entries with the values of 2026-12-05 (fp64 `E6.final.gp`
+  0.021355; fp32 `E6.final.outcome_agree` 46). `tools/port-guard.py`: not applicable, no port is touched and
+  the file is not in this repo.
+- `proctor_outcome` could not be recorded for the delegated tasks (no MCP tool in the session).

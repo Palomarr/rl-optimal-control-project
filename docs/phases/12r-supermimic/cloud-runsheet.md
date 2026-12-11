@@ -299,6 +299,54 @@ cd ~/p12r-cloud && tar -czf p12r-rent.tgz --exclude='resume*.pt' rent-mlp-s0-nos
    (`rm ~/.ssh/p12r_autodl ~/.ssh/p12r_autodl.pub`, and the `Host p12r` block). A shut-down instance is
    released by AutoDL after 15 days in any case.
 
+## Replication: three GRU runs
+
+Written 2026-12-10 for spec section 15. Three machines, one run each, at the same time: `gru` with the
+`nosucc` variant, seed 0 on machine 1, seed 1 on machine 2, seed 2 on machine 3. The run names are fixed by
+the flight tool: `rent-gru-s0-nosucc`, `rent-gru-s1-nosucc`, `rent-gru-s2-nosucc`.
+
+Before the first line: the freeze commit of spec 15.11 is pushed and Claude has named it. Each machine is
+set up at that commit.
+
+On each machine: "Order the machine", "Setup", check 0 and check 1 exactly as above. Then check 2 for `gru`
+(**machine**, inside `tmux`):
+
+```bash
+nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -l 10 > /root/chk2-mem.txt &
+P12R_NO_POWEROFF=1 bash $L/train_cloud.sh gru 0 300 $RUNS/chk2-gru nosucc; echo exit=$?; kill %1
+$P12R_PY -c "import json;d={json.loads(l)['iteration']:json.loads(l)['wall_s'] for l in open('$RUNS/chk2-gru/log.jsonl')};print('seconds per iteration', (d[290]-d[100])/190)"
+sort -n /root/chk2-mem.txt | tail -1
+```
+
+Must print `CLOUD done: stop the machine by hand` and `exit=0`; seconds per iteration at most 1.7; the last
+number at most 36864 (MiB). Above either limit: stop and decide with Claude. Check 2 always uses seed 0, on
+every machine; it writes to `$RUNS/chk2-gru`, not to the run's folder.
+
+Then the run (**machine**, inside `tmux`; SEED is 0, 1 or 2, the machine's own seed, typed twice):
+
+```bash
+source /root/p12r-env.sh
+bash $L/train_cloud.sh gru SEED 75000 $RUNS/rent-gru-sSEED-nosucc nosucc
+```
+
+**PC**, one WSL terminal per machine that stays open (PORT is that machine's port):
+
+```bash
+bash scripts/p12r/cloud/pull_cloud.sh p12r PORT /root/autodl-tmp/runs/rent-gru-sSEED-nosucc ~/p12r-cloud/rent-gru-sSEED-nosucc
+```
+
+The launcher lines, the copy lines and "After the runs" read as for the two `mlp` runs above. There is no
+`P12R_NEXT`: each machine shuts itself down when its one run has finished.
+
+- Cut-off (spec 15.10): a run that has not reached `ckpt-074999` by 2026-12-16 00:00 EST is recorded as not
+  finished (`late`, unless a node, provider or queue failure is recorded) and is not flown.
+- A provider failure (machine lost, not restartable): tell Claude. The run is recorded as `provider`.
+
+Not tried before this section was written: `gru` on a rented machine (the two earlier rented runs were
+`mlp`); three machines at the same time; the 1.7 s/it limit against a real `gru` run on this hardware.
+Tried locally: the launcher's command for `gru` equals the cluster's `train.sbatch` command
+(`tests/test_p12r_cloud_sh.py`).
+
 ## What was and was not tried before this sheet was written
 
 - Tried locally: the launcher's loop, restart rule, cap stop, manifest and power-off wait, with a stand-in for

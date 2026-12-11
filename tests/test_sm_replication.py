@@ -302,6 +302,8 @@ def test_an_absent_gru_run(tmp_path, why, state, line):
     assert next(p["diff"] for p in res["paired"]) == (140 + 141) - (138 + 139)
     lines = fp.render_replication(res)
     assert line in lines and f"ABSENT S-gru-nosucc s2: {why}" in lines
+    g_fail = [ln.split(":")[0] for ln in lines if ln.startswith("G") and ": FAIL (a run was stopped" in ln]
+    assert g_fail == (["G1", "G2", "G3"] if state == "fail" else [])
 
 
 @pytest.mark.parametrize("why, state, lines_want", [
@@ -382,6 +384,13 @@ def test_cost_row(tmp_path):
 def test_cost_row_of_an_unscored_run(tmp_path, kw):
     got = fp.cost_row(make_run(tmp_path, "rent-gru-s0-nosucc", **kw))
     assert got["0.9"] == "not scored" and got["0.95"] == "not scored" and got["transitions"] == 307_200_000
+
+
+def test_cost_row_of_a_partly_scored_run(tmp_path):
+    run = make_run(tmp_path, "rent-gru-s0-nosucc")
+    (run / "snap-000199" / "score.json").unlink()
+    got = fp.cost_row(run)
+    assert got["0.9"] == "not scored" and got["0.95"] == "not scored"
 
 
 def runs_dir(tmp_path, slow=None, unscored=None):
