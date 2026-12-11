@@ -441,7 +441,7 @@ Phase 13 (`docs/phases/13-frozen-gru-speed/results.md` on main 331370e) does not
 - **Re-measure trigger.** If the simulator's contact method later changes (the certified-bounds fallback, user option A) or T15 forces fp64, the 4090 decision run is repeated before Part 2 with the changed simulator.
 - The GpuSim measured in T11b has not yet passed the fidelity gates; A1 is about speed only, and T15 still decides fidelity.
 
-**A8. The A1 decision run moves from the 4090 to the Cloud Bursting A100; the 4090 is measured report-only (2026-12-04, user; registered before any A1 measurement).** The check is measured on the training hardware: Part 2 trains on Cloud Bursting A100s (§P2.0; the 4090 is excluded for Part 2 runs), so **one A100 40 GB (partition c12m85-a100-1) decides**. Rule unchanged: ratio = W1 forward rate / `GpuSim` step rate, **≥ 10 passes, no grey zone**; 2048³ first; if it fails, the **A6 256³ fallback** is measured the same way; if that also fails, 12r is a design study and T12–T15 are not run. Fixed settings for both devices: `GpuSim` **fp32**, **n_envs 4096**, autoreset on, layouts 600000–600255, actions uniform [−1, 1] from seed 0; W1 fp32 weights under **bf16 autocast**, `torch.no_grad()`, **batch 4096**, input 20, output 11; no `torch.compile`; 20 warm-up + 3×200 timed iterations bracketed by `torch.cuda.synchronize()`, rate = median repeat. **The local 4090 is measured with the same script and settings, report-only:** it never changes the decision; it is the fallback record if cluster access or the overlay build fails (then the user decides how to proceed), and the two ratios side by side are reported as the GPU sensitivity of the conclusion. The Part 2 confirmation run (Part 2's dtype and compile settings) still applies, and the re-measure trigger repeats the A100 run (and the 4090 report). This pulls the §P2.0 overlay environment and one Slurm script forward into Part 1; the job costs well under one GPU-hour of the 300.
+**A8. The A1 decision run moves from the 4090 to the Cloud Bursting A100; the 4090 is measured report-only (2026-12-04, user; registered before any A1 measurement).** The check is measured on the training hardware: Part 2 trains on Cloud Bursting A100s (§P2.0; the 4090 is excluded for Part 2 runs), so **one A100 40 GB (partition c12m85-a100-1) decides**. Rule unchanged: ratio = W1 forward rate / `GpuSim` step rate, **≥ 10 passes, no grey zone**; 2048³ first; if it fails, the **A6 256³ fallback** is measured the same way; if that also fails, 12r is a design study and T12–T15 are not run. Fixed settings for both devices: `GpuSim` **fp32**, **n_envs 4096**, autoreset on, layouts 600000–600255, actions uniform [−1, 1] from seed 0; W1 fp32 weights under **bf16 autocast**, `torch.no_grad()`, **batch 4096**, input 20, output 11; no `torch.compile` (amended by A14: both sides or neither, same settings); 20 warm-up + 3×200 timed iterations bracketed by `torch.cuda.synchronize()`, rate = median repeat. **The local 4090 is measured with the same script and settings, report-only:** it never changes the decision; it is the fallback record if cluster access or the overlay build fails (then the user decides how to proceed), and the two ratios side by side are reported as the GPU sensitivity of the conclusion. The Part 2 confirmation run (Part 2's dtype and compile settings) still applies, and the re-measure trigger repeats the A100 run (and the 4090 report). This pulls the §P2.0 overlay environment and one Slurm script forward into Part 1; the job costs well under one GPU-hour of the 300.
 
 **A9. E5 reward-residual sign erratum and E5 collision rule aligned with E4 (2026-12-04, user; made AFTER E5's fp64 result was seen).**
 - *Erratum (sign).* The reward carries −0.1·c, so with Δ = Bullet − replica, Δr = (dynamics terms) − 0.1·Δc, and the residual holding only the dynamics terms is **|Δr + 0.1·Δc| ≤ 1e-5**. The rev 5 text `|Δr − 0.1·Δc|` (§E5 and plan "E5 thresholds") had the sign wrong; the gate copied it. On the first fp64 run this flagged 2 of 1000 free rows (row 3202: Δr = −5.29e-4, 0.1·Δc = +5.3e-4). With the corrected sign the max over the same 1000 rows is 2.4e-6 (the float32 rounding of the logged reward). A code search found no other copy of the wrong sign: env, `GpuSim`, `dream_reward`, the planner and `tests/test_gpusim_sim.py` all use −0.1·c / Δr + 0.1·Δc. The R1 analytic critic reward (Part 2) must also use −0.1·c. Fix: d084a7e (`gate.reward_residual`, test with a known-bad sign).
@@ -466,3 +466,546 @@ Phase 13 (`docs/phases/13-frozen-gru-speed/results.md` on main 331370e) does not
 - *Rule (consistent with A9).* Bullet has no episode end inside any window, by the choice of starts, so a disagreement is always a replica-only end. It is **excused** only if it is a boundary case at the step it happens, judged with **E4's band (5e-4 m)**: a success (final goal reached) whose replica goal distance is within 5e-4 m of the goal radius (0.3 m); a collision whose replica clearance at its collision iteration is within 5e-4 m of δ (A9's test). A truncation is never excused: the step counter is restored from the log, so a replica-only truncation means an off-by-one in termination. Excused rows ≤ **1 %** of the starts; unexcused rows = 0. Both fail E5H otherwise. A wrong goal radius or a termination off-by-one gives ends far from the boundary or many of them, and fails.
 - *Value seen before the rule.* The one fp32 row is a success 3.1e-5 m inside the goal radius (goal distance 0.299969 m), 1 row in 12 772 (`scripts/p12r/diag/e5h_done.py`, `runs/phase12r/gate/e5h-done-fp32.log`). The rule's numbers (5e-4 m, 1 %) are A9's and E4's; none was chosen from this row.
 - *Mirror case (user 2026-12-05, after the fp32 E5H re-run had been read).* As first written, E5H's starts exclude every window in which Bullet ends the episode, so a Bullet-only end (Bullet ends, the replica keeps flying) could not occur and was untested, not passed. Added: a second sample set **e5h_end** = every start k whose rows k..k+h_b−1 lie in one episode with Bullet's first done at row k+h_b−1, h_b ≤ 8; split into halves like every other set (tag "e5h_end"); stepped and compared on every channel up to and including h_b (pos pre-reset at an end step; vel/ang_vel/rpy only for rows that have not ended), then dropped. At h_b a replica that ends with the same cause agrees; one that does not end is a **Bullet-only end**, judged by the same boundary test on the replica at that step (Bullet success: replica goal distance within 5e-4 m of 0.3 m; Bullet collision: replica minimum clearance over that step's control iterations within 5e-4 m of δ; Bullet truncation: never excused); a different cause is unexcused. Replica-only ends before h_b follow the rule above. **Both directions, over both sample sets, count together against the 1 % limit** (of all starts); unexcused = 0. E5H is re-run in fp32 (test half, both sets) and fp64. *Amendment (Claude, post-hoc 2026-12-05, disclosed; written after the code and before the E5H re-run):* at h_b a **Bullet collision** row is not compared on any channel (pos included): Bullet's contact response at that step is not modelled (§P1.2), and on the fixture crash the replica's pos differs by 3.76e-3 m at every h_b. The end itself is still judged as above. Bullet success and truncation rows are compared on every channel as written.
+
+**A13. Clearance speed-up, time-boxed; equivalence before gates; A1 re-measured (2026-12-05, user; registered before any code change and before any A1 re-measurement).** Profiling (`scripts/p12r/diag/step_profile.py`, `clearance_conv.py`) put `geometry.clearance` at 89 % of a 739 ms fp32 step (4090, 4096 envs): one far box-cylinder pair of ~55k never meets the 16-eps stop rule, so every call runs to `CLEARANCE_ITERS` = 1024.
+- *Change (two parts, `geometry.clearance` only).* (1) **Conservative pair culling, recomputed at every call from the pose being judged.** For each masked box j (boxes already shrunk): `ub_j` = distance from the drone centre to box j (the centre lies inside the cylinder, so this bounds the pair's value from above; ≤ 0 cases stay ≤ 0); `lb_j = ub_j − r_b`, r_b = sqrt(CYL_RADIUS² + CYL_HALF_LEN²) (triangle inequality). U = min(min_j ub_j, plane term). Pair j is skipped if `lb_j > U + CULL_MARGIN` (CULL_MARGIN = 0.05 m) and reports `lb_j`, which is then > U ≥ the result, so it can never be the minimum. (2) **Per-pair stopping:** the alternating projection iterates only pairs still moving; at every CLEARANCE_CHECK a pair whose box point moved ≤ 16 eps is frozen. Same cap, same tolerance.
+- *On motion within a step (user point 2).* Nothing is cached between calls: the bound is evaluated at the exact pose `contact()` judges (physics substep 3 of each control iteration, unchanged), so a pair is skipped only when, at that pose, it provably cannot be the nearest. Speed × dt does not enter because no pose is ever judged with another pose's culling decision. The extra margin and the fast-approach test below are kept anyway.
+- *Equivalence first (user point 1).* Before the change, `scripts/p12r/diag/clearance_golden.py capture` stores, from the current code: (a) `clearance` (shrink 0 and CONTACT_SHRINK) on 20 000 fixed poses over layouts 600000–600255 (half random in the room, half within 0.3 m of a box face, edge or corner), fp64 and fp32; (b) a `GpuSim` rollout, 4096 envs × 50 steps, seed-0 uniform actions, autoreset on, fp32 and fp64: every step's obs, reward, terminated, truncated, collided flag, collision iteration, per-iteration clearances and rigid state. Arithmetic order per pair is unchanged but the stopping point is not, so the rule is: **clearance values within 1e-9 m (fp64) / 2e-6 m (fp32); every discrete output (collided, collision iteration, terminated, truncated, success) identical; obs, reward and rigid state bit-identical** (they depend on clearance only through the discrete flags). Any env whose clearance lies within the tolerance of DELTA is listed; a flipped flag fails the check. Then the E4/E5/E5H/E6 gates are re-run in fp32 and fp64 under their existing rules (A9–A12).
+- *Tests.* Culling unit tests: a known-bad fixture (culling with r_b = 0 must change a result) and a known-good one; **fast approach:** a drone at max speed toward a box 5 cm away, stepped with and without culling (`CULL_MARGIN = inf` disables it), must give identical clearance trace and collision iteration.
+- *Time box (user point 3).* Half a day from 2026-12-05 14:25 EST, i.e. **landed by 2026-12-05 20:00 EST** (code, equivalence, gates, re-profile). If it does not land, the change is dropped, Part 2 proceeds on the current replica, and its throughput (4546 transitions/s fp32 on the 4090) is reported as it is.
+- *A1.* The optimised replica is what Part 2 trains against, so the A7 re-measure trigger applies: the **A100 decision run (A8 settings, unchanged) is repeated with the optimised replica and decides**; the 4090 run with the same script is report-only. Both are registered here before either is measured. The earlier result (ratio 1099, A100) stays in the record as the pre-optimisation measurement.
+- *Execution.* Implemented on Claude, not Qwen: the change is the culling bound's correctness (judgement), it is ~40 lines inside a half-day box, and the local Qwen server is stopped. Recorded in `scripts/p12r/takeovers.md`.
+
+**A14. A13 lands as option B; A8 made symmetric; fp32 penetration bug fixed (2026-12-05, user; both decisions made AFTER seeing the option A results below).** Option A (culling + per-pair point rule + a distance-plateau stop rule) gave a 248 ms fp32 step but failed the fp32 golden: the plateau rule stopped slow pairs early, separated clearances up to 4.2e-5 off (rule 2e-6). Diagnosis: the cost was one kernel launch per projection iteration, and any non-converging kept pair (flat-on-flat drift) runs all 1024.
+- *Change (option B, `geometry.clearance` only).* A13's culling, unchanged; the plateau rule dropped (per-pair stop on the box point moving ≤ 16 eps over a CLEARANCE_CHECK window only); each 32-iteration window runs as one `torch.compile(dynamic=True)` function on CUDA (eager on CPU, and when `COMPILE_WINDOW = False`); Triton FP fusion pinned on (`TRITON_DEFAULT_FP_FUSION=1`, the setting every check below ran with).
+- *Decision 1 (A8 made symmetric, user condition).* `torch.compile` is allowed on **both** sides of the A1 ratio with the same settings (`dynamic=True`), or on neither: `a1_precheck.py --compile`, default on in `hpc/a1_a100.sbatch` (`A1_FLAGS`). Each side's first call (one-off compile) is reported separately as `first_call_s`, never inside the rate. All other A8 settings unchanged.
+- *Decision 2 (fp32 tolerance, user condition: narrow only if nothing downstream reads clearance below δ).* Consumers checked: the contact flag (sim.py, unaffected); the reward's clearance term (min **lidar** range, not `geometry.clearance`); E5/E6 gate bands (read values at or above δ); strata/delta_cal (fp64). **Part 2's imagination p_contact (R2, §P2 analytic layer reuse) reads `geometry.clearance` on predicted, possibly penetrating states**, so the condition fails and the bug is **fixed, not tolerated**: a pair is reported as −depth when `dist ≤ 1e-9` **or** a cylinder sample point lies strictly inside the box (`depth > 0`, which proves penetration). Cause: projections of a penetrating pair end a few 1e-7 apart in fp32 (and, for 1–3.5 mm penetrations near tangency, above 1e-9 even in fp64 after 1024 iterations), so the old rule reported ~0..1.2e-4 instead of −depth (up to 4 cm off in fp32). Regression test: 6 golden poses × {shrink 0, CONTACT_SHRINK} × {CPU, CUDA}, fails on the old rule.
+- *Equivalence rule consequence (set AFTER seeing results).* The golden values below δ are the buggy ones, so: **fp64** — every entry within 1e-9 of the golden except those with exactly the fix signature (golden in [0, δ), new < 0): 8 / 14 / 14 entries (cl0 / clS / rollout); max elsewhere 8.9e-16. **fp32** — entries with both sides ≥ δ within 2e-6 of the fp32 golden (max 5.3e-7 poses, 4.8e-7 rollout); below δ, fp32 is judged against fp64 on the same 20 000 poses with **CROSS_TOL 1e-5** (chosen after seeing a max of 2.2e-6; 1 entry > 2e-6; 0 flag mismatches). Penetrating poses: new fp32 vs fp64 max 5.9e-7 (old fp32 up to 4.0e-2). Both dtypes: flags, collision iteration, obs, reward and state bit-identical to the golden over the 4096 × 50 rollout.
+- *Measured (4090, 4096 envs, step_profile.py, A13 baseline 739 ms fp32).* **fp32 149.5 ms/step (27 396 transitions/s), fp64 162.2 ms (25 256 transitions/s)**; clearance 71 / 80 ms of it; one-off compile on the first step 3.8 s. (The 140 ms figure was an estimate and is not used.)
+- *Gates re-run on the A14 code (2026-12-05, `gate.sh` with the T15 flags: `--gates e1,e2,e3,e4,e5,e5h,gate3,e6`; fp32 also `--half test --thresholds fp32_thresholds.json`).* **Both gates pass** (74 PASS lines each; the only non-PASS lines are the INFO-level E6 entries T15 already had: fp64 E6.final.gp 0.021355, fp32 E6.final.outcome_agree 46). Metric-by-metric against the T15 results (full run + E5 amended + E5H A12-mirror): 98 of 100 metrics bit-identical in each dtype; only E4 changed (fp64 agree 0.9936 -> 0.9942, band 1.72e-4 -> 2.00e-4; fp32 agree 0.9934 -> 0.9950, band 1.51e-4 -> 1.28e-4). Suite 998 passed (990 + 8 new); ruff 319 = HEAD 319, same error set (the 314 in T16 was counted on a different file set).
+- *Execution.* Claude, not Qwen (as A13).
+
+**A15. Sampler starts inside the goal radius: two shares measured in smoke 1, 2 % threshold, fix for all arms (2026-12-06, user; registered BEFORE any smoke number was seen and before T16).**
+- *Problem.* T10 found that a draw past the end of a route is clamped to `route_len - 1e-3` (`reset_sampler.py` `draw`), so it starts 1 mm from the final goal. The problem is wider than the clamp. The goal radius is 0.3 m (`EnvConfig.goal_radius`), so any start within 0.3 m of the final goal succeeds on its first step. On a 6 m route the last bin covers 5.6–6.4 m of arc (`BIN_LEN` = 0.8 m), and every draw from 5.7 m on, about 7/8 of that bin, is such a start. The same holds at the intermediate goals: a start within 0.3 m of the end of leg 0 or leg 1 collects the +5 goal bonus (`EnvConfig.goal_bonus`) on its first step.
+- *Measured in smoke 1.* Over all training episodes that begin from a sampler draw, two shares are logged and reported: (1) episodes that succeed on step 1, and (2) episodes that collect a goal bonus on step 1 (this includes the episodes in (1)).
+- *Threshold and fix.* If EITHER share exceeds 2 % of those episodes, the sampler is changed so that starts are redrawn until none lies within the goal radius of its leg's goal or past the route's end. If both shares are at or below 2 %, the sampler stays as it is and the shares are reported.
+- *Scope.* The decision is made before T16 and applies to all arms. P-gpu uses the same sampler, so the comparison between arms is fair either way; but until the fix, the sampler's bin statistics and the logged training success counts are wrong for every arm. Scoring is not affected: scored flights start at the course start and ignore the sampler (`test_scoring_starts_at_course_start`, `test_sim_reset_call_ignores_sampler`).
+- *Not changed now.* `reset_sampler.py` is untouched until smoke 1 gives the two shares. Smoke 1 needs runner code that logs them; that code lands with tests before job batch 2.
+
+**A16. E6 in fp32: the 10-step position limit gets an A11-style tolerance; decision rule for the A100 misses (2026-12-06, user; made AFTER the A100 fp32 result E6 final frac10 = 47/50 was seen, but BEFORE any per-course number of that run).**
+- *Result that prompted it.* Part 1 fp32 gate on the A100 (job 59614): every check passes except E6 final-policy frac10 = 0.94 (47 of 50 courses within 1 cm of PyBullet after 10 env steps; limit 0.95). The same gate on the RTX 4090 gave 49 of 50, fp64 gave 50 of 50.
+- *Gap in the rules.* E6's 1 cm limit (`pos10`) was set for fp64. A11 widened every continuous fp32 limit but treated E6 as an outcome metric and left `pos10` at its fp64 value, although it is a continuous position error.
+- *Amended limit.* **pos10_32 = 0.01 m + 10 × max ‖p32 − p64‖**, where p32 and p64 are the fp32-replica and fp64-replica positions after 10 env steps (the last position, if the episode ends earlier), flown closed loop with the E6 policies in one batch on the same device as the judged run (the A100). The max is over both E6 policies and over a calibration course set that is disjoint from C: the 50 spent phase 13 courses 1420000–1420049, used for calibration only, no PyBullet flight and no score is taken on them. Rounded up to 3 significant figures, as in A11. This differs from A11 in one point: A11 calibrates on one half of each sample set and judges the other half; E6 judges all 50 courses of C, so the calibration courses come from outside C. The 95 % share (`frac10`) is unchanged.
+- *Decision rule, fixed now.* One A100 job (`scripts/p12r/diag/e6_fp32.py`) computes pos10_32 and then, per policy, the fp32-replica vs PyBullet 10-step error on all 50 courses of C. A "miss" is a course with error ≥ 1 cm.
+  1. Every miss is below pos10_32, and pos10_32 itself is below 0.10 m: **fp32 E6 passes under the amended rule**, disclosed as amended after the 47/50 result.
+  2. Any miss is ≥ 0.10 m ("tens of centimetres"): **stop; the cause is found before T16.**
+  3. Anything else (a miss between pos10_32 and 0.10 m, or pos10_32 ≥ 0.10 m): reported, and the user decides. The 0.10 m line is Claude's reading of the user's "tens of centimetres", fixed here before the numbers.
+- *Reported with it (no gate).* Per course: id, the three outcomes (PyBullet, fp32, fp64), goal progress in each, the first env step at which the fp32-vs-PyBullet position gap exceeds 1 cm with the gap one step earlier (gradual growth or a jump), and whether the |Δ mean gp| of the final policy (0.039 on the A100, above the PyBullet self-noise spread of 0.021) comes from the outcome-flip courses alone or from many courses. The misses' ids are compared with the known rounding-sensitive courses 1350019 and 1350033.
+- *Not changed.* `gate.py` THRESHOLDS and `fp32_thresholds.json` stay as they are; the A100 gate log stands as recorded, with E6 judged by this amendment.
+
+## 12. Amendment: two short diagnostic runs on the success term (2026-12-07, rev 3: variant N approved by the user with five additions, written in below; variant B awaits the user)
+
+**Why.** The saved actors of all six S runs stop short of goal 3 and hold there (part2-results.md,
+"Diagnosis of the end-of-course timeouts"; about 0.41 m from 20 000 iterations on, about 0.30 m in early
+saves). The supported cause is `p_succ` inside `term_prob`: near goal 3 it shrinks `survival`, which
+multiplies every later reward and the value bootstrap in the actor return (`policy_learner.py:54–65`), while
+the goal bonus carries no gradient (`imagine.py:110–116`). So coming closer costs the actor the value of
+continuing and, in the gradient, earns it nothing. This has not been tested by changing training. The user
+chose (2026-12-07) to keep the nine main runs and the final test as they are, and to run a short run first.
+
+**Two variants, one switch each, both default off.** With both off the code is the code of the nine main
+runs. `p_succ` is still computed and stored in `last_terms` in every case. The sampler and `score_actor` use
+real-simulator flags and are not touched; `term_prob` feeds only `survival`, the critic's soft dones and the
+`Policy/term_prob` log line, and all three change with it.
+
+- **Variant N ("no success term", `--no-success-term`).** `term_prob = p_coll` (`imagine.py:109`). Nothing
+  else changes.
+- **Variant B ("soft bonus", `--soft-final-bonus`).** `term_prob` is unchanged. The bonus of goal 3 is paid as
+  `goal_bonus * p_succ` (differentiable) in place of the hard `goal_bonus * reached` for that goal; goals 1
+  and 2 keep the hard bonus. The reward of the step on which termination fires is fully credited
+  (`policy_learner.py:60–61`), so this pays the bonus exactly when the soft success event ends the rollout.
+
+| # | Item | SuperMimic | Ours in the main runs | Variant N | Variant B | Status |
+|---|---|---|---|---|---|---|
+| R2' | What `term_prob` models | Failures only: the two anchor rules (`_compute_term_prob`, wme:132–151). The end of the clip (`motion_end`) is a real-environment termination and is NOT in `term_prob`; imagination runs the full horizon, holds the last reference frame after the clip end and keeps paying tracking reward | Failure (`p_coll`) AND success (`p_succ`); the success bonus is hard, without gradient | Failure only. After goal 3 the rollout continues and pays progress toward goal 3 and the cost terms | As the main runs, but the soft success event pays the goal-3 bonus with gradient | main runs and B: ours (success term added, not forced by the task); N: closer to the paper. The paper has no terminal bonus, so neither is identical |
+
+**Known risk of each, from reading the code (untested).**
+- *N:* the critic's goal one-hot clamps to 2 (`imagine.py:74,84`), so for goal 3 it cannot tell "bonus still
+  to come" from "bonus paid". Its target is about +5 higher just outside the radius than inside. Without
+  `survival` going to zero there, that slope reaches the actor through the bootstrap and points away from the
+  goal. N may therefore park again, at a different distance and for a different reason. The analogy with goals
+  1 and 2 is weak: after those the one-hot changes and a new target appears; after goal 3 neither happens.
+- *B:* the pull exists only while the bonus (5.0) exceeds the critic's value of continuing; the measured
+  `Policy/return` near the hover was about 4. If the critic's value near the goal rises to the bonus, the pull
+  fades (it does not reverse).
+
+**The runs.** Two runs, S-mlp, seed 0, 8000 iterations each, same command, pools and code as main run
+`mlp-s0` (job 59879) plus one flag each. Output dirs `diag-mlp-s0-nosucc` and `diag-mlp-s0-softbonus`. Saves
+`ckpt-001000` … `ckpt-007000`, `ckpt-007999`, each scored at save time on the 50 score courses
+(1350000–1350049) in the GPU simulator. Budget: `--time=03:45:00` each; expected about 3.1 GPU-h each, 7.5 at
+the limits, of the 76.05 left. They are diagnostics: not among the nine runs, not selected from, not flown on
+the final-test courses. Why 8000 and two-digit save counts: with the success term, one save's success count
+swings between 0 and 46 of 50 within a run (step 4 table), so one save cannot separate "fixed" from "lucky".
+
+**Checks that the run is what it claims.** `meta.json` `cfg` shows the run's switch true and the other false;
+`Policy/term_prob` from `log.jsonl` is reported beside `mlp-s0`'s. Code: `Runner.resume` fills a missing cfg
+key from the dataclass default (old `resume.pt` files have neither key), with a test; one test per switch
+on, and the existing switch-off tests unchanged.
+
+**Reading, fixed before the runs, per variant.** Per save, from `score.json` (`gp`, `outcome`): successes of
+50, and "parked" = timeouts with gp >= 0.90. Read over the six saves `ckpt-003000` … `ckpt-007999`.
+Reference: saves `ckpt-003000` … `ckpt-008000` of main run `mlp-s0`, side by side (to be confirmed present on
+the cluster before submission).
+- *Parking removed in the first 8000 iterations:* at least five of the six saves have >= 40 successes and
+  <= 5 parked.
+- *Parking not removed:* three or more of the six saves have >= 25 parked. For N this does NOT refute the
+  `p_succ` cause (see its known risk); `park_probe.py` and `hover_probe.py` on `ckpt-007999` give the park
+  distance and the direction of the actor's push, and 0.30 m, 0.41 m or a new distance are different findings.
+- *Anything else* (parking gone but collisions up, a new failure after goal 3, a mixed count): reported as
+  found; the user decides.
+The probes are run and reported for both variants whatever the verdict. One seed at 11 % of the main length
+cannot show what a full-length run would score, and the 0.41 m hover of the main runs appeared only from
+20 000 iterations on.
+
+**User additions (2026-12-07), part of the approval.**
+1. *Control.* Main run `mlp-s0` (job 59879), saves over the same iterations: same arm, seed, pools and
+   settings, so the switch is the only difference. (Named above as the reference; it is the control.)
+2. *"Parked" as a number.* Fixed above: a timeout with gp >= 0.90. The user's example was a final distance
+   to goal 3 of 0.3 to 0.6 m; `score.json` stores only `gp` and `outcome`, and the control's saves cannot be
+   rescored with a new field, so the gp rule is used for the verdict and the distances come from
+   `park_probe.py` on `ckpt-007999` of each run (reported: share of timeouts ending 0.3 to 0.6 m from goal 3).
+3. *Switch off is bit-identical.* A test runs a fixed number of training iterations on CPU with both switches
+   off and compares actor, critic and dynamics weights and the logged scalars, bit for bit, against values
+   pinned from the code before this change (commit b388d64). The log keys of a switch-off run do not change.
+4. *After the last goal in imagination.* With either switch on, each policy update also logs
+   `Imag/final_reached` (share of imagined rollouts whose `goal_index` is 3 at the end of the horizon) and
+   `Imag/final_dist_after` (mean distance to goal 3 at the end of the horizon over those rollouts; NaN-free:
+   0 when none). Computed without gradient; they do not enter any loss.
+5. *What "parking removed" leads to, decided now.* A full rerun of all arms does not fit (76.05 GPU-h left,
+   27 to 33 h per run). If a variant's verdict is "parking removed": two full-length S-mlp runs (seeds 0 and
+   1, N = 75000) with that variant, labelled exploratory, reported beside and not in place of the main
+   results, for the 12-18 report; about 62.6 GPU-h at the limits, which fits after the diagnostics (7.5) and
+   step 7 (0.5). If both variants pass, N is used (closer to the paper). If neither passes, no long run. Any
+   other verdict: the user decides. The long runs are submitted only after the user sees the reading.
+
+**Unchanged.** The pre-registered final test is flown on the nine main runs as planned, without waiting for
+these runs. One seed at 8000 iterations tests a mechanism; it is not a replacement result, and the slides and
+the report say so.
+
+## 13. Amendment: the long section 12 runs may use a rented A100 (2026-12-07, rev 5: rev 4 approved by the user with one condition and four changes and adversarially reviewed; provider = AutoDL chosen by the user, 13.9 added, its three launcher changes approved by the user 2026-12-07)
+
+**Why.** On 2026-12-07 the Cloud Bursting A100 partition took over 40 minutes to start a node for two of our
+jobs (63788 requeued twice, 63795 once). The two long runs of section 12 need about 27 h each and the report
+is due 2026-12-18. The user asked for a way to run them on a rented A100.
+
+**What this section allows, and nothing else.** The two full-length S-mlp runs of section 12 item 5 (seeds 0
+and 1, N = 75000, variant N only; variant B has no flag in the code) may be trained on a rented machine with
+one NVIDIA A100. §P2.0's "Cloud Bursting only" stays in force for everything else: the nine main runs, the
+section 12 diagnostic (job 63788), the final test, and every flight on the final-test courses. The course
+rule that §P2.0 cites forbids the Torch cluster; a rented machine is not Torch. The 300 GPU-hour budget is
+not touched; the cost is the user's own money, under the cap of 13.3.
+
+**Condition of the approval (user, 2026-12-07).** No machine is rented and no money is committed before the
+reading of the cluster diagnostic (job 63788) exists. The reading is section 12's, fixed there before the run:
+- verdict "parking removed in the first 8000 iterations": the rental may start;
+- verdict "parking not removed": nothing is rented;
+- anything else: it goes back to the user, and nothing is rented until the user decides.
+Work that costs nothing (the plan, the launcher, its tests and gates) may be done before the reading.
+
+**Method-vs-paper table.** One row changes for these two runs only. **L2' (env count / hardware):** "4096
+envs of the Part 1 torch simulator on one GPU: an A100 of one memory size, the same for both runs (13.1), on
+a rented machine, software as in `env.txt` (13.1)", against L2's "A100 40 GB on HPC Cloud Bursting". Verdict: identical in method, different
+machine. No other row changes: same Python command, same flags, same N, same seeds.
+
+**Commit.** The runs use the code of job 63788: `9d14f6d`. The launcher refuses unless the tree is clean and
+`git diff --quiet 9d14f6d HEAD -- dreamnav/` passes (later commits may touch only scripts, tests and docs);
+both commits are written to `env.txt`. The branch is on the public fork before the machine is rented.
+
+**13.1 Machine and environment.**
+- **One GPU model for both runs.** The user names it with the provider, before anything is rented: A100
+  40 GB (the cluster's card, preferred) or A100 80 GB (only if the provider has no 40 GB); never one run on
+  each. The launcher takes the size as a required setting (`P12R_GPU_GB` = 40 or 80) and refuses unless
+  exactly one GPU is visible, its `nvidia-smi` name contains `A100`, and its memory matches that size; the
+  exact name and memory go to `OUT/hardware.txt`. Resuming a run on a different machine is refused unless the user
+  approves it, and such a run is labelled.
+- At least 20 GB of free disk (about 5 GB per run plus the environment); `gcc` present (`torch.compile`
+  needs a C compiler); `tmux`, `rsync`.
+- Python 3.12 in a plain virtual environment. The package list is a lock file added to the repo, made from
+  `pip freeze` inside the cluster overlay (one command for the user; the text is pasted or brought over by
+  the route of run-sheet step 9), because `setup_env.sh` line 32 holds ranges, not pins. `torch==2.15.0`
+  comes from the `cu132` index. The repo is not installed with `pip install -e .`; the launcher does
+  `cd REPO` and sets `PYTHONPATH=REPO`, as `train.sbatch` line 40 does.
+- Written to `OUT/env.txt` before training: Python version with patch level, driver version,
+  `torch.__version__`, `torch.version.cuda`, cuDNN version, CPU model, the full `pip freeze`, the commits.
+  The same lines are read once from a Cloud Bursting job and recorded; every difference is reported.
+- Nothing of the user's is put on the rented machine: no NYU login, no GitHub token, no private key. The
+  user reaches it with an SSH key made for this machine only, without agent forwarding. The repo comes from
+  the public fork by `git clone` over https.
+
+**13.2 Inputs.** The two pool files are rebuilt on the rented machine with
+`scripts/p12r/timing_probe.py --build-pools`. Their `sha256sum` is compared with the cluster's
+`/scratch/$USER/p12r-pools/train.pt` and `score.pt` (read once by the user, pasted as text). If they differ
+(possible: `np.hypot` can depend on the CPU), no run starts; the cluster's two files are brought over by the
+route of run-sheet step 9, loaded with `weights_only=True`, compared tensor by tensor with the rebuilt ones,
+the result is recorded, and the cluster's files are used.
+
+**13.3 Launcher** `scripts/p12r/cloud/train_cloud.sh ARM SEED N OUT [VARIANT]`, run inside `tmux`. A second
+run on the same machine is named in advance with `P12R_NEXT="ARM SEED N OUT VARIANT"`: the launcher starts
+it, with `P12R_NEXT` empty, only when the first run has finished all N iterations. The "last run" below is
+the run with no `P12R_NEXT`, or any run that stops unfinished.
+- runs the command of `train.sbatch` lines 87 to 88 with `--wall-limit` set from the spending cap (see
+  "Spending cap" below; the cluster's three S-mlp runs each finished in one stretch);
+- `--print-command` prints that command and exits. A test compares it, token by token, with the command
+  parsed out of `train.sbatch`, for VARIANT empty and `nosucc`. The only differences allowed are the values
+  after `--out`, `--pool`, `--score-pool` and `--wall-limit`. The test is checked against a planted
+  difference (a dropped `--compile`, and a wrong flag for `nosucc`);
+- same refusals as `train.sbatch` for an unknown VARIANT and for VARIANT with `ppo`;
+- **crash restart, which is new behaviour.** `train.sbatch` resubmits only after a clean wall-limit stop and
+  never after a crash. Here a restart is made only after a non-zero exit of the training command, with
+  `--resume`, only if the iteration in `resume.pt` is higher than at the previous start, at most 8 times.
+  An exit of 0 before iteration N is the cap's hard stop (below) and is never restarted.
+  `resume.pt` is written at saves (every 1000 iterations), so a restart redoes up to 999 iterations, and two
+  crashes inside the same 1000 iterations stop the launcher. Every restart is written to
+  `OUT/restarts.txt` with the time and the iteration, and a run with any restart is marked in the report:
+  no main run was restarted, and resume bit-identity on CUDA was shown only at toy width (T13), not at
+  full size.
+- **Spending cap, enforced by the launcher (user, 2026-12-07).** The launcher refuses to start without the
+  hourly rate (`P12R_RATE`, dollars per hour) and the cap (`P12R_CAP`, dollars). The cap is the user's
+  figure; unless the user states another, it is 69 GPU-hours (66 for the two runs, 3 for the checks) times
+  the rate, plus 25 % for restarts and idle time, i.e. 86.25 times the rate. With two machines the user
+  divides the cap between them and each launcher enforces its share.
+  - *Cost so far.* Once a minute the launcher writes the machine's boot id and up-time to a ledger file
+    outside `OUT`. Hours so far = the highest up-time seen for each boot id, summed over boot ids: powered-on
+    time counts whether or not a run is going (setup, checks, idle, both runs), powered-off time does not.
+    Cost so far = rate times those hours, plus `P12R_SPENT` (default 0), the dollars the user adds for
+    anything the ledger cannot see: an earlier machine, a boot in which the launcher never ran, or
+    powered-off time that the provider bills.
+  - *Hard stop.* At every start and every restart the launcher recomputes the time the cap still pays for
+    and passes it as `--wall-limit`, less 75 minutes (60 for the wait for `PULLED` below, 15 for the last
+    save, the manifest and the last pull). If that leaves less than 600 seconds the launcher does not
+    start the run: 0 means "no limit" to the runner (`runner.py` 221). At the limit the runner stops by
+    itself with exit 0 and writes `resume.pt` (`runner.py` 221 to 224), as a cluster wall-limit stop does;
+    the launcher writes `OUT/cap-stop.txt` and does not restart.
+  - *Projected stop.* The launcher takes its own samples, once a minute, of the clock and of the iteration
+    in the last line of `log.jsonl` (the log has no clock time, and its `wall_s` leaves out saving and
+    scoring). Speed = seconds per iteration over the samples of the last 1000 iterations, leaving out the
+    first 100 iterations after each start (compile warm-up); no projection is made before 200 iterations
+    of samples exist. Every 10 minutes: projected cost = cost so far + rate times remaining iterations
+    times speed, where remaining iterations include the N of `P12R_NEXT` if it is set. If that passes the
+    cap, the launcher waits for the next save, stops the run just after that save's `resume.pt` is written
+    (it is written after the save's `score.json`, atomically: `runner.py` 261 to 266, 285 to 287), writes
+    `OUT/cap-stop.txt` with the numbers, and does not restart or start `P12R_NEXT`. The run can be resumed
+    if the user raises the cap; it then counts as a restarted run.
+- **Manifest.** When a run finishes or stops for good, the launcher writes `OUT/MANIFEST.sha256` last, after
+  `cap-stop.txt` and `restarts.txt`: the `sha256sum` of every file in `OUT` except the manifest itself,
+  `PULLED`, `shutdown.txt` and `resume.pt.tmp`.
+- **Shutdown when the work ends.** The launcher deletes `OUT/PULLED` at every start. After the manifest of
+  the last run it waits for `OUT/PULLED`, which the PC's pull writes over SSH once its copy matches the
+  manifest (13.4); the file must contain the sha256 of the current `MANIFEST.sha256`, or it is ignored. Then
+  it powers the machine off (`sudo -n poweroff`; the launcher refuses to start if `sudo -n true` fails,
+  unless the user sets `P12R_NO_POWEROFF=1`, which means the user stops the machine by hand). If `PULLED`
+  has not appeared after 60 minutes it powers off anyway, but only where the user has confirmed with the
+  provider that a powered-off machine keeps its disk (`P12R_POWEROFF_KEEPS_DISK=1`); otherwise it keeps
+  waiting and writes that to `OUT/shutdown.txt`. That wait bills without a bound, so the PC's pull prints a
+  warning on every pass in which the machine is up and no training command is running; the same warning
+  covers a reboot, after which no launcher is left to power the machine off. Whether a powered-off machine
+  still bills, and whether it must be deleted in the provider's console to stop billing, differs by
+  provider: the user checks this when choosing one, and deleting the machine stays the user's step.
+
+**13.4 Copies off the machine.** Every 30 minutes the user's PC pulls `OUT` with `rsync` over SSH, excluding
+`resume.pt.tmp`; the pull starts from the PC, so no credential sits on the rented machine. At the end the
+launcher writes the manifest of 13.3; the PC copy must match it before the machine is deleted; when it
+matches, the pull writes `OUT/PULLED` on the machine with the manifest's sha256, which lets the launcher
+power it off (13.3). Each pass of the pull also asks the machine whether a training command is running and
+prints the warning of 13.3 if none is. Pulled `.pt` files are only ever loaded with `weights_only=True`. The saves then go to
+`/scratch/$USER/p12r/runs/` on the cluster by the route of run-sheet step 9, for the CPU flights of 13.6.
+
+**13.5 Checks before a long run (all must pass; each is recorded in part2-results.md).**
+1. Pools: 13.2.
+2. Timing: 300 iterations of S-mlp seed 0, variant N, into a throwaway directory. The measure is the
+   difference of the `wall_s` field between the `log.jsonl` lines of iterations 100 and 290 (after compile
+   warm-up, no save in between), divided by 190. Cluster: about 1.2 s. Above 1.5 s: stop and ask the user. GPU memory:
+   `nvidia-smi --query-gpu=memory.used` sampled every 10 s during the run; the maximum is recorded; above
+   36 GB: stop and ask the user.
+3. Kill and resume, testing the launcher and not bit-identity: a throwaway run with N = 2300 is killed
+   between iterations 1100 and 1900; the launcher must restart it by itself from the `resume.pt` of the save at iteration 1000, reach 2300,
+   write exactly one line in `restarts.txt`, and leave `log.jsonl` with no missing and no repeated iteration.
+4. One pull to the PC completes and the manifest check of 13.4 passes on the throwaway run.
+5. Cap stop: a throwaway run in a new directory with N = 2300 and a cap set so that the projection passes
+   it between iterations 300 and 900 must stop by itself just after the save of iteration 1000 (`ckpt-001000`
+   present, `ckpt-002000` absent), write `cap-stop.txt`, not restart, and leave a `resume.pt` from which
+   `--resume` with a raised cap reaches 2300. Separately, with a cap whose paid time less 75 minutes is under
+   600 seconds, the launcher must refuse to start.
+6. Power-off, last: after the pull has written `PULLED` for the run of check 5, the machine must be
+   unreachable by SSH from the PC within 5 minutes; a `PULLED` left from an earlier pull, with another
+   manifest's sha256, must not trigger it. If the provider cannot start a powered-off machine again, the user
+   decides before this check whether to make it on a separate short rental.
+
+**13.6 How the rented runs are read (proposed; section 12 item 5 fixes only seeds, N and the label).**
+- **Primary measure, named before the runs (user, 2026-12-07):** the number of successes in the PyBullet
+  flights on the C courses, at the save picked by the main runs' selection rule (§5: a stride of
+  ceil(saves / 20) plus the final save, 20 saves of the 76, are flown on C in PyBullet with
+  `select_part2.py`, as run-sheet step 4 did, on a Cloud Bursting CPU partition; the pick is the save with
+  the highest mean goal progress, ties to the earlier save, `best_on_c` in `select_part2.py` 51 to 53). The
+  pick is by goal progress and the primary number is the successes at that save; its mean goal progress is
+  given beside it. A parked save can have high goal progress, so the pick is not always the save with the
+  most successes; this is the rule the main runs used and it is not changed. It is given for each
+  rented run beside the same number of its control, main runs mlp-s0 and mlp-s1. This number is the result;
+  where a supporting number points the other way, the report says so and the primary number still stands.
+- **Supporting numbers:** (a) the in-run GPU-simulator `score.json` of all 76 saves; (b) the share of parked
+  flights, with section 12's definition and no other (a timeout with goal progress at least 0.90), in the
+  flights of the primary measure and in (a). Same numbers for the controls, same saves.
+- **Exploratory, and why.** The C courses were already used to select the saves of the main runs, and the
+  primary number is taken at the save that did best of 20 flown saves on those same courses, so it is biased upward, for the
+  rented runs and the controls alike. No pass or fail threshold is set: two seeds do not carry one. The
+  report states both points.
+- **Machine against variant, without a control run (user, 2026-12-07; replaces the optional 27 GPU-hour
+  run).** The rented seed-0 run and the cluster diagnostic (job 63788) share code (`9d14f6d` under
+  `dreamnav/`), seed, pools and variant; the total length N only ends the loop (`runner.py` 199, 222), so
+  their first 8000 iterations are the same procedure on two machines. They will not match bit for bit.
+  Compared: the diagnostic's saves `ckpt-003000` … `ckpt-007000`, `ckpt-007999` against the rented run's
+  `ckpt-003000` … `ckpt-008000`, on successes of 50 and parked of 50 from `score.json`.
+  1. Section 12's reading rule is applied to the rented run's six saves; the verdict is set beside the
+     diagnostic's.
+  2. Per rented save, whether its success count and its parked count lie inside the diagnostic's
+     save-to-save swing (lowest to highest of its six saves, each count separately); reported as a count
+     of six for each.
+  The comparison is made when the rented run passes iteration 8000 (about 3 hours in) and is shown to the
+  user then; the run goes on unless the user stops it. Limits, stated in the report: it covers only the
+  first 8000 of 75000 iterations; the swing comes from six saves of one run, so a save from the same
+  process can fall just outside it by chance; and there is no such comparison for seed 1.
+- The final-test courses 1430000–1430149 were flown once (job 63732) and are not flown for these runs.
+- Reported beside the main runs, never in place of them, never pooled with cluster seeds in a
+  pre-registered row, labelled exploratory and with the hardware and `env.txt` differences.
+- **Stated caveat in the report:** these runs differ from their controls in two things at once, the variant
+  and the machine. The 8000-iteration diagnostic on the cluster (job 63788) is the only same-machine
+  comparison, and the comparison above covers the machine only over those 8000 iterations. No bit-level claim is made in either direction: two same-seed jobs on two A100 nodes of the
+  same cluster partition already differed from iteration 20 (part2-results.md, launch gate).
+- Wall-clock time on the rented machine is not used in any speed claim.
+- Two runs use two machines, or one machine one after the other. Two runs on one card are not allowed.
+
+**13.7 Gates.** `bash -n` on the launcher; the command-equality test of 13.3 with its planted-defect checks;
+tests of the ledger sum, the wall-limit arithmetic (with the under-600-seconds refusal), the restart rule
+(exit 0 is not restarted) and the `PULLED` sha256 check, each run against a planted defect;
+ruff at the baseline; the full suite. Live smokes = the six checks of 13.5 on the rented machine.
+
+**13.8 Questions for the user (answered 2026-12-07 unless marked open).**
+1. Approve this section? Yes, on the condition written under "Condition of the approval", and with one GPU
+   model for both runs (13.1).
+2. Spending cap? The user's figure; the formula and the launcher's enforcement are in 13.3. **Open:** the
+   figure in dollars, which needs the provider's hourly rate.
+3. Provider: the user's choice; any plain Linux machine with one A100, SSH, `tmux`, `rsync` and `gcc` fits.
+   The user creates the account, pays, and holds the SSH key. **Open:** the provider, and with it 40 or
+   80 GB, and what a powered-off machine bills and keeps there (13.3).
+4. The reading in 13.6? Yes, with the primary measure named there and the exploratory statement.
+5. An extra rented control run? No. Replaced by the comparison with the cluster diagnostic in 13.6.
+
+**13.9 Provider: AutoDL (user, 2026-12-07). Items 1 to 3 below change 13.3 and were APPROVED by the user on 2026-12-07. The rest records facts.**
+
+Source of the facts: AutoDL's own help pages (`autodl.com/docs/`: price, instance_data, save_money, ssh,
+daemon, network_turbo, env), read 2026-12-07. The hourly rate (about 3.45 yuan for an A100-PCIE-40GB) comes
+from third-party price pages of November and December 2026; the rate on the order screen is the one used.
+
+Facts.
+- The machine is a container, pay-as-you-go, billed by the second from power-on to shutdown, whether or not
+  the GPU is used. Login is `root` over SSH on a host and port shown in the console; a public key is added in
+  the console. The user registers, pays and holds the key (13.1 unchanged).
+- A shut-down instance stops billing and keeps its system disk (30 GB) and data disk (`/root/autodl-tmp`,
+  50 GB free of charge). After 15 days of continuous shutdown the instance is released and its data erased.
+  So `P12R_POWEROFF_KEEPS_DISK=1` holds on AutoDL, and no deletion is needed to stop the billing.
+- The GPU is not reserved while the instance is shut down. A restart can wait for a free card. The help pages
+  do not say whether a restart can land on another GPU model; the launcher's hardware check of 13.1 covers it.
+- `tmux` and `rsync` are not preinstalled (`apt-get install -y tmux rsync`). GitHub is reached through
+  AutoDL's proxy (`source /etc/network_turbo`, no credential involved, no promise of stability); the launcher's
+  setup turns it on only for `git clone` and `pip`, and unsets it before any training command.
+- `REPO`, the virtual environment and `OUT` live on `/root/autodl-tmp` (the 30 GB system disk is too small to
+  be relied on); the ledger file lives on the system disk under `/root`, outside `OUT`.
+- GPU size: `P12R_GPU_GB=40` for both runs.
+- Billing mode: pay-as-you-go (`按量计费`) only. The prepaid day/week/month mode reserves the card but bills
+  whether or not the instance is on, which the launcher's ledger does not model.
+- The account balance is not a hard stop (price page): when it runs out the instance keeps running and
+  billing, and above 50 yuan of arrears the platform may delete the data. The launcher's cap stays the
+  control; the user may also top up no more than the cap, as a second line.
+- Payment is by WeChat Pay, Alipay or bank transfer; the price page lists PayPal as not yet available.
+
+Changes to 13.3 (approved).
+1. *Power-off command.* `sudo -n poweroff` becomes AutoDL's own `/usr/bin/shutdown` (the help pages give the
+   full path). The launcher takes the command from `P12R_POWEROFF_CMD` (default `/usr/bin/shutdown`) and
+   refuses to start if its first word is not an executable file, unless `P12R_NO_POWEROFF=1`. The `sudo -n
+   true` check is dropped: the login is root.
+2. *Clock of the ledger.* In a container the kernel's boot id and up-time can be the host's, not the
+   instance's, and then 13.3's "highest up-time per boot id" would count the host's weeks. The ledger keys on
+   the start time of process 1 of the container instead: once a minute the launcher writes that start time
+   and the seconds since it; hours so far = the highest value seen for each start time, summed. Before check 1
+   of 13.5, a new check 0: the user reads the power-on time from the console, and the launcher's figure must
+   agree with it within 2 minutes. If it does not, the ledger falls back to counting only the minutes in which
+   the launcher itself was alive, and the user enters the rest in `P12R_SPENT`.
+3. *Money unit.* `P12R_RATE`, `P12R_CAP` and `P12R_SPENT` are in yuan. Default cap = 86.25 times the rate on
+   the order screen (297.56 yuan at 3.45 per hour). "Dollars" in 13.3 reads "yuan" for these runs.
+
+Unchanged: the condition of the approval (no instance is started before the reading of job 63788), one card
+for both runs, the checks of 13.5 (check 6 uses a restart from the console; if no card is free at that
+moment the user decides whether to wait), 13.4, 13.6, 13.7. 13.7 gains one test: the ledger sum keyed on the
+process-1 start time, against a planted defect.
+
+## 14. Amendment: a third rented seed and a fresh-course final test of the no-success-termination variant (2026-12-08, rev 3 APPROVED by the user 2026-12-08, see 14.12, which governs where it differs from the rest; earlier status: seed 2 on a second rented machine approved by the user 2026-12-08; adversarially reviewed, findings in 14.11, which governs where it differs from 14.1 to 14.10; 14.3 to 14.11 await the user)
+
+**14.1 Why.** The pre-registered final test (§5, §6, job 63732) stands: the final checkpoints of the S arms
+collapsed (S-mlp 10 of 450, S-gru 1 of 450) against P-gpu 406 and P-sim 415. Section 12 named one cause, the
+success termination, and the cluster diagnostic (job 63788) and the first 8000 iterations of the rented
+seed-0 run showed no parking without it. Section 13.6 reads the rented runs on the C courses only, which is
+biased upward and carries no threshold. This amendment adds what a confirmation needs: a third seed, a
+never-flown course span, thresholds written before any flight, and the baselines on the same courses. It adds
+a second, labelled result. It replaces nothing.
+
+**14.2 Seed 2 (approved by the user, 2026-12-08).** One more run, identical to the two of section 12 item 5
+except for the seed: arm `mlp`, seed 2, N = 75000, variant `nosucc`, label `rent-mlp-s2-nosucc`, code
+`9d14f6d` under `dreamnav/`. Its control is main run mlp-s2.
+- It runs on a second AutoDL instance with an A100-PCIE-40GB (13.6: "two machines"). Sections 13.1 to 13.5
+  and 13.9 apply to that machine as written, each check of 13.5 is run and recorded for it, and its
+  `env.txt` and `hardware.txt` are kept beside the first machine's.
+- It is launched with `train_cloud.sh mlp 2 75000 <OUT> nosucc` and no `P12R_NEXT`. The command-equality test
+  of 13.3 must pass for it.
+- Cost: about 30 hours at 3.28 yuan per hour, about 100 yuan, added to the figure of section 13. No cost cap
+  is set (user, 2026-12-08, as for seeds 0 and 1).
+- There is no machine-against-variant comparison for seed 2 (as for seed 1, 13.6).
+
+**14.3 What had been seen when this was written.** Stated so the reader can judge how blind each number is.
+- Seen: the cluster diagnostic (job 63788, 8000 iterations, seed 0); the rented seed-0 run's in-run
+  GPU-simulator `score.json` for saves 3000 to 38000 (45 to 50 successes of 50 and 0 to 5 parked at saves
+  20000 to 38000).
+- Not seen: any PyBullet flight of any rented run; anything of rented seed 1 (not started) or seed 2 (not
+  started); any flight of any checkpoint on the span of 14.4.
+- The commit that adds this section and registers the span is the timestamp. Any rented-run PyBullet flight
+  made before that commit voids 14.6 for the run concerned, and the report says so.
+
+**14.4 The span.** Courses **1440000–1440149** (150 courses, scenario `challenge`; unused on main and on this
+branch, next block in the per-phase pattern) are registered in `data/planned-ranges.json` as
+"phase 12r follow-up final test" in the same commit as this section. Each checkpoint of 14.5 is flown on
+them once. They are not used for selection, by any arm, before or after.
+
+**14.5 What is flown (PyBullet, then the GPU simulator).** The procedure of §5 "Final test", with the span of
+14.4 in place of 1430000–1430149 and nothing else changed (same success, collision and timeout definitions,
+same goal-progress code, same flight script apart from the span and the list of runs).
+1. **Variant:** for each of the three rented runs, the three checkpoints of §5: the final one; the best-on-C
+   one, picked by the rule of 13.6 from that run's own PyBullet C flights; the median-of-last-3 one.
+2. **Original:** for main runs mlp-s0, mlp-s1 and mlp-s2, the same three checkpoints that job 63732 flew
+   (already selected; nothing is selected again).
+3. **Baselines:** the three P-gpu finals and the three P-sim finals that job 63732 flew.
+4. Each final checkpoint of items 1 to 3 is then flown on the same span in the GPU simulator, only after all
+   PyBullet rows are recorded, and never used for selection (§5).
+S-gru is not flown: it has no variant run. `final_fly.py` and `final_part2.py` hard-code the span and the
+set of runs (`FINAL_IDS`, line 34 of each); the plan adds the span and the run list as inputs, with tests
+that fail on a planted wrong span and on a row from another span.
+
+**14.6 Measures and predictions (falsifiable; thresholds are proposals until the user fixes them).**
+The headline number is the count of strict successes of 450 (150 courses, three seeds) at the **final**
+checkpoints, for variant, original, P-gpu and P-sim, with mean goal progress and the outcome breakdown
+(success, parked, collision, other timeout) beside it. A parked flight is not a success (section 12's
+definition, no other).
+- **F1, no collapse** (prediction 2 of §6, posed again): for at least 2 of the 3 rented runs, the final
+  checkpoint's goal progress on the span is within 0.10 of its best-on-C checkpoint's goal progress on the
+  span.
+- **F2, the final policy works:** the variant's final checkpoints total at least **360 of 450** successes
+  (0.80), and no seed is below 100 of 150.
+- **F3, close to PPO:** the variant's final-checkpoint total is within **45 successes** (0.10 of 450) of
+  P-gpu's final-checkpoint total on the same span. Variant above P-gpu passes.
+- **Control reading, no threshold:** the original S-mlp finals on the new span. If they do not collapse
+  there (total above 225 of 450), the comparison of variant against original is marked not interpretable and
+  the report says the collapse did not repeat.
+- **Reading.** F1 and F2 pass: "the late collapse is removed by dropping the success termination, on fresh
+  courses". F3 also passes: "and the final policy is within 0.10 of PPO". Any fail is reported as a fail in
+  the same table; no threshold, checkpoint or seed is changed after a flight.
+- **Blind subset.** Every number is also given for seeds 1 and 2 alone, because seed 0 was partly seen
+  (14.3). Where the two-seed reading and the three-seed reading disagree, the report gives both and the
+  three-seed verdict is marked as depending on seed 0.
+- **Supporting, no prediction:** the best-on-C and median-of-last-3 rows; transitions to 0.90 on the
+  GPU-simulator curve of each rented run beside prediction 3's figures; the sim-to-sim gap of the finals.
+
+**14.7 What does not change.** The main table and the verdicts of predictions 1 to 5; the primary measure of
+13.6 (still reported, still exploratory); the span 1430000–1430149 (not flown again); the rule that
+wall-clock time on a rented machine supports no speed claim (13.6).
+
+**14.8 Limits, stated in the report.**
+- The variant was chosen after the pre-registered test failed. This is a confirmation of a post-hoc fix.
+- Seed 0's training curve was partly seen before the thresholds were written (14.3).
+- The rented runs differ from their controls in variant and machine at once (13.6).
+- The baselines are not retrained; their job-63732 checkpoints are flown on new courses.
+- The thresholds of F2 and F3 were set by us after seeing seed 0's in-run scores, which were above both.
+
+**14.9 Order.** (1) This section and the span registration are committed. (2) Adversarial review; user
+approval of 14.3 to 14.10 and of the F2 and F3 thresholds. (3) The plan's code changes pass their gates.
+(4) When all three rented runs have ended and are copied: C flights and the pick of 13.6. (5) The PyBullet
+flights of 14.5 items 1 to 3, in one job where the queue allows. (6) The GPU-simulator flights of item 4.
+(7) The table and verdicts go into part2-results.md under their own heading.
+
+**14.10 Questions for the user (open).**
+1. F2 and F3 thresholds: 360 of 450 with no seed under 100, and within 45 of P-gpu. Accept or change.
+2. S-gru left out of the new flights. Accept, or fly its job-63732 checkpoints as a second control.
+3. The flights run on a Cloud Bursting CPU partition as run-sheet step 4 did (the user types the lines), or
+   on the user's PC if the hours are short.
+
+**14.11 Rev 2: changes from the adversarial review (2026-12-08). Where 14.1 to 14.10 differ, this governs.**
+1. **F1 is on strict successes.** The collapsed main runs passed prediction 2 on goal progress (2 of 3 seeds)
+   while succeeding on 10 of 450, because parked flights score 0.81 to 0.90. F1 becomes: for at least 2 of
+   the 3 rented runs, the final checkpoint's successes on the span are at least its best-on-C checkpoint's
+   successes on the span minus 15 (of 150), in PyBullet. If both are the same save, F1 passes for that run.
+   The goal-progress version (absolute difference at most 0.10, as `final_part2.py` 105) is a supporting row.
+   14.1 reads: the S finals passed prediction 2 on goal progress while succeeding on 10 and 1 of 450.
+2. **F2 and F3, exact.** F2: the variant's three final checkpoints total at least 360 of 450 successes in
+   PyBullet, and each seed's final checkpoint has at least 100 of 150. F3: variant total ≥ P-gpu total − 45,
+   both at final checkpoints in PyBullet on the span. F3 is read only together with F2 and is worded "within
+   0.10 of P-gpu", never "of PPO" (P-sim was higher). Stated: with P-gpu at 406 on the old span, F3 is close
+   to F2; 45 is about 5 binomial standard deviations of a 450 count.
+3. **The reading depends on the control.** Original S-mlp finals on the span: at most 45 of 450 = "collapse
+   repeated"; 46 to 225 = "collapse partly repeated"; above 225 = "collapse did not repeat". The sentence
+   "the rented runs without the success termination show no late collapse where the original runs collapse,
+   on fresh courses" is used only if F1 and F2 pass and the control reads "collapse repeated". It is never
+   worded "removed by": variant and machine differ together (14.8).
+4. **Two-seed blind subset has its own thresholds** (seeds 1 and 2): F1 both runs; F2 at least 240 of 300 and
+   neither below 100; F3 variant ≥ P-gpu (seeds 1 and 2) − 30. Stated: seeds 0 and 1 share a machine, seed 2
+   is on another.
+5. **Which runs count.** A run counts only if it reaches `ckpt-074999` from one launch (launcher restarts
+   allowed and marked). A run that does not is not relaunched and not replaced; no seed other than 0, 1, 2
+   is trained for this section. With fewer than three counting runs F1 to F3 are "not evaluated (n < 3)" and
+   the rows are exploratory.
+6. **Freeze.** The thresholds and rules of 14.6 and 14.11 are fixed by a commit, made after the user's
+   approval and pushed to the fork `yikai` (the user's yes is needed for the push) before any C or span
+   flight of a rented run. That commit records the highest save of each rented seed whose in-run score had
+   been seen. Hash and push time go into part2-results.md. Seen in addition to 14.3: the rise in collisions
+   in rented seed 0 after iteration 25000 (8 in saves 20000 to 38000, 3 of 50 at 29000); the whole job-63732
+   table, including P-gpu 406; in-run scores of the rented runs go on being seen until the freeze.
+7. **One file, one commit, one host type.** All rows of 14.5 items 1 to 3 go into one named FINAL file, flown
+   from one commit (recorded), on one host type, with the same `--workers`; a second file or a mix voids the
+   test (PyBullet outcomes move with the host, amendment A10). The span is a named constant selected by a
+   flag, not a free `--courses` input. The variant is its own arm, `S-mlp-nosucc` (rows are keyed on arm,
+   seed, pick and simulator, and would collide with the original S-mlp). Items 2 and 3 are flown by
+   checkpoint label, checked against job 63732's FINAL.json rows; a label mismatch stops the tool.
+8. **Uncertainty, reported:** per-seed counts; the binomial 95 % interval of each 450 total; the
+   course-paired difference variant minus P-gpu with its interval. Three seeds support no between-seed
+   interval, and the report says so.
+9. **GPU-simulator flights (14.5 item 4)** cover the variant, original and baseline finals; the 0.05 limit
+   of prediction 5 is report-only here. The parked split needs code in `final_part2.py` (per-flight goal
+   progress and outcome are already stored by `final_fly.py`); the plan names it.
+10. **Registration.** `data/planned-ranges.json`, `tests/test_p12r_ranges.py` and
+    `tests/test_gpusim_layout_pool.py` (both pin the range list) change in the same commit as this section.
+11. **Second machine (corrects 14.2).** The cap is `P12R_CAP=99999` as on the first machine; the rate is
+    read from the order screen. Which of the checks of 13.5 are repeated on it is the user's decision (open;
+    proposed: 0, 1, 2 and 4, with 3, 5 and 6 recorded as not repeated because the launcher is unchanged).
+
+**14.12 Rev 3: the user's approval (2026-12-08). Where 14.1 to 14.11 differ, this governs.**
+1. **Approved as written:** 14.3 to 14.11, with F2 at 360 of 450 and no seed below 100, and F3 at a margin of
+   45 (two-seed subset: 240 of 300, neither below 100, margin 30). Answers to 14.10: (1) thresholds
+   accepted; (2) S-gru is not flown, so every statement of this section covers S-mlp only; (3) the flights
+   run on the Cloud Bursting CPU partition, the host type of job 63732. The PC is used only if the queue
+   would pass 2026-12-18, and then every row of 14.5, baselines included, is flown on the PC (14.11 item 7).
+2. **Second machine, as done (corrects 14.2 and 14.11 item 11).** AutoDL instance `db401188fa-71bb3437`, one
+   A100-PCIE-40GB, 3.28 yuan per hour, `P12R_CAP=99999`. Of the checks of 13.5 only check 1 (pool
+   checksums) was run; speed and GPU memory (check 2's limits) were read off the first 300 iterations of the
+   real run (1.17 seconds per iteration, peak 26447 MiB). Checks 0, 3, 4, 5 and 6 were not repeated (user's
+   decision: the launcher and copy script are the files tested on the first machine). Seed 2 started
+   2026-12-09 07:31 Beijing time. Details: part2-results.md "Rented machine 2: seed 2".
+3. **Seen at the freeze (14.11 item 6).** Rented seed 0: in-run `score.json` up to save 38000; after that only
+   iteration counts. Rented seed 1: not started, nothing seen. Rented seed 2: wall-clock times of
+   iterations 0 to 310 and the training-log line of iteration 0; no `score.json`. No PyBullet flight of any
+   rented run, and no flight of any checkpoint on 1440000–1440149.

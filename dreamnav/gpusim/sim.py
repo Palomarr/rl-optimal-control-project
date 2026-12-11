@@ -72,6 +72,7 @@ class GpuSim:
         self.layout_index = torch.zeros(n, dtype=torch.int64, device=self.device)
         self.tracker_leg = torch.full((n,), -1, dtype=torch.int64, device=self.device)
         self.tracker_arc = torch.zeros(n, dtype=torch.float64, device=self.device)
+        self.reset_sampler = None
 
     def _set_pool(self, pool: LayoutPool):
         self.pool = pool.to(self.device)
@@ -134,6 +135,15 @@ class GpuSim:
                                                self.previous_action)
             self.tracker_leg = torch.where(m, torch.full_like(self.tracker_leg, -1), self.tracker_leg)
             self.tracker_arc = torch.where(m, torch.zeros_like(self.tracker_arc), self.tracker_arc)
+            if start_override is not None:
+                pos = start_override["pos"].to(**kw)
+                leg = start_override["goal_index"].to(self.device)
+                arc = start_override["tracker_arc"].to(dtype=torch.float64, device=self.device)
+                self.rigid = RigidState(torch.where(m[:, None], pos, self.rigid.pos), self.rigid.quat,
+                                        self.rigid.vel, self.rigid.ang_vel)
+                self.goal_index = torch.where(m, leg, self.goal_index)
+                self.tracker_leg = torch.where(m, leg, self.tracker_leg)
+                self.tracker_arc = torch.where(m, arc, self.tracker_arc)
 
     def reset(self, layout_index=None):
         with gpusim_precision():
@@ -225,7 +235,8 @@ class GpuSim:
         terminal_obs, terminal_policy_obs = obs.clone(), policy_obs.clone()
         draw = torch.randint(0, len(self.pool.ids), (self.n,), generator=self.generator, device=self.device)
         if bool(done.any()):
-            self.reset_rows(done, draw)
+            override = self.reset_sampler.draw(done, draw) if self.reset_sampler is not None else None
+            self.reset_rows(done, draw, start_override=override)
             fresh = self._observation(self.rigid, self._current_goal(), self._lidar(self.rigid))
             fresh_policy = self._policy(fresh, done)
             obs = torch.where(done[:, None], fresh, obs)

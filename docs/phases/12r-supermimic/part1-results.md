@@ -137,3 +137,25 @@
 - Full suite (`scripts/p12r/pytest.sh`, `runs/phase12r/t16/pytest.log`): 990 passed (882 at the T7 base + 108 added from T7 on), 0 failed, 0 skipped (RTX 4090 present), wall time ~4.5 min. Regression guard `test_env_golden_episode_is_byte_identical` PASS.
 - Ruff 0.17.2: repo 314 = main baseline; the Part 1 new files are clean (f7db917).
 - **Part 1 complete: the fp64 and fp32 gates pass and all five live smokes pass. Part 2 (training) needs its own plan and approval; no OOD jobs run yet.**
+
+## A13/A14 clearance speed-up (2026-12-05)
+
+- Spec A13 (option A dropped) and A14 (option B adopted, A8 made symmetric, fp32 penetration bug fixed); full record in spec A14.
+- `geometry.clearance`: A13 culling + per-pair stop over CLEARANCE_CHECK windows, each 32-iteration window one `torch.compile(dynamic=True)` call on CUDA. Penetration rule: −depth when `dist <= 1e-9` **or** a cylinder sample lies strictly inside the box. Regression test `tests/test_gpusim_clearance_cull.py` (PENETRATING golden poses, fails on the old rule).
+- Golden equivalence (`scripts/p12r/diag/clearance_golden.py`): fp64 within 1e-9 except the fix signature (8 / 14 / 14 entries); fp32 within 2e-6 at or above δ, within CROSS_TOL 1e-5 of fp64 below δ (max 2.2e-6). Rollout flags, obs, reward and state bit-identical to the golden in both dtypes.
+- Step time (4090, 4096 envs, `step_profile.py`): **fp32 149.5 ms (27 396 transitions/s), fp64 162.2 ms (25 256/s)**, vs 739 ms fp32 at A13's baseline and 4 546/s at the T15 scale smoke (6.0x); one-off compile 3.8 s.
+- Gates re-run (`runs/phase12r/gate/{float64,float32}.{json,log}`; T15 copies in `gate/pre-a14/`): **both pass**; 98/100 metrics bit-identical to T15 per dtype, only E4 moved (fp64 agree 0.9942, fp32 0.9950; both up). Suite 998 passed; ruff 319 = HEAD.
+- Execution: Claude, not Qwen (takeovers.md).
+- **A1 re-measure, 4090 (report-only, A8/A14; `a1_precheck.py --hidden 2048 --compile`, `runs/phase12r/a1/a14-4090-h2048-compile.json`, commit c097dd3):** sim 29 060 transitions/s (repeats 29.1 / 27.6 / 28.2 s; T11b 4 198/s, 6.9x), model 7.46e6/s (0.108 / 0.110 / 0.110 s), **ratio 257 >= 10**. First call (compile, not in the rate): sim 2.6 s, model 1.6 s.
+
+- **A1 decision re-measure, A100 (A8/A14; `hpc/a1_a100.sbatch`, default `A1_FLAGS=--compile`; Cloud Bursting job 58948, partition c12m85-a100-1, NVIDIA A100-SXM4-40GB, driver 610.43.02, torch 2.15.0+cu132, commit e5210da; raw lines copied to `runs/phase12r/a1/a14-a100-58948.out`):** **W1 2048³ ratio = 379 ≥ 10 → PASS, continue with W1 = 2048³** (decision unchanged from T11b; the 256³ fallback was not run).
+
+| device | run | sim tps | model tps | ratio | sim repeats (s) | model repeats (s) | first call sim / model (s) |
+|---|---|---|---|---|---|---|---|
+| **A100 (decides)** | h2048, 4096 envs, compiled | 15 153 | 5.74e6 | **379** | 54.4 / 54.1 / 53.8 | 0.158 / 0.143 / 0.125 | 56.0 / 3.2 |
+| A100 | self-check model h256 | — | 9.64e6 | — | — | 0.085 / 0.086 / 0.083 | — / 8.1 |
+| A100 | self-check sim, 64 envs (h256) | 385 | 1.59e5 | 414 | 33.3 / 33.6 / 33.1 | 0.083 / 0.080 / 0.080 | 13.5 / 1.3 |
+
+- Self-checks pass: model h256 (9.64e6) faster than h2048 (5.74e6); sim at 64 envs (385 tps) below 4096 envs (15 153 tps).
+- Versus T11b on the same A100 type (uncompiled, old clearance): sim 3 597 → 15 153 tps (4.2x), model 3.95e6 → 5.74e6 (compiled), ratio 1099 → 379. The ratio fell because the sim got faster; it stays far above 10. The A100 sim is about half the 4090's (15 153 vs 29 060 tps), the same direction as T11b.
+- Run notes: the job was requeued twice before it ran (`Restarts=2`; 18 nodes of the partition were down at the time), then completed in 7 min 14 s (≈0.12 A100-h of the 300). Submitted from an OOD Jupyter terminal because the OOD shell disconnects.

@@ -1,0 +1,41 @@
+{
+ "torch": "2.15.0+cu132",
+ "gpu": "NVIDIA GeForce RTX 4090",
+ "gru": {
+  "batch": 2048,
+  "steps": 3,
+  "loss": 3.0645222663879395,
+  "hidden_dtype": "torch.float16",
+  "all_params_have_grad": true,
+  "finite": true,
+  "grad_norm": 0.4451310336589813
+ },
+ "resume": {
+  "mlp": {
+   "resumed_iteration": 17,
+   "end_iteration": 30,
+   "diff_at_load": [],
+   "optimizer_state_not_on_cuda": [],
+   "heldout_gen_device": "cuda",
+   "diff_at_end": [],
+   "stats_equal": true,
+   "finite": true
+  },
+  "gru": {
+   "resumed_iteration": 17,
+   "end_iteration": 30,
+   "diff_at_load": [],
+   "optimizer_state_not_on_cuda": [],
+   "heldout_gen_device": "cuda",
+   "diff_at_end": [],
+   "stats_equal": true,
+   "finite": true
+  }
+ },
+ "draw": {
+  "n_envs": 4096,
+  "collect_ms": 153.41353973999503,
+  "draw_ms": 2.3570910400303546,
+  "draw_over_collect": 0.0153642960329652
+ }
+}

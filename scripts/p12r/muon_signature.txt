@@ -1,0 +1,15 @@
+Phase 12r Part 2 T0 — torch.optim.Muon, WSL venv ~/venvs/dreamnav, torch 2.15.0+cu132, read 2026-12-05.
+
+signature: Muon(params, lr=0.001, weight_decay=0.1, momentum=0.95, nesterov=True,
+                ns_coefficients=(3.4445, -4.775, 2.0315), eps=1e-07, ns_steps=5, adjust_lr_fn=None)
+
+weight_decay  default 0.1     spec W8: 0.1    match
+momentum      default 0.95    spec W8: 0.95   match
+nesterov      default True    spec W8: on     match
+ns_steps      default 5
+adjust_lr_fn  default None = "original"; choices "original", "match_rms_adamw", "spectral_unclamped"
+              "match_rms_adamw" accepted (constructed with a 4x3 parameter)
+2-D only: a 1-d parameter raises ValueError("Muon only supports 2D parameters ...")
+
+Result: no default differs from W8. T5's build_optimizers still passes weight_decay=0.1, momentum=0.95,
+nesterov=True explicitly so a later torch default change cannot alter the runs.

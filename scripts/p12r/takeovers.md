@@ -50,3 +50,6 @@
 ## T13 gate harness (2026-12-04)
 - Delegated twice (runs 20261204T220226-3ee0, 20261204T220307-5203); both ended with 0 turns in 2–3 s and no stderr. Not the T11 encoding fault: the block is valid UTF-8, no BOM, LF. The likely cause is plan size (47 KB, the delegate warns above 16 KB), but it was not diagnosed. Taken over after the second failure: Claude copied the block's literal code (`gate.py` lines 64–895, `gate.sh` 900–906, diff-verified against the block). Green 31/31; mutants a–l, all 13 red; ruff clean.
 - Claude edit to the subagent-written package before delegation: E2 passes on the **strict** bound, not the fallback, because T4 froze a strict-bound variant (part1-results §E2-fit) and the plan's T4 rule requires it; added `test_e2_passes_only_on_the_strict_bound`.
+
+## A13/A14 clearance speed-up (2026-12-05)
+- Not delegated, by scope: option A was diagnosed and dropped, then option B was designed under a 20:00 EST time box, and the fp32 penetration bug was found and fixed. Both needed judgement: the per-pair stop rule, the compile boundary, the fix rule, and the post-hoc equivalence rule. Claude wrote `geometry.py`, the penetration fixture test, and the `clearance_golden.py` / `step_profile.py` / `a1_precheck.py --compile` changes. Recorded as a takeover by scope, not after a failed delegation.

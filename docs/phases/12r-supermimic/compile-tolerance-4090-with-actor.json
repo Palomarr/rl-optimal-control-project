@@ -1,0 +1,65 @@
+{
+ "device": "cuda",
+ "torch": "2.15.0+cu132",
+ "gpu": "NVIDIA GeForce RTX 4090",
+ "tolerance": {
+  "rel_loss": 0.001,
+  "cosine": 0.999,
+  "rel_norm": 0.01
+ },
+ "compiled": "rollout,loss,act,value",
+ "arms": {
+  "mlp": {
+   "wm": {
+    "n": 20,
+    "rel_loss": 4.770612740704559e-05,
+    "cosine": 0.9999997973116109,
+    "rel_norm": 0.00011351909386209866,
+    "finite": true,
+    "pass": true
+   },
+   "actor": {
+    "n": 20,
+    "rel_loss": 2.9856075851784912e-05,
+    "cosine": 0.7258620772254791,
+    "rel_norm": 0.1988058134457879,
+    "finite": true,
+    "pass": false
+   },
+   "critic": {
+    "n": 400,
+    "rel_loss": 6.928567141733827e-05,
+    "cosine": 0.9999999849172343,
+    "rel_norm": 7.62572863096115e-05,
+    "finite": true,
+    "pass": true
+   }
+  },
+  "gru": {
+   "wm": {
+    "n": 20,
+    "rel_loss": 0.00013204161491531092,
+    "cosine": 0.9999997720815722,
+    "rel_norm": 0.00022644894861174338,
+    "finite": true,
+    "pass": true
+   },
+   "actor": {
+    "n": 20,
+    "rel_loss": 8.497407984273057e-05,
+    "cosine": 0.900793135168777,
+    "rel_norm": 0.1087216030941581,
+    "finite": true,
+    "pass": false
+   },
+   "critic": {
+    "n": 400,
+    "rel_loss": 0.0001028136328612002,
+    "cosine": 0.9999999737025629,
+    "rel_norm": 5.121277416615537e-05,
+    "finite": true,
+    "pass": true
+   }
+  }
+ }
+}
