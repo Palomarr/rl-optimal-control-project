@@ -2158,3 +2158,14 @@ The checks below stand in for the smoke.
   not read after the cancel. Under 15.16 item 2 the two runs are to be resubmitted by hand, same commit
   (`39dfbc2`) and same lines, once the partition runs jobs again; that submission is the first launch of
   each run. The budget is read again before it, and the rule of 15.16 item 4 is applied to that reading.
+- **Second attempt, one job as a probe, also cancelled before any launch** (the user typed, 2026-12-11 about
+  14:10 to 14:20 EST). Reading before it: `gres/gpu=13785` of 18000 = 70.25 GPU-hours left (at least 64, so
+  the rule of 15.16 item 4 allows both runs). `squeue -p c12m85-a100-1 -t R` listed 9 running jobs of other
+  users, the newest started about 1.5 h earlier (before the failures of about 14:00). Only seed 1 was
+  submitted, from `/scratch/ys4035/p12r-repo` at `39dfbc2`, same line as above → job **73666**. It went
+  `CONFIGURING` on `b-19-23` (`StartTime=2026-12-11T19:12:04` on the cluster clock, taken as UTC),
+  then `PENDING` with `Restarts=1`, `CONFIGURING` on `b-19-123`, then `PENDING` with `Restarts=2`
+  (`StartTime` 19:18:12). `scancel 73666`; `squeue -u $USER` no longer listed it. No `p12r-train-73666.out`
+  was reported and nothing trained. Reading after the cancel: `gres/gpu=13787` = 70.22 GPU-hours left (2
+  GPU-minutes for the two attempts). Seed 2 was not submitted. Nothing is queued. Next submission waits for
+  a job of any user on this partition with a start time after 19:18 on the cluster clock.
