@@ -2147,5 +2147,14 @@ The checks below stand in for the smoke.
 - **The failed attempts are charged.** `sshare` at about 14:00 EST: `gres/gpu=13779` (13739 at 12:30),
   `cpu=189636` (187887): 40 GPU-minutes used with no training, **70.35 GPU-hours left**; the loop costs
   about 0.45 GPU-hours per hour. Claude advised `scontrol hold 73542,73543` (a hold keeps the submission;
-  a later `scontrol release` is not a second launch). Whether the hold was applied was not reported when
-  this was written.
+  a later `scontrol release` is not a second launch).
+- **Cause is the partition, not the job.** `train.sbatch` is unchanged since `9d14f6d` (job 63788 ran with
+  it) and asks for what `gpu.sbatch` asks (jobs 72300 to 72302 ran on 2026-12-10). `sinfo -p c12m85-a100-1`
+  (about 14:00 EST): 19 nodes `idle%` or `drained#`, reasons `ResumeTimeout reached` and `Not responding`,
+  holding jobs of other users (73235 to 73631). `scontrol show job 73543`: `Restarts=14 ExitCode=0:0`.
+- **Both jobs cancelled before any launch** (the user typed, about 14:04 EST). `scontrol hold 73542,73543`
+  and `scontrol update JobId=... StartTime=now+3hours` both answered `Unspecified error`; then
+  `scancel 73542 73543`, and `squeue` showed neither. About 15 charged attempts per job; the counter was
+  not read after the cancel. Under 15.16 item 2 the two runs are to be resubmitted by hand, same commit
+  (`39dfbc2`) and same lines, once the partition runs jobs again; that submission is the first launch of
+  each run. The budget is read again before it, and the rule of 15.16 item 4 is applied to that reading.
