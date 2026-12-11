@@ -2045,3 +2045,5 @@ The checks below stand in for the smoke.
   0.021355; fp32 `E6.final.outcome_agree` 46). `tools/port-guard.py`: not applicable, no port is touched and
   the file is not in this repo.
 - `proctor_outcome` could not be recorded for the delegated tasks (no MCP tool in the session).
+- **Freeze (spec 15.11).** Freeze commit `79e327a` on `yikai-nosucc-replication`, pushed to the fork remote
+  `yikai` on 2026-12-10 at 22:52 EST, before any launch and before any flight of the span.
