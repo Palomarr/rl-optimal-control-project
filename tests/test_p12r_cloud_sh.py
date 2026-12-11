@@ -21,24 +21,26 @@ def _mask(tokens):
     return ["*" if i and tokens[i - 1] in WILD else t for i, t in enumerate(tokens)]
 
 
-def _sbatch_tokens(variant):
+def _sbatch_tokens(variant, arm):
     lines = (ROOT / "scripts/p12r/hpc/train.sbatch").read_text(encoding="utf-8").splitlines()
     text = (lines[86].rstrip().rstrip("\\") + " " + lines[87]).strip()       # lines 87 and 88
     assert text.startswith("py -m dreamnav.supermimic.runner"), text
     flags = re.search(r'^\s*nosucc\) FLAGS="([^"]*)"', "\n".join(lines), re.MULTILINE).group(1)
-    env = {"ARM": "mlp", "SEED": "0", "N": "75000", "OUT": "o", "POOLS": "p", "WALL": "1",
+    env = {"ARM": arm, "SEED": "0", "N": "75000", "OUT": "o", "POOLS": "p", "WALL": "1",
            "FLAGS": flags if variant == "nosucc" else ""}
     return shlex.split(re.sub(r"\$(\w+)", lambda m: env[m.group(1)], text[len("py "):]))
 
 
+@pytest.mark.parametrize("arm", ["mlp", "gru"])
 @pytest.mark.parametrize("variant", ["", "nosucc"])
-def test_command_equals_train_sbatch(variant):
-    r = subprocess.run(["bash", SH, "--print-command", "mlp", "0", "75000", "/x/out", variant],
+def test_command_equals_train_sbatch(variant, arm):
+    r = subprocess.run(["bash", SH, "--print-command", arm, "0", "75000", "/x/out", variant],
                        capture_output=True, text=True, check=False, env={**os.environ, "P12R_PY": "python3"})
     assert r.returncode == 0, r.stdout + r.stderr
     mine = shlex.split(r.stdout.strip())
     assert mine[0] == "python"
-    assert _mask(mine[1:]) == _mask(_sbatch_tokens(variant))
+    assert _mask(mine[1:]) == _mask(_sbatch_tokens(variant, arm))
+    assert mine[mine.index("--arm") + 1] == arm
     assert ("--no-success-term" in mine) == (variant == "nosucc") and "--compile" in mine
 
 
