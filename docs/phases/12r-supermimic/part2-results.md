@@ -2188,3 +2188,14 @@ The checks below stand in for the smoke.
   N=75000 out=/scratch/ys4035/p12r/runs/clu-mlp-s2-nosucc limit=1-08:00:00 wall_limit_s=113400
   commit=39dfbc27f256ff2884e3af0bd214694c3cddc780`, `TRAIN variant=nosucc flags=--no-success-term`, `TRAIN
   gpu NVIDIA A100-SXM4-40GB`, `TRAIN progress before: 0`.
+- **The three rented GRU runs ended and are copied** (2026-12-12, about 03:50 EST = 16:50 Beijing).
+  `rent-gru-s0-nosucc`, `-s1-`, `-s2-` each reached `ckpt-074999` on machine 002 (seed 1 by 03:01 EST,
+  seed 2 a few minutes later, seed 0 between 03:01 and 03:48 EST), about 27.7 h after the start. Speeds
+  read during the runs: 1.24 to 1.40 s/it. The trainer's last cost lines read about 177 yuan (`CLOUD
+  cost=177.2986` at 03:01 EST, seeds 0 and 2 still running). Local copies in WSL
+  `~/p12r-cloud/rent-gru-sK-nosucc`: each has 76 `ckpt-*` entries including `ckpt-074999`, a `log.jsonl`
+  of 7500 lines ending at iteration 74990, 2.7 GB; `pull_cloud.sh` printed `PULL verified, PULLED written`
+  for all three and `PULLED` existed in all three run folders on 002 at 16:51:46 Beijing. The seed 0 pull
+  loop was restarted by hand at 03:49 EST to skip its 30-minute wait. `/root/watch-poweroff.sh` then ran
+  `shutdown`: ssh answered `Connection closed` at 03:51:54 EST and the machine was unreachable at
+  03:52:02 EST. The billing stop in the AutoDL console was not read. The pull loops on the PC were stopped.
