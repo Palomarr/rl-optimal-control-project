@@ -2339,6 +2339,8 @@ counted as a failure; sums of the tool's `ROW` lines):
   the time of the main runs, and `image.txt` and the overlay were never recorded, so those two conditions
   of 15.16 item 5 are **not shown**, only not contradicted. Whether the causal wording is used with that
   caveat stated, or the GRU-style wording is used instead, is the user's decision; it is not made here.
+  **Decided by the user, 2026-12-13: the causal wording is used, with the caveat stated** (the image and
+  the overlay of the main runs were never recorded, and the pool hash was read only after they had ended).
 - Sim-to-sim: all 20 `GAP` lines PASS (limit 0.05; largest difference 0.0249, P-sim s2).
 - Section 14 repeated on a second span (R1, R2): rented MLP 442 of 450 here, 441 of 450 on 1440000–1440149.
   P-gpu scores 395 here against 416 there (seed 0: 122 against 140).
@@ -2383,6 +2385,17 @@ counted as a failure; sums of the tool's `ROW` lines):
 | clu-mlp-s2-nosucc | 87 436 s (24.3 h) | 823 296, 418 s | 823 296, 418 s | 0.0059 / 0.0067 / 0.0843 / 0.0044 |
 
 The rented GRU runs shared one three-card machine; their wall-clock is not compared with the cluster rows.
+
+**Wall-clock to 0.90 against P-gpu (read from numbers already in this document, 2026-12-13; no new run, no
+criterion, report only).** Same cluster partition (A100) on both sides: P-gpu crossed 0.90 at 444 / 439 /
+443 s (2 461 696 transitions each; prediction 3 table above); the cluster no-success-term MLP runs crossed
+at 667 s (seed 1, 1 642 496 transitions) and 418 s (seed 2, 823 296 transitions). So in wall-clock time the
+model-trained arm is not shown to be faster than P-gpu: one seed is 25 s ahead, the other 224 s behind. The
+advantage is in simulator transitions only (0.82 M and 1.64 M against 2.46 M). Other hardware, not compared:
+rented MLP runs 285 / 421 / 397 s, rented GRU runs 258 / 399 / 252 s. Limits: a crossing is read at a save,
+and saves are 409 600 transitions apart, which is about 75 s of P-gpu training and about 170 to 210 s of a
+cluster MLP run, so the 25 s lead of seed 2 is inside one save interval; two cluster runs, and seed 2 is the
+bit-for-bit repeat of the rented seed 2 policy (397 s there, 418 s here: the same computation timed twice).
 
 **Limits.** The variant was chosen after the first final test had been seen; the rules of section 15 were
 frozen and pushed before any of the five runs was launched. GRU: variant and machine differ together from
