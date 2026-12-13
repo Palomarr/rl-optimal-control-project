@@ -2245,3 +2245,15 @@ The checks below stand in for the smoke.
   of the five run folders at that time. Resubmitted with the same line → job **76295** (plan: a scoring
   job that has not run is rerun before the table is read). In the same listing the GPU-simulator job 76292
   went from `CF` on b-19-138 back to `PD (BeginTime)` without running; it was left in the queue.
+- **Snapshot scoring ended**: `sacct` 76279 `COMPLETED` 00:17:25, 76277 00:24:08, 76278 00:17:51, 76295
+  00:16:50, 76281 00:13:28, all exit `0:0`. Per run folder, `ckpt-*` folders / `ckpt-*/score.json` files:
+  `clu-mlp-s1` 76/76, `clu-mlp-s2` 76/76, `rent-gru-s0` 76/76, `rent-gru-s1` 76/76, `rent-gru-s2` 76/76. No
+  snapshot is left unscored, so no `W1: not evaluated (budget)` line is expected.
+- **GPU-simulator job 76292 ended `TIMEOUT`** at 00:30:01 (the 30-minute default of `gpu.sbatch`; the
+  plan line carries no `--time`). It had stored rows: the last lines of `p12r-gpu-76292.out` are `FINAL
+  S-gru-nosucc s0 final gpusim ckpt-074999 gp=0.9993 success=149/150 (flown)`, `… s1 … gp=0.9938
+  success=146/150 (flown)`, `… s2 … gp=0.9928 success=144/150 (flown)`; `FINAL-replication.json` is 335 837
+  bytes, last written 2026-12-13 01:42:27 cluster clock. No `FINAL gpusim rows` line was printed.
+  `final_fly.py` stores each row as it is flown and never flies a stored row again, so the same line is
+  submitted again with `--time=02:00:00` to fly only the missing rows. Budget reading after these jobs
+  (`sshare`): `gres/gpu=17003` of 18000 (997 A100-minutes, 16.6 h left), `cpu=237567`.
