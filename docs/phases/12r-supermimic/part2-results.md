@@ -2229,3 +2229,13 @@ The checks below stand in for the smoke.
 - **Snapshot scoring submitted** with the PyBullet job running, one `sbatch --time=00:45:00 … gpu.sbatch …
   score_snaps.py` per run: 76277 `clu-mlp-s1-nosucc`, 76278 `clu-mlp-s2-nosucc`, 76279
   `rent-gru-s0-nosucc`, 76280 `rent-gru-s1-nosucc`, 76281 `rent-gru-s2-nosucc`.
+- **The GPU-simulator job, replication span**, submitted after `FINAL pybullet rows 36/36`: one `sbatch …
+  gpu.sbatch … final_fly.py --span replication … --sim gpusim` from `p12r-repo` at `39dfbc2` → job
+  **76292**, submitted once.
+- **Causal sentence, manual check (spec 15.16 item 5)**, typed by the user on 2026-12-12: `diff
+  $R/clu-mlp-s1-nosucc/hardware.txt $R/mlp-s1/hardware.txt` and the same for seed 2 both printed nothing.
+  `sha256sum /scratch/$USER/p12r-pools/*.pt`: `score.pt` `5982a22b3c2d5d2727b72cfcb907f50a0f624b5140b8c27cc595b0e759230270`,
+  `train.pt` `0b5c560abc19720159538bf3e6f34aa9059b4da04cd1e135c7440afefae2ca37`: equal to the cluster values
+  written in the table above ("`train.pt` sha256" / "`score.pt` sha256") for the rented check 1. That
+  earlier value was read after the main runs had ended, not during them; no hash was taken at the time of
+  the main runs. `image.txt` and the overlay were not recorded by `train.sbatch` and were not compared.
