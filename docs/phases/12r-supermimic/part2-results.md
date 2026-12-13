@@ -2212,3 +2212,10 @@ The checks below stand in for the smoke.
   No resubmission, no node failure; no `absent` entry. Budget reading after both ended (`sshare`):
   `gres/gpu=16849` of 18000 (1151 A100-minutes, 19.2 h left), `cpu=233223` of 360000 (126 777 left). The
   reading before, with both still running (about 21.5 h in): `gres/gpu=16364`, `cpu=225129`.
+- **The five select jobs** (2026-12-12 evening EST; cluster repo at `39dfbc2`, `git status` showing only
+  untracked job output files). One `sbatch --time=02:00:00 … fly_cpu.sbatch … select_part2.py` per run:
+  76239 `rent-gru-s0-nosucc`, 76240 `rent-gru-s1-nosucc`, 76241 `rent-gru-s2-nosucc`, 76242
+  `clu-mlp-s1-nosucc`, 76243 `clu-mlp-s2-nosucc`. `ls /scratch/$USER/p12r/final15` after the submission:
+  `No such file or directory`, as required. `sacct`: all five `COMPLETED`, elapsed 00:02:15, 00:02:17,
+  00:02:17, 00:02:20 (76242), 00:02:10 (76243); `p12r-fly-76239.out` ends `FLY exit=0`. Job 76242 was first
+  shown in state `CF` on b-10-14 for 1:08 and then ran on b-10-2; its single recorded run is the 00:02:20 one.
