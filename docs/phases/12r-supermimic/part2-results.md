@@ -2401,3 +2401,119 @@ bit-for-bit repeat of the rented seed 2 policy (397 s there, 418 s here: the sam
 frozen and pushed before any of the five runs was launched. GRU: variant and machine differ together from
 the GRU controls. Cluster MLP: two seeds, not a paired design. M4 has no same-machine repeat to give a
 noise floor, and the scores are near the ceiling. Three seeds per rented arm.
+
+## Exploratory: why the success term parks the policy (2026-12-12)
+
+**Status: exploratory, no pre-registered criterion.** Saved checkpoints only, local 4090, C courses
+1350000–1350049 (already spent); no test course touched, nothing trained. Tool:
+`scripts/p12r/diag/succ_grad_probe.py` (tests: `tests/test_p12r_succ_grad_probe.py`), run with
+`scripts/p12r/diag/succ_grad_run.sh <seed>`. S-mlp only (the GRU arm was not probed).
+
+**Question.** The as-specified S policies stop 0.41–0.44 m from goal 3 and time out; the nosucc variant does
+not. Does the imagined success termination itself produce a gradient that pushes the actor away from the goal?
+
+**Method.** The as-specified final actor of each seed is flown on the 50 C courses in the GPU simulator; the
+rows still flying on the last leg at step 590 are the park states (49, 43 and 44 of 50 for seeds 0, 1, 2; median
+distance to goal 3 0.416, 0.498, 0.421 m). Each park state is moved along its own line to goal 3 to
+d = 0.20 … 1.00 m, everything else unchanged (a what-if, not a flight); 7 of 559 moved rows of seed 1 are
+dropped for a collision probability above 0.01, none for the other seeds. From every row the saved as-specified
+world model, actor and critic of one save (4000, 37000, 74999) are rolled 32 steps exactly as in
+`policy_learner.update` (fp32), and the gradient of the return is taken with respect to a constant push toward
+goal 3 added to every action. That gradient is split exactly into four paths that sum to it: through the
+rewards, through the bootstrap value, through the collision part of the survival product, and through the
+success part of the survival product. "flag" is the gradient of the same rollout with the success term removed
+from the survival (what `no_success_term` computes for the same weights and states). Positive = toward the goal.
+
+**Result 1 (gradient split).** Over the 72 cells with d = 0.30 … 0.60 m (3 seeds × 3 saves × 8 distances):
+
+| quantity | cells |
+|---|---|
+| success path points away from the goal | 61 of 72 |
+| gradient with the success term removed points toward the goal | 55 of 72 |
+| total gradient points away | 37 of 72 |
+| success path larger in size than the reward path | 30 of 72 |
+| collision path larger than 0.005 in size | 0 of 72 |
+
+The 11 cells where the success path does not point away are seed 2 at save 4000 (6 cells, all below 0.1 in
+size; that actor still flies through the goal) and seed 1 at save 37000 (4 cells, with single-cell means up to
++8) plus one seed 1 cell at save 4000. Means over the rows, d in metres:
+
+| seed | save | d | V spec | V nosucc | first action toward goal | total | reward | value | success | flag | share of rows away |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | 4000 | 0.30 | 0.28 | 8.76 | −0.10 | −0.56 | +0.32 | +0.00 | −0.88 | +0.22 | 0.31 |
+| 0 | 4000 | 0.40 | 0.46 | 9.92 | +0.46 | −0.94 | +0.53 | −0.00 | −1.47 | +0.18 | 0.16 |
+| 0 | 4000 | 0.50 | 0.73 | 10.82 | +0.69 | −0.21 | +0.61 | −0.00 | −0.82 | +0.16 | 0.10 |
+| 0 | 37000 | 0.30 | 1.15 | 10.72 | −0.27 | −3.30 | −0.35 | −1.38 | −1.51 | −4.74 | 0.69 |
+| 0 | 37000 | 0.40 | 1.72 | 12.09 | +0.16 | −0.54 | +0.21 | −0.03 | −0.71 | +0.17 | 0.59 |
+| 0 | 37000 | 0.50 | 2.30 | 12.61 | +0.56 | −2.11 | −3.20 | +1.73 | −0.74 | −1.62 | 0.51 |
+| 0 | 74999 | 0.30 | 2.58 | 8.79 | −0.89 | −0.03 | +0.35 | +0.06 | −0.44 | +0.61 | 0.63 |
+| 0 | 74999 | 0.40 | 2.92 | 9.55 | −0.17 | +0.43 | +0.15 | +0.42 | −0.14 | +0.57 | 0.20 |
+| 0 | 74999 | 0.50 | 3.26 | 10.75 | +0.26 | +0.43 | +0.58 | −0.05 | −0.11 | +0.53 | 0.39 |
+| 1 | 4000 | 0.30 | 0.02 | 9.23 | −0.30 | +0.85 | +0.41 | +0.21 | +0.23 | +1.68 | 0.05 |
+| 1 | 4000 | 0.40 | 0.17 | 10.25 | −0.02 | +0.00 | +0.87 | −0.04 | −0.82 | +0.33 | 0.16 |
+| 1 | 4000 | 0.50 | 0.39 | 11.19 | +0.18 | −0.03 | +0.94 | −0.08 | −0.88 | +0.52 | 0.12 |
+| 1 | 37000 | 0.30 | 1.55 | 9.05 | −0.44 | −1.92 | −0.33 | −0.70 | −0.94 | −1.16 | 0.81 |
+| 1 | 37000 | 0.40 | 1.94 | 9.63 | −0.08 | +1.09 | +2.12 | −1.69 | +0.64 | +0.47 | 0.56 |
+| 1 | 37000 | 0.50 | 2.44 | 9.86 | +0.28 | +3.96 | −0.73 | −0.17 | +4.91 | −0.02 | 0.56 |
+| 1 | 74999 | 0.30 | 1.83 | 9.34 | −0.75 | −1.44 | +0.99 | −1.15 | −1.29 | −0.01 | 0.72 |
+| 1 | 74999 | 0.40 | 2.60 | 10.05 | −0.53 | +0.41 | +1.61 | −0.71 | −0.54 | +1.02 | 0.40 |
+| 1 | 74999 | 0.50 | 3.19 | 10.37 | −0.01 | −1.69 | +2.34 | −3.30 | −0.68 | −0.83 | 0.53 |
+| 2 | 4000 | 0.30 | 0.10 | 7.23 | −0.11 | +0.34 | +0.26 | −0.00 | +0.08 | +0.28 | 0.00 |
+| 2 | 4000 | 0.40 | 0.19 | 8.46 | +0.78 | +0.36 | +0.31 | −0.00 | +0.04 | +0.15 | 0.00 |
+| 2 | 4000 | 0.50 | 0.33 | 9.00 | +0.95 | +0.40 | +0.44 | −0.00 | −0.04 | +0.22 | 0.00 |
+| 2 | 37000 | 0.30 | 1.45 | 8.65 | +0.36 | +0.13 | +0.19 | −0.00 | −0.06 | +0.63 | 0.00 |
+| 2 | 37000 | 0.40 | 1.85 | 8.55 | +0.41 | −14.21 | +0.99 | −0.02 | −15.20 | −3.14 | 1.00 |
+| 2 | 37000 | 0.50 | 2.38 | 9.35 | +0.61 | −11.43 | +1.07 | −0.56 | −11.94 | +1.51 | 0.98 |
+| 2 | 74999 | 0.30 | 2.28 | 8.67 | −0.60 | −1.66 | −0.06 | −0.32 | −1.31 | −0.72 | 0.75 |
+| 2 | 74999 | 0.40 | 2.80 | 9.45 | −0.17 | −0.28 | −1.13 | +0.95 | −0.10 | −0.18 | 0.41 |
+| 2 | 74999 | 0.50 | 3.25 | 9.89 | +0.39 | −2.12 | −1.72 | −0.34 | −0.06 | −2.08 | 0.64 |
+
+Reading. The success path is the one part of the actor gradient that points away from goal 3 in most cells,
+and it is absent by construction when the flag is set: with the same weights and states the flag gradient
+points toward the goal in 55 of 72 cells. Where the rollout still reaches the goal edge it is the largest term
+(seed 0 at save 4000: −0.8 to −1.5 against a reward path of +0.3 to +0.6; seed 2 at save 37000: −5 to −15
+against about +1). The size comes from the sharpness of the soft success: the sigmoid has a scale of
+0.3 × 0.05 = 0.015 m, so a small move across the edge changes the survival of everything after it a lot, while
+the goal bonus is hard and gives no gradient and the progress reward is worth 5 per metre. At the final saves
+the success path is small at the park distance (−0.10 to −0.54 at 0.40 m) because the rollout no longer reaches
+the edge (largest success probability in the rollout 0.001 for seed 0); the total there has no consistent sign
+(10 of 24 cells away), as expected of a policy that has stopped moving.
+
+**Result 2 (critic profile).** The expected dip of the as-specified critic inside 0.4 m is **not** there: both
+critics rise with distance over the whole grid. What differs is the level: at the final saves the as-specified
+critic gives 2.6–2.9 at 0.40 m, the nosucc critic 9.5–10.1. The as-specified critic's value at the edge grows
+over training (0.02–0.28 at save 4000, 1.8–2.6 at the end), which is the "future worth keeping" that the
+success path multiplies. At the final saves the 32 imagined rewards from a park state sum to a negative number
+(−0.7, −1.5, −2.5 at 0.40 m for seeds 0, 1, 2), so the positive return there (logged Policy/return about 4)
+comes from the bootstrap value, not from rewards. Why the critic holds that value was not examined.
+
+**Result 3 (training logs).** Shares over the 1000 iterations before each point; term = logged
+Policy/term_prob.
+
+| run | 4000 | 10000 | 20000 | 37000 | 55000 | 74999 |
+|---|---|---|---|---|---|---|
+| mlp-s0 success / timeout % | 99 / 1 | 99 / 0 | 2 / 97 | 3 / 97 | 5 / 95 | 9 / 90 |
+| mlp-s0 term | 0.195 | 0.192 | 0.0002 | 0.0008 | 0.0001 | 0.0008 |
+| mlp-s1 success / timeout % | 96 / 3 | 99 / 1 | 98 / 2 | 13 / 87 | 2 / 98 | 24 / 76 |
+| mlp-s1 term | 0.115 | 0.139 | 0.299 | 0.0011 | 0.0002 | 0.0017 |
+| mlp-s2 success / timeout % | 98 / 1 | 38 / 61 | 99 / 1 | 2 / 97 | 15 / 84 | 3 / 97 |
+| mlp-s2 term | 0.146 | 0.0009 | 0.224 | 0.0004 | 0.0012 | 0.0006 |
+| nosucc s0–s2 success / timeout % | 100 / 0 | 100 / 0 | 100 / 0 | 100 / 0 | 100 / 0 | 100 / 0 |
+
+The as-specified runs first learn to reach goal 3 (96–99 % training successes, imagined termination
+probability 0.12–0.30 per step) and park later: seed 0 between 10000 and 20000, seed 1 between 20000 and
+37000, seed 2 once near 10000, back by 20000, and again by 37000. Parking shows as the termination probability
+falling to about 0.001, that is, the imagined rollouts stop touching the goal edge. The nosucc runs never park.
+So the park is a late switch, not a failure to learn the route.
+
+**What this supports.** With the success term in the survival product, the actor gradient contains a part that
+pushes away from goal 3, that part is large near the goal edge compared with the progress reward, and it is
+absent with the flag. Together with the nosucc replication this is the mechanism by which the term parks the
+policy.
+
+**Limits.** Exploratory; S-mlp only; 43–49 park states per seed, all from the final as-specified actor, moved by
+hand, so states at d < 0.40 m are not states the final actor visits. The push gradient is not the parameter
+gradient the optimiser used (fp32 here, bf16 actor and per-element clipping in training). Cell means are noisy
+(single cells reach ±15) and 11 of 72 cells go the other way. The probe does not explain when a run switches
+(thousands of iterations of 96–99 % successes come first, with the away-pointing path already present for
+seeds 0 and 1 at save 4000) or why the as-specified critic values a park state at 2–3.
