@@ -2199,3 +2199,16 @@ The checks below stand in for the smoke.
   loop was restarted by hand at 03:49 EST to skip its 30-minute wait. `/root/watch-poweroff.sh` then ran
   `shutdown`: ssh answered `Connection closed` at 03:51:54 EST and the machine was unreachable at
   03:52:02 EST. The billing stop in the AutoDL console was not read. The pull loops on the PC were stopped.
+- **The three rented GRU runs copied to the cluster** (2026-12-12, afternoon EST). Upload file built in WSL:
+  `~/p12r-cloud/p12r-rent-gru.tgz`, 6 068 056 370 bytes, 1717 entries, without `resume*.pt`, sha256
+  `7178ce6a…c7cd59`. Uploaded by the user with the Jupyter file browser to `/scratch/ys4035/p12r` as six
+  pieces (`split -b 1000M`) and joined with `cat`; a first `sha256sum` there read `4d08644a…817a30` (not a
+  match, nothing unpacked), a second read `7178ce6a…c7cd59` (match). Unpacked into `runs/`: each of
+  `rent-gru-s0/s1/s2-nosucc` shows 76 `ckpt` entries and a `log.jsonl` of 7500 lines. Old upload pieces
+  (`p12r-rent.tgz.part-*`, `p12r-rent-parts.sha256`) and the new pieces were removed; the `.tgz` files stay.
+- **Both cluster runs ended** (pasted by the user). `sacct`: 73906 `COMPLETED`, elapsed 1-01:31:09, exit
+  `0:0`; 73952 `COMPLETED`, elapsed 1-01:20:31, exit `0:0`. Both `.out` files end `TRAIN exit=0 progress
+  after: 75000 target: 75000` / `TRAIN done`; the newest checkpoint of both run folders is `ckpt-074999`.
+  No resubmission, no node failure; no `absent` entry. Budget reading after both ended (`sshare`):
+  `gres/gpu=16849` of 18000 (1151 A100-minutes, 19.2 h left), `cpu=233223` of 360000 (126 777 left). The
+  reading before, with both still running (about 21.5 h in): `gres/gpu=16364`, `cpu=225129`.
