@@ -153,7 +153,7 @@ def flown_bullet(tmp_path, monkeypatch):
 def test_constants():
     assert ff.FINAL_IDS == tuple(range(1430000, 1430150)) and len(ff.FINAL_IDS) == 150
     assert ff.FOLLOWUP_IDS == tuple(range(1440000, 1440150)) and len(ff.FOLLOWUP_IDS) == 150
-    assert ff.SPANS == {"final": ff.FINAL_IDS, "followup": ff.FOLLOWUP_IDS}
+    assert ff.SPANS == {"final": ff.FINAL_IDS, "followup": ff.FOLLOWUP_IDS, "replication": ff.REPLICATION_IDS}
     assert fp.SPANS == ff.SPANS and fp.FOLLOWUP_IDS == ff.FOLLOWUP_IDS
     assert ff.SEEDS == (0, 1, 2)
     assert ff.PICKS == ("final", "best_on_c", "median_of_last3")

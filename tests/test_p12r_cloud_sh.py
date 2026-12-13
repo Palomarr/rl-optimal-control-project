@@ -21,24 +21,26 @@ def _mask(tokens):
     return ["*" if i and tokens[i - 1] in WILD else t for i, t in enumerate(tokens)]
 
 
-def _sbatch_tokens(variant):
+def _sbatch_tokens(variant, arm):
     lines = (ROOT / "scripts/p12r/hpc/train.sbatch").read_text(encoding="utf-8").splitlines()
     text = (lines[86].rstrip().rstrip("\\") + " " + lines[87]).strip()       # lines 87 and 88
     assert text.startswith("py -m dreamnav.supermimic.runner"), text
     flags = re.search(r'^\s*nosucc\) FLAGS="([^"]*)"', "\n".join(lines), re.MULTILINE).group(1)
-    env = {"ARM": "mlp", "SEED": "0", "N": "75000", "OUT": "o", "POOLS": "p", "WALL": "1",
+    env = {"ARM": arm, "SEED": "0", "N": "75000", "OUT": "o", "POOLS": "p", "WALL": "1",
            "FLAGS": flags if variant == "nosucc" else ""}
     return shlex.split(re.sub(r"\$(\w+)", lambda m: env[m.group(1)], text[len("py "):]))
 
 
+@pytest.mark.parametrize("arm", ["mlp", "gru"])
 @pytest.mark.parametrize("variant", ["", "nosucc"])
-def test_command_equals_train_sbatch(variant):
-    r = subprocess.run(["bash", SH, "--print-command", "mlp", "0", "75000", "/x/out", variant],
+def test_command_equals_train_sbatch(variant, arm):
+    r = subprocess.run(["bash", SH, "--print-command", arm, "0", "75000", "/x/out", variant],
                        capture_output=True, text=True, check=False, env={**os.environ, "P12R_PY": "python3"})
     assert r.returncode == 0, r.stdout + r.stderr
     mine = shlex.split(r.stdout.strip())
     assert mine[0] == "python"
-    assert _mask(mine[1:]) == _mask(_sbatch_tokens(variant))
+    assert _mask(mine[1:]) == _mask(_sbatch_tokens(variant, arm))
+    assert mine[mine.index("--arm") + 1] == arm
     assert ("--no-success-term" in mine) == (variant == "nosucc") and "--compile" in mine
 
 
@@ -210,3 +212,51 @@ def test_bash_syntax():
     for name in ("train_cloud.sh", "setup_cloud.sh", "pull_cloud.sh"):
         r = subprocess.run(["bash", "-n", str(ROOT / "scripts/p12r/cloud" / name)], check=False)
         assert r.returncode == 0, name
+
+
+_FAKE_SMI = """#!/bin/bash
+echo "$*" >> "$FAKE_SMI_LOG"
+IDX="0 1 2"
+while [ $# -gt 0 ]; do
+  if [ "$1" = "-i" ]; then IDX=${2//,/ }; shift; fi
+  shift
+done
+for K in $IDX; do echo "NVIDIA A100-PCIE-40GB, 40960"; done
+"""
+
+
+def _preflight(tmp_path, visible):
+    """Run the real pre-flight on a fake three-card machine; it stops at the missing pools."""
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir(exist_ok=True)
+    (fake_bin / "nvidia-smi").write_text(_FAKE_SMI)
+    for name in ("git", "gcc", "rsync"):
+        (fake_bin / name).write_text("#!/bin/bash\nexit 0\n")
+    for f in fake_bin.iterdir():
+        f.chmod(0o755)
+    out = tmp_path / f"out-{visible}"
+    log = tmp_path / f"smi-{visible}.log"
+    env = {k: v for k, v in os.environ.items() if k != "CUDA_VISIBLE_DEVICES" and not k.startswith("P12R_")}
+    env.update({"PATH": f"{fake_bin}:{env['PATH']}", "TMUX": "x", "P12R_PY": "python3", "P12R_RATE": "1",
+                "P12R_CAP": "100000", "P12R_GPU_GB": "40", "P12R_LEDGER": str(tmp_path / "ledger.txt"),
+                "P12R_POOLS": str(tmp_path / "nopools"), "P12R_NO_POWEROFF": "1", "FAKE_SMI_LOG": str(log)})
+    if visible is not None:
+        env["CUDA_VISIBLE_DEVICES"] = visible
+    r = subprocess.run(["bash", SH, "gru", "0", "10", str(out), "nosucc"], capture_output=True, text=True,
+                       check=False, env=env)
+    return r, out / "hardware.txt", log.read_text()
+
+
+def test_preflight_hardware_checks_only_the_visible_card(tmp_path):
+    r, hw, log = _preflight(tmp_path, "1")
+    assert log.split()[:2] == ["-i", "1"]
+    assert hw.read_text() == "NVIDIA A100-PCIE-40GB | 40960 MiB\n"
+    assert r.returncode == 2 and "refused: hardware" not in r.stdout       # stops later, at disk or pools
+
+
+def test_preflight_hardware_refuses_more_than_one_card(tmp_path):
+    for visible in (None, "0,1"):
+        r, hw, log = _preflight(tmp_path, visible)
+        assert r.returncode == 2 and "CLOUD refused: hardware" in r.stdout
+        assert not hw.exists()
+        assert ("-i" in log.split()) == (visible is not None)

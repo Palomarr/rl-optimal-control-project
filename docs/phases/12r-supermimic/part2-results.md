@@ -2005,3 +2005,386 @@ T17 tools record no re-delegation.
   `float32.{json,log}`; the files now hold the correct run above. Log of the suite: `runs/phase12r/t18/gates.log`.
 - `tools/port-guard.py`: NOT RUN, the file is not in this repo. A grep of the phase diff (`main..HEAD`,
   code only) for host and port literals found none.
+
+## Replication scripts: checks before the test (spec section 15; 2026-12-10, on aa974ef plus the freeze-commit files)
+
+No live smoke with real flights is possible before the test: the span 1450000–1450149 may be flown once.
+No course of that span has been flown, and nothing has been launched on the cluster or on rented machines.
+The checks below stand in for the smoke.
+
+- **Flight functions unchanged.** The 11 protected functions of `scripts/p12r/final_fly.py` (plan-replication,
+  Global Constraints) are the same as at `f1bcf80`, compared by AST.
+- **Every refusal comes before any flight.** Covered by the tests in `tests/test_sm_replication_fly.py` and
+  `tests/test_sm_replication.py`; with the cloud-launcher test file, 107 passed in WSL.
+- **Real-file check, no flight.** A 12-entry subset of `scripts/p12r/replication-runs.json` (S-mlp, S-gru,
+  P-gpu, P-sim) was run through `merge_refs` and `list_targets(..., rules=REPLICATION_RULES)` against the
+  local `runs/phase12r/part2-small/final/FINAL.json` (36 reference rows). The label rules pass; the only
+  error is the expected one, `S-mlp s0 final: no actor.pt in .../mlp-s0/ckpt-074999` (the PC holds no
+  weights). A wrong label (`ckpt-074998`) is refused by the label rule. `check_cfg` accepts the six local S
+  `meta.json` files and refuses a wrong arm, seed or variant. The rented labels can only be rechecked on the
+  cluster, against `FINAL-followup.json`.
+- **No regression of the follow-up table.** The cluster's `FINAL-followup.json` is not on the PC, so the
+  planned byte-for-byte re-run of the section-14 table could not be done on the original rows. In its place:
+  per-flight rows were rebuilt from the 36 tallies of `runs/phase12r/part2-small/final14/followup-rows.json`,
+  and `build_followup` + `render_followup` were run from `final_part2.py` at `f1bcf80` and at this commit.
+  The two outputs (printed table plus the result JSON) are identical byte for byte. The rebuilt table has the
+  recorded row tallies, totals (441 / 9 / 416 / 417), control reading, paired difference (+25), F1–F3
+  verdicts for three and two seeds, and `depends-on-seed-0` False. The paired 95 % interval is +10.4 to
+  +39.6 instead of the recorded +11.8 to +38.2, because the per-course order of the outcomes is not on the
+  PC; the curve lines were not run (the rented run directories are on the cluster).
+- **Mutants.** `scripts/p12r/p15_mutants.sh` works on a copy outside the repo. First run: 121 killed, 2
+  survived (`cost_any_scored`: a run with only some snapshots scored; `g_fail_two_lines`: the number of
+  `G: FAIL` lines). One test was added and one extended in `tests/test_sm_replication.py`; second run: 123
+  of 123 killed, known-good and restored runs both 107 passed. R's `f1_need` is not mutated (R has no F1
+  criterion).
+- **Gates.** Suite (`scripts/p12r/pytest.sh`, WSL): 1552 passed, 0 failed, 7 min 25 s (1458 on main plus
+  94 new). The working tree also held the uncommitted change to `dreamnav/dream.py` and
+  `tests/test_bptt.py` that is not part of this branch. Ruff: 322 findings, the recorded limit. Part 1
+  simulator gates with the T15 flags: fp64 74 PASS lines, fp32 74 PASS lines, no gate-level FAIL; the only
+  non-PASS lines are the two INFO-level E6 entries with the values of 2026-12-05 (fp64 `E6.final.gp`
+  0.021355; fp32 `E6.final.outcome_agree` 46). `tools/port-guard.py`: not applicable, no port is touched and
+  the file is not in this repo.
+- `proctor_outcome` could not be recorded for the delegated tasks (no MCP tool in the session).
+- **Freeze (spec 15.11).** Freeze commit `79e327a` on `yikai-nosucc-replication`, pushed to the fork remote
+  `yikai` on 2026-12-10 at 22:52 EST, before any launch and before any flight of the span.
+
+### Deviation after the freeze: one machine with three cards (2026-12-10)
+
+- **What changed.** Spec 15 and the run sheet plan three rented machines, one GRU run each. No third machine
+  was free, so the user chose one instance with three A100-PCIE-40GB cards (AutoDL `db401188fa`, host 002),
+  one run per card at the same time, seed K on card K, with the second instance kept as a fallback. The
+  seeds, the variant, the 75000 iterations, the run names, the limits of check 2 and the cut-off are
+  unchanged.
+- **Launcher change after the freeze.** `scripts/p12r/cloud/train_cloud.sh`, the hardware line of the
+  pre-flight: `nvidia-smi` is now asked only about the card in `CUDA_VISIBLE_DEVICES` (`-i`), when that
+  variable is set. Before, the check counted every card of the machine and refused more than one. With the
+  variable unset, or with two cards in it, the launcher still refuses. Nothing under `dreamnav/` changed;
+  the training command is the same.
+- **Tests.** Two new tests in `tests/test_p12r_cloud_sh.py` run the real pre-flight against a stand-in
+  three-card `nvidia-smi`: card 1 alone passes the hardware check and writes `hardware.txt`; no variable and
+  `0,1` are refused. Both failed before the change. Suite (WSL): 1554 passed, 0 failed, 6 min 35 s (1552 at
+  the freeze plus 2), with the same uncommitted `dreamnav/dream.py` and `tests/test_bptt.py` in the tree.
+  Ruff: 322 findings, the recorded limit.
+- **Power-off.** All three runs use `P12R_NO_POWEROFF=1`; a separate line on the machine shuts it down once
+  all three run folders are confirmed copied (run sheet, "Replication on one machine with three cards").
+- **Not tried.** Three launchers on one machine, the speed of three `gru` runs side by side (check 2 runs on
+  all three cards at once for this reason), and the power-off line. Nothing was launched and no course of
+  1450000–1450149 was flown before this commit.
+
+### Replication launch on the three-card machine (2026-12-11)
+
+- **Commit.** `0f50891` pushed to the fork remote `yikai` on 2026-12-10 at 23:56 EST, before any launch. The
+  machine (AutoDL `db401188fa-71bb3437`, host 002, now three A100-PCIE-40GB, 40960 MiB each) was brought to
+  `0f50891` with a clean tree. Settings file as on 2026-12-08: rate 3.28 yuan per card per hour,
+  `P12R_CAP=99999`; the ledger held 27.14 hours from the earlier run.
+- **Who typed.** The user typed the update block; from check 0 on, Claude ran the lines over ssh (key login
+  from WSL, alias `p12r2`) on the user's instruction, inside `tmux` session `p12r`.
+- **Check 0.** Ledger start of this boot: 2026-12-11 12:56:54 Beijing time. Not compared with the console by
+  Claude (no console access); the user was asked to look. The cap is 99999, so no cost limit depends on it.
+- **Check 1.** Both pool hashes equal the run sheet's.
+- **Check 2**, three cards at the same time, `gru`, seed 0, 300 iterations, 12:59 to 13:08 Beijing time. Each
+  card: `CLOUD done: stop the machine by hand`, `exit=0`, hardware line `NVIDIA A100-PCIE-40GB | 40960 MiB`.
+
+  | Card | Seconds per iteration (limit 1.7) | Peak memory, MiB (limit 36864) |
+  |---|---|---|
+  | 0 | 1.242 | 19869 |
+  | 1 | 1.277 | 19869 |
+  | 2 | 1.247 | 19869 |
+
+- **Runs.** Started 2026-12-11 13:08:52 Beijing time (00:08:52 EST): `rent-gru-s0-nosucc` on card 0,
+  `rent-gru-s1-nosucc` on card 1, `rent-gru-s2-nosucc` on card 2, each with `P12R_NO_POWEROFF=1`, in `tmux`
+  windows `s0`, `s1`, `s2` (`/root/run-K.sh`, screen output also in `/root/run-sK.txt`). At 13:11 all three
+  were past iteration 40 with about 19.9 GB on each card. At the check 2 speed, 75000 iterations take about
+  26 to 27 hours.
+- **Power-off window.** `tmux` window `poweroff` (`/root/watch-poweroff.sh`), started 13:09: shuts the
+  machine down once `pulled-ok` holds for all three folders. At 13:12 it held for none.
+- **Copies.** Three `pull_cloud.sh` loops on the PC (WSL, host `p12r`, port 15073) into
+  `~/p12r-cloud/rent-gru-sK-nosucc`, started 13:10 Beijing time as background jobs of the Claude session;
+  they stop if that session or the PC stops and can be started again (`~/p12r-cloud/pull.sh K`). Their logs
+  `~/p12r-cloud/pull-sK.log` begin with lines of earlier runs.
+- No course of 1450000–1450149 has been flown.
+
+### Replication: first day of the runs and the cluster reading (2026-12-11)
+
+- **Check 0, console side.** The AutoDL console has no power-on field. Its spending page (read by Claude in
+  the user's browser, shown in the PC's time zone) has a first charge for the machine of 0.50 yuan at
+  2026-12-11 12:59:59 Beijing time: 183 seconds at 9.84 yuan per hour, so billing began at about 12:56:56,
+  2 seconds from the ledger's 12:56:54. The balance after that charge was 93.86 yuan (about 9.5 hours); the
+  user was told at 00:25 EST. The machine was still running at 00:56 Beijing time on 2026-12-12; the balance
+  was not read again by Claude.
+- **Old folders on the machine.** On the user's instruction, `rent-mlp-s2-nosucc` (5.1 GB; the local copy
+  equal by `rsync -c`, `shutdown.txt` copied first) and `chk2-gru-c0` to `chk2-gru-c2` were deleted at about
+  13:20 Beijing time. 42 GB free afterwards.
+- **Copies stopped for about 11 hours.** The PC shut down; the three pull loops ended with the local copies
+  at about iteration 1600 (about 00:40 EST). Restarted at 11:58 EST on 2026-12-11; within a minute each local
+  folder held `ckpt-000000` to `ckpt-032000`. The runs were not affected.
+- **Progress** at 2026-12-12 01:01 Beijing time (12:01 EST on 12-11): iterations 32310, 33060, 33100 for
+  seeds 0, 1, 2; about 1.30 seconds per iteration; expected end about 16:15 Beijing time on 12-12.
+- **Cluster reading** (the user typed, 2026-12-11 about 12:30 EST, `sshare -U -u $USER -n -P -o GrpTRESRaw`,
+  account `rob_gy_6323-2026fa`): `gres/gpu=13739` of 18000 GPU-minutes, so **71.0 GPU-hours left**;
+  `cpu=187887` of 360000 CPU-minutes, 172113 left. `sacct`: 72152 `p12r-fly` 00:06:50; 72160, 72300, 72302,
+  72301 `p12r-gpu` 00:18:12, 00:14:42, 00:17:38, 00:23:13 (1.23 GPU-hours), all COMPLETED. Since the
+  2026-12-07 reading (13437) the account used 302 GPU-minutes.
+- **Rule on the reading** (plan, 15.16 item 4): 71.0 is at least 64, so the rule allows both cluster runs.
+  Two 32-hour limits reserve 64 GPU-hours and 46080 CPU-minutes, which leaves 7.0 GPU-hours for the five
+  scoring jobs (limit 0.75 hours each) and the GPU-simulator job. No cluster run had been submitted when
+  this was written.
+- **Cluster launch** (the user typed, 2026-12-11 about 13:05 EST, Jupyter-app terminal, in
+  `p12r-repo`). The clone was on `yikai-supermimic` at `1d49fe2`; `git diff 1d49fe2 39dfbc2 -- dreamnav
+  scripts/p12r/hpc` is empty (checked on the PC), but the flight and table scripts differ, so the clone was
+  switched first: `git fetch origin && git checkout yikai-nosucc-replication`, `git rev-parse --short HEAD`
+  printed `39dfbc2`. The budget was not read again after the 12:30 reading. Then, with
+  `R=/scratch/$USER/p12r/runs`:
+  `sbatch --time=32:00:00 scripts/p12r/hpc/train.sbatch mlp 1 75000 $R/clu-mlp-s1-nosucc nosucc` → job
+  **73542**; `sbatch --time=32:00:00 scripts/p12r/hpc/train.sbatch mlp 2 75000 $R/clu-mlp-s2-nosucc nosucc`
+  → job **73543**. Start times and the first output lines (`commit=`, `TRAIN variant=`) not yet read.
+- **Cluster nodes did not come up; no training started.** `sacct -D -X` (the user typed, about 13:53 EST;
+  times UTC): from 18:06 to 18:52 each job was given a node 12 times (`b-19-105`, `b-19-4`, `b-19-5`,
+  `b-19-16`, `b-19-111`, `b-19-42`, `b-19-3`, `b-19-27`, `b-19-35`, `b-19-8`, `b-19-28`, `b-19-37`,
+  `b-19-36`, `b-19-34`, `b-19-51`, `b-19-29`, `b-19-22`), sat in `CF` for 1:14 to 1:58 and was `REQUEUED`,
+  one attempt about every 4 minutes. No `p12r-train-73542.out` or `-73543.out` in `p12r-repo` and no
+  `clu-mlp-s1-nosucc` or `clu-mlp-s2-nosucc` folder under `runs`, so neither run has launched.
+- **The failed attempts are charged.** `sshare` at about 14:00 EST: `gres/gpu=13779` (13739 at 12:30),
+  `cpu=189636` (187887): 40 GPU-minutes used with no training, **70.35 GPU-hours left**; the loop costs
+  about 0.45 GPU-hours per hour. Claude advised `scontrol hold 73542,73543` (a hold keeps the submission;
+  a later `scontrol release` is not a second launch).
+- **Cause is the partition, not the job.** `train.sbatch` is unchanged since `9d14f6d` (job 63788 ran with
+  it) and asks for what `gpu.sbatch` asks (jobs 72300 to 72302 ran on 2026-12-10). `sinfo -p c12m85-a100-1`
+  (about 14:00 EST): 19 nodes `idle%` or `drained#`, reasons `ResumeTimeout reached` and `Not responding`,
+  holding jobs of other users (73235 to 73631). `scontrol show job 73543`: `Restarts=14 ExitCode=0:0`.
+- **Both jobs cancelled before any launch** (the user typed, about 14:04 EST). `scontrol hold 73542,73543`
+  and `scontrol update JobId=... StartTime=now+3hours` both answered `Unspecified error`; then
+  `scancel 73542 73543`, and `squeue` showed neither. About 15 charged attempts per job; the counter was
+  not read after the cancel. Under 15.16 item 2 the two runs are to be resubmitted by hand, same commit
+  (`39dfbc2`) and same lines, once the partition runs jobs again; that submission is the first launch of
+  each run. The budget is read again before it, and the rule of 15.16 item 4 is applied to that reading.
+- **Second attempt, one job as a probe, also cancelled before any launch** (the user typed, 2026-12-11 about
+  14:10 to 14:20 EST). Reading before it: `gres/gpu=13785` of 18000 = 70.25 GPU-hours left (at least 64, so
+  the rule of 15.16 item 4 allows both runs). `squeue -p c12m85-a100-1 -t R` listed 9 running jobs of other
+  users, the newest started about 1.5 h earlier (before the failures of about 14:00). Only seed 1 was
+  submitted, from `/scratch/ys4035/p12r-repo` at `39dfbc2`, same line as above → job **73666**. It went
+  `CONFIGURING` on `b-19-23` (`StartTime=2026-12-11T19:12:04` on the cluster clock, taken as UTC),
+  then `PENDING` with `Restarts=1`, `CONFIGURING` on `b-19-123`, then `PENDING` with `Restarts=2`
+  (`StartTime` 19:18:12). `scancel 73666`; `squeue -u $USER` no longer listed it. No `p12r-train-73666.out`
+  was reported and nothing trained. Reading after the cancel: `gres/gpu=13787` = 70.22 GPU-hours left (2
+  GPU-minutes for the two attempts). Seed 2 was not submitted. Nothing is queued. Next submission waits for
+  a job of any user on this partition with a start time after 19:18 on the cluster clock.
+- **Third attempt: `clu-mlp-s1-nosucc` launched** (the user typed, 2026-12-11, cluster clock). Three jobs of
+  other users had started at 21:31 to 21:35. Reading before the submission: `gres/gpu=13787` = 70.22
+  GPU-hours left (rule of 15.16 item 4 allows both runs). Same line as above for seed 1 → job **73906**.
+  First boot (`b-19-125`, `StartTime` 21:43:35) failed (`Restarts=1`); the second started on `b-19-25` at
+  **21:50:04** and was `RUNNING` 15:44 later. This is the first launch of the run. First lines of
+  `p12r-train-73906.out`: `TRAIN arm=mlp seed=1 N=75000 out=/scratch/ys4035/p12r/runs/clu-mlp-s1-nosucc
+  limit=1-08:00:00 wall_limit_s=113400 commit=39dfbc27f256ff2884e3af0bd214694c3cddc780`, `TRAIN
+  variant=nosucc flags=--no-success-term`, `TRAIN gpu NVIDIA A100-SXM4-40GB`, `TRAIN progress before: 0`.
+- **`clu-mlp-s2-nosucc` submitted** right after, same line for seed 2 → job **73934**. Six boots failed
+  (`Restarts=6` at 22:28:37, first attempt on `b-19-199` at 22:06:35), no `p12r-train-73934.out`, nothing
+  trained; meanwhile jobs of other users started at 22:13, 22:22 and 22:25. Claude advised `scancel 73934`;
+  a later `squeue -u $USER -p c12m85-a100-1` listed only 73906 and 73952, so 73934 is gone. The budget
+  reading after it was not pasted.
+- **`clu-mlp-s2-nosucc` launched** on the resubmission, same line from `p12r-repo` → job **73952**:
+  `CONFIGURING` at 22:31:17, `RUNNING` with `Restarts=0` at 22:32:17 on `b-19-7` (`StartTime`
+  **22:32:04**). This is the first launch of the run. First lines of `p12r-train-73952.out`: `TRAIN arm=mlp seed=2
+  N=75000 out=/scratch/ys4035/p12r/runs/clu-mlp-s2-nosucc limit=1-08:00:00 wall_limit_s=113400
+  commit=39dfbc27f256ff2884e3af0bd214694c3cddc780`, `TRAIN variant=nosucc flags=--no-success-term`, `TRAIN
+  gpu NVIDIA A100-SXM4-40GB`, `TRAIN progress before: 0`.
+- **The three rented GRU runs ended and are copied** (2026-12-12, about 03:50 EST = 16:50 Beijing).
+  `rent-gru-s0-nosucc`, `-s1-`, `-s2-` each reached `ckpt-074999` on machine 002 (seed 1 by 03:01 EST,
+  seed 2 a few minutes later, seed 0 between 03:01 and 03:48 EST), about 27.7 h after the start. Speeds
+  read during the runs: 1.24 to 1.40 s/it. The trainer's last cost lines read about 177 yuan (`CLOUD
+  cost=177.2986` at 03:01 EST, seeds 0 and 2 still running). Local copies in WSL
+  `~/p12r-cloud/rent-gru-sK-nosucc`: each has 76 `ckpt-*` entries including `ckpt-074999`, a `log.jsonl`
+  of 7500 lines ending at iteration 74990, 2.7 GB; `pull_cloud.sh` printed `PULL verified, PULLED written`
+  for all three and `PULLED` existed in all three run folders on 002 at 16:51:46 Beijing. The seed 0 pull
+  loop was restarted by hand at 03:49 EST to skip its 30-minute wait. `/root/watch-poweroff.sh` then ran
+  `shutdown`: ssh answered `Connection closed` at 03:51:54 EST and the machine was unreachable at
+  03:52:02 EST. The billing stop in the AutoDL console was not read. The pull loops on the PC were stopped.
+- **The three rented GRU runs copied to the cluster** (2026-12-12, afternoon EST). Upload file built in WSL:
+  `~/p12r-cloud/p12r-rent-gru.tgz`, 6 068 056 370 bytes, 1717 entries, without `resume*.pt`, sha256
+  `7178ce6a…c7cd59`. Uploaded by the user with the Jupyter file browser to `/scratch/ys4035/p12r` as six
+  pieces (`split -b 1000M`) and joined with `cat`; a first `sha256sum` there read `4d08644a…817a30` (not a
+  match, nothing unpacked), a second read `7178ce6a…c7cd59` (match). Unpacked into `runs/`: each of
+  `rent-gru-s0/s1/s2-nosucc` shows 76 `ckpt` entries and a `log.jsonl` of 7500 lines. Old upload pieces
+  (`p12r-rent.tgz.part-*`, `p12r-rent-parts.sha256`) and the new pieces were removed; the `.tgz` files stay.
+- **Both cluster runs ended** (pasted by the user). `sacct`: 73906 `COMPLETED`, elapsed 1-01:31:09, exit
+  `0:0`; 73952 `COMPLETED`, elapsed 1-01:20:31, exit `0:0`. Both `.out` files end `TRAIN exit=0 progress
+  after: 75000 target: 75000` / `TRAIN done`; the newest checkpoint of both run folders is `ckpt-074999`.
+  No resubmission, no node failure; no `absent` entry. Budget reading after both ended (`sshare`):
+  `gres/gpu=16849` of 18000 (1151 A100-minutes, 19.2 h left), `cpu=233223` of 360000 (126 777 left). The
+  reading before, with both still running (about 21.5 h in): `gres/gpu=16364`, `cpu=225129`.
+- **The five select jobs** (2026-12-12 evening EST; cluster repo at `39dfbc2`, `git status` showing only
+  untracked job output files). One `sbatch --time=02:00:00 … fly_cpu.sbatch … select_part2.py` per run:
+  76239 `rent-gru-s0-nosucc`, 76240 `rent-gru-s1-nosucc`, 76241 `rent-gru-s2-nosucc`, 76242
+  `clu-mlp-s1-nosucc`, 76243 `clu-mlp-s2-nosucc`. `ls /scratch/$USER/p12r/final15` after the submission:
+  `No such file or directory`, as required. `sacct`: all five `COMPLETED`, elapsed 00:02:15, 00:02:17,
+  00:02:17, 00:02:20 (76242), 00:02:10 (76243); `p12r-fly-76239.out` ends `FLY exit=0`. Job 76242 was first
+  shown in state `CF` on b-10-14 for 1:08 and then ran on b-10-2; its single recorded run is the 00:02:20 one.
+- **The PyBullet job, replication span** (2026-12-12 evening EST): `ls select | grep -c nosucc` read 8 (the
+  five new files and the three `rent-mlp` ones) and `p12r-fly-76242.out` ended `FLY exit=0`; then one
+  `sbatch … fly_cpu.sbatch … final_fly.py --span replication … --sim pybullet … --workers 24` from
+  `p12r-repo` at `39dfbc2` → job **76275**, submitted once. `sacct`: `COMPLETED`, elapsed 00:08:10, exit
+  `0:0`. Last lines of `p12r-fly-76275.out`: `FINAL P-sim s1 final pybullet ckpt-final gp=0.9632
+  success=136/150 (flown)`, `FINAL P-sim s2 final pybullet ckpt-final gp=0.9469 success=136/150 (flown)`,
+  `FINAL pybullet rows 36/36`.
+- **Snapshot scoring submitted** with the PyBullet job running, one `sbatch --time=00:45:00 … gpu.sbatch …
+  score_snaps.py` per run: 76277 `clu-mlp-s1-nosucc`, 76278 `clu-mlp-s2-nosucc`, 76279
+  `rent-gru-s0-nosucc`, 76280 `rent-gru-s1-nosucc`, 76281 `rent-gru-s2-nosucc`.
+- **The GPU-simulator job, replication span**, submitted after `FINAL pybullet rows 36/36`: one `sbatch …
+  gpu.sbatch … final_fly.py --span replication … --sim gpusim` from `p12r-repo` at `39dfbc2` → job
+  **76292**, submitted once.
+- **Causal sentence, manual check (spec 15.16 item 5)**, typed by the user on 2026-12-12: `diff
+  $R/clu-mlp-s1-nosucc/hardware.txt $R/mlp-s1/hardware.txt` and the same for seed 2 both printed nothing.
+  `sha256sum /scratch/$USER/p12r-pools/*.pt`: `score.pt` `5982a22b3c2d5d2727b72cfcb907f50a0f624b5140b8c27cc595b0e759230270`,
+  `train.pt` `0b5c560abc19720159538bf3e6f34aa9059b4da04cd1e135c7440afefae2ca37`: equal to the cluster values
+  written in the table above ("`train.pt` sha256" / "`score.pt` sha256") for the rented check 1. That
+  earlier value was read after the main runs had ended, not during them; no hash was taken at the time of
+  the main runs. `image.txt` and the overlay were not recorded by `train.sbatch` and were not compared.
+- **Scoring job 76280 (`rent-gru-s1-nosucc`) never ran.** `squeue` showed it in state `CF` on b-19-80 for
+  1:54; then `sacct -j 76280`: `CANCELLED+`, `Start None`, `End 2026-12-13T01:00:01`, `NodeList None
+  assigned`, elapsed 00:00:00, no reason given. The user did not cancel it. No `score.json` existed in any
+  of the five run folders at that time. Resubmitted with the same line → job **76295** (plan: a scoring
+  job that has not run is rerun before the table is read). In the same listing the GPU-simulator job 76292
+  went from `CF` on b-19-138 back to `PD (BeginTime)` without running; it was left in the queue.
+- **Snapshot scoring ended**: `sacct` 76279 `COMPLETED` 00:17:25, 76277 00:24:08, 76278 00:17:51, 76295
+  00:16:50, 76281 00:13:28, all exit `0:0`. Per run folder, `ckpt-*` folders / `ckpt-*/score.json` files:
+  `clu-mlp-s1` 76/76, `clu-mlp-s2` 76/76, `rent-gru-s0` 76/76, `rent-gru-s1` 76/76, `rent-gru-s2` 76/76. No
+  snapshot is left unscored, so no `W1: not evaluated (budget)` line is expected.
+- **GPU-simulator job 76292 ended `TIMEOUT`** at 00:30:01 (the 30-minute default of `gpu.sbatch`; the
+  plan line carries no `--time`). It had stored rows: the last lines of `p12r-gpu-76292.out` are `FINAL
+  S-gru-nosucc s0 final gpusim ckpt-074999 gp=0.9993 success=149/150 (flown)`, `… s1 … gp=0.9938
+  success=146/150 (flown)`, `… s2 … gp=0.9928 success=144/150 (flown)`; `FINAL-replication.json` is 335 837
+  bytes, last written 2026-12-13 01:42:27 cluster clock. No `FINAL gpusim rows` line was printed.
+  `final_fly.py` stores each row as it is flown and never flies a stored row again, so the same line is
+  submitted again with `--time=02:00:00` to fly only the missing rows. Budget reading after these jobs
+  (`sshare`): `gres/gpu=17003` of 18000 (997 A100-minutes, 16.6 h left), `cpu=237567`.
+- **The GPU-simulator rows completed on the second job.** `sacct -X -j 76292`: start 2026-12-13T01:14:58,
+  end 01:44:59, `TIMEOUT`; `grep -c ' gpusim '` on its `.out` read 18. The same line with
+  `--time=02:00:00` → job **76412**: `COMPLETED`, elapsed 00:06:16, exit `0:0`. It printed three flown
+  rows, `FINAL P-sim s0 final gpusim ckpt-final gp=0.9689 success=141/150 (flown)`, `… s1 … gp=0.9632
+  success=138/150 (flown)`, `… s2 … gp=0.9718 success=142/150 (flown)`, then `FINAL gpusim rows 20/20`.
+  A stored row is skipped without a printed line, so 76412 flew exactly these three and 76292 had stored
+  17; the 18th matching line of the first `.out` is taken to be the echoed command line (`--sim gpusim
+  --psim-train`), not a row (not read back). No row was flown twice.
+- **Table job submitted**: `sbatch --time=00:10:00 … fly_cpu.sbatch … final_part2.py --span replication …
+  --out $W/final15/replication.json` → job **76503**.
+
+## Replication final test (spec section 15; cluster jobs of 2026-12-12 on 39dfbc2)
+
+Five new full-length runs with the success term removed: three GRU runs on a rented three-card A100 machine
+(`S-gru-nosucc`, seeds 0 to 2) and two MLP runs on the cluster partition of the main runs
+(`S-mlp-nosucc-clu`, seeds 1 and 2). They were flown with the three rented MLP runs of section 14, the six
+original S finals and the six PPO finals on the span 1450000–1450149, which was flown once and is spent.
+All numbers below are the tool's (`final_part2.py`, job 76503: `COMPLETED`, 00:00:14, exit `0:0`, last line
+`FLY exit=0`), pasted by the user. On the cluster: `replication.json` 22 937 bytes, sha256
+`0bfef0a9f795427aafd6bf2f631e31ab236525db48377c38b9d3e79194f6b4df`; `FINAL-replication.json` 353 555 bytes,
+sha256 `9398cfade98e03f31122207de29dc029464108c10e43a9aa9a88334dbb085e14`. Neither file has been copied to
+the PC.
+
+**Successes out of 150, PyBullet (mean goal progress in brackets; the save flown under each label).**
+
+| Run | final | best_on_c | median_of_last3 | final, GPU simulator |
+|---|---|---|---|---|
+| S-gru-nosucc s0 | 149 (0.9993) | 150 (1.0000), `004000` | 149 (0.9959), `064000` | 149 (0.9993) |
+| S-gru-nosucc s1 | 147 (0.9941) | 147 (0.9915), `008000` | 148 (0.9922), `068000` | 146 (0.9938) |
+| S-gru-nosucc s2 | 141 (0.9853) | 150 (1.0000), `004000` | 145 (0.9957), `064000` | 144 (0.9928) |
+| S-mlp-nosucc-clu s1 | 134 (0.9932) | 149 (0.9962), `004000` | 145 (0.9966), `064000` | 133 (0.9952) |
+| S-mlp-nosucc-clu s2 | 145 (0.9987) | 149 (0.9953), `004000` | 150 (1.0000), `068000` | 144 (0.9984) |
+| S-mlp-nosucc s0 (rented) | 149 (0.9998) | 150 (1.0000), `008000` | 149 (0.9997), `068000` | 146 (0.9976) |
+| S-mlp-nosucc s1 (rented) | 148 (0.9947) | 148 (0.9964), `012000` | 146 (0.9990), `068000` | 148 (0.9947) |
+| S-mlp-nosucc s2 (rented) | 145 (0.9987) | 149 (0.9953), `004000` | 150 (1.0000), `068000` | 144 (0.9984) |
+| S-mlp s0 / s1 / s2 (control) | 0 (0.8634) / 0 (0.8224) / 5 (0.8855) | – | – | 0 (0.8626) / 0 (0.8237) / 6 (0.8943) |
+| S-gru s0 / s1 / s2 (control) | 3 (0.9256) / 2 (0.8730) / 1 (0.9047) | – | – | 3 (0.9207) / 0 (0.8783) / 1 (0.8998) |
+| P-gpu s0 / s1 / s2 | 122 (0.8963) / 133 (0.9467) / 140 (0.9642) | – | – | 122 (0.8954) / 137 (0.9500) / 139 (0.9541) |
+| P-sim s0 / s1 / s2 | 145 (0.9826) / 136 (0.9632) / 136 (0.9469) | – | – | 141 (0.9689) / 138 (0.9632) / 142 (0.9718) |
+
+**Outcomes of the final-save flights in PyBullet** (parked = timeout with goal progress at or above 0.90,
+counted as a failure; sums of the tool's `ROW` lines):
+
+| Arm | flights | success (95 % interval) | parked | collision | other timeout |
+|---|---|---|---|---|---|
+| S-gru-nosucc | 450 | 437 (0.951–0.983) | 7 | 4 | 2 |
+| S-mlp-nosucc-clu (seeds 1, 2) | 300 | 279 (0.895–0.954) | 20 | 0 | 1 |
+| S-mlp-nosucc (rented) | 450 | 442 (0.965–0.991) | 7 | 0 | 1 |
+| S-mlp (control) | 450 | 5 (0.005–0.026) | 370 | 4 | 71 |
+| S-gru (control) | 450 | 6 (0.006–0.029) | 402 | 1 | 41 |
+| P-gpu | 450 | 395 (0.844–0.905) | 0 | 55 | 0 |
+| P-sim | 450 | 417 (0.899–0.947) | 5 | 24 | 4 |
+
+**Verdicts (from the tool; every criterion passes).**
+
+| Criterion | Verdict | Numbers |
+|---|---|---|
+| G1 no collapse: final ≥ best_on_c − 15 on 2 of 3 GRU runs | PASS | final 149, 147, 141; best_on_c 150, 147, 150 |
+| G2 GRU finals ≥ 360 of 450, each seed ≥ 100 | PASS | 437 |
+| G3 GRU total not more than 45 under P-gpu (read with G2) | PASS | +42 |
+| M1 no collapse: final ≥ best_on_c − 15 on both cluster runs | PASS | final 134, 145; best_on_c 149, 149 |
+| M2 cluster finals ≥ 240 of 300, each seed ≥ 100 | PASS | 279 |
+| M3 cluster total not more than 30 under P-gpu seeds 1, 2 (read with M2) | PASS | +6 |
+| M4 no gross machine effect: cluster minus rented, at most 15 per seed | PASS | −14, 0 |
+| R1 rented MLP finals ≥ 360 of 450, each seed ≥ 100 | PASS | 442 |
+| R2 rented MLP total not more than 45 under P-gpu (read with R1) | PASS | +47 |
+| W1 cluster runs cross 0.90 below 2 461 696 transitions | PASS | both runs |
+
+- Controls: S-mlp finals 5 of 450, S-gru finals 6 of 450, cluster pair `mlp-s1` + `mlp-s2` 5 of 300 (band:
+  at most 30); the tool reads all three as `collapse repeated`.
+- Paired differences in successes of 450 (300 for the cluster arm), 95 % interval: S-gru-nosucc − P-gpu +42
+  (+25.8 to +58.2); S-mlp-nosucc-clu − P-gpu +6 (−7.3 to +19.3); S-mlp-nosucc − P-gpu +47 (+31.5 to
+  +62.5); S-gru-nosucc − S-mlp-nosucc −5 (−13.5 to +3.5).
+- `SENTENCE GRU no-late-collapse allowed: True`. Wording of spec 15.9: "the GRU runs without the success
+  termination show no late collapse where the original GRU runs collapse, on fresh courses, and the final
+  policy is within 0.10 of P-gpu". Never "removed by": variant and machine differ together.
+- `SENTENCE cluster causal wording allowed: True; also needs the hardware/pool/image check of 15.16 item 5`.
+  Result of that check (recorded above, "Causal sentence, manual check"): both `hardware.txt` diffs are
+  empty; the pool hashes equal the cluster values read after the main runs had ended; no hash was taken at
+  the time of the main runs, and `image.txt` and the overlay were never recorded, so those two conditions
+  of 15.16 item 5 are **not shown**, only not contradicted. Whether the causal wording is used with that
+  caveat stated, or the GRU-style wording is used instead, is the user's decision; it is not made here.
+- Sim-to-sim: all 20 `GAP` lines PASS (limit 0.05; largest difference 0.0249, P-sim s2).
+- Section 14 repeated on a second span (R1, R2): rented MLP 442 of 450 here, 441 of 450 on 1440000–1440149.
+  P-gpu scores 395 here against 416 there (seed 0: 122 against 140).
+
+**Readings close to a limit, and one identity not yet explained.**
+
+- M1 passes at its limit for cluster seed 1: final 134 against best_on_c 149, a drop of exactly 15, with 15
+  parked flights. M4 for the same seed is −14 against a limit of 15 (rented 148). One more failed flight
+  would have failed M1.
+- **Cluster seed 2 and rented seed 2 have identical rows** in every column: the same three labels
+  (`004000`, `068000`, `074999`), the same outcome counts and the same goal progress to four decimals, in
+  PyBullet and in the GPU simulator. The seed 1 pair differs (134 against 148, best_on_c `004000` against
+  `012000`). Spec 15.16 item 5 states that same-seed runs on this partition diverge from iteration 20, so an
+  identical policy at three saves was not expected. The cluster run's `COST` line carries its own log
+  (wall 87 436 s, 0.90 crossed at 418 s; the rented run's was 397 s), so the run folder is not simply the
+  rented folder.
+- **Checked (typed by the user on the cluster, 2026-12-12): the seed 2 policies are the same bytes.**
+  `sha256sum` of `actor.pt` in `clu-mlp-s2-nosucc` and in `rent-mlp-s2-nosucc` is equal at all three saves:
+  `ckpt-004000` `6a153bbe…9fed3b`, `ckpt-068000` `f0e5a19b…57caef`, `ckpt-074999` `3f0ec0d4…192fcd` (the PC
+  copy of the rented run gives the same three values). The seed 1 finals differ: cluster `45da99e8…ab9c33`,
+  rented `92f89223…822683`. The two seed 2 folders are separate (`ls -ld`: last changed Dec 12 23:52 and
+  Dec 10 02:15); the cluster `ckpt-074999/meta.json` names `out` `…/runs/clu-mlp-s2-nosucc`, `seed` 2,
+  `no_success_term` true, `wall_s` 87 435.6; line 2 of both `log.jsonl` files (iteration 10) is equal in its
+  first 300 characters. So the cluster seed 2 run is a real second run that reproduced the rented seed 2
+  run bit for bit (both on an A100; the rented card reads `A100-PCIE-40GB`), while seed 1 did not. Why one
+  seed reproduces and the other does not was not looked into; the divergence "from iteration 20" of 13.6
+  does not hold for this pair.
+- What this changes in the reading: M4's seed 2 difference of 0 is an exact repeat, not a second sample,
+  and the seed 2 rows of the cluster arm carry no flight information beyond the rented seed 2 rows. M1 to
+  M3 and W1 still count two cluster runs, as the frozen rules do (15.10: a run counts if it reaches
+  `ckpt-074999` from one launch); the cluster arm holds one policy not seen before (seed 1, 134 of 150).
+  The two seed 2 runs are the only same-seed repeat in the phase and give no noise floor for M4.
+
+**Cost rows (from the tool; 307 200 000 transitions and 3 931 766 784 imagined steps in every run).**
+
+| Run | wall-clock | 0.90 crossed at (transitions, s) | 0.95 crossed at | step-7 RMS root_pos / root_ori / int_yaw / drpy |
+|---|---|---|---|---|
+| rent-gru-s0-nosucc | 95 465 s (26.5 h) | 823 296, 258 s | 823 296, 258 s | 0.0103 / 0.0096 / 0.0549 / 0.0771 |
+| rent-gru-s1-nosucc | 93 066 s (25.9 h) | 1 232 896, 399 s | 1 232 896, 399 s | 0.0130 / 0.0118 / 0.0729 / 0.0050 |
+| rent-gru-s2-nosucc | 93 794 s (26.1 h) | 823 296, 252 s | 1 232 896, 375 s | 0.0107 / 0.0113 / 0.0562 / 0.0052 |
+| clu-mlp-s1-nosucc | 87 840 s (24.4 h) | 1 642 496, 667 s | 1 642 496, 667 s | 0.0067 / 0.0072 / 0.0955 / 0.0246 |
+| clu-mlp-s2-nosucc | 87 436 s (24.3 h) | 823 296, 418 s | 823 296, 418 s | 0.0059 / 0.0067 / 0.0843 / 0.0044 |
+
+The rented GRU runs shared one three-card machine; their wall-clock is not compared with the cluster rows.
+
+**Limits.** The variant was chosen after the first final test had been seen; the rules of section 15 were
+frozen and pushed before any of the five runs was launched. GRU: variant and machine differ together from
+the GRU controls. Cluster MLP: two seeds, not a paired design. M4 has no same-machine repeat to give a
+noise floor, and the scores are near the ceiling. Three seeds per rented arm.

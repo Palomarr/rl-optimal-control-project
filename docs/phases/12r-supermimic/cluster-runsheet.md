@@ -243,6 +243,141 @@ Not tried before this section was written: any of these lines on the cluster, an
 stand-in files (tests `test_sm_final_fly.py`, `test_sm_followup.py`), and the label comparison on the real
 `FINAL.json` of job 63732.
 
+## Replication final test (spec 15)
+
+Written 2026-12-10. It adds five runs (three rented `gru` runs, two cluster `mlp` runs, all `nosucc`) and
+flies them with the 15 old runs on the new courses 1450000–1450149: 36 PyBullet rows and 20 GPU-simulator
+rows. The spans 1430000–1430149 and 1440000–1440149 are spent.
+
+Order (spec 15.14): freeze pushed → `sshare` reading → launches → runs end and are copied → C flights → one
+PyBullet job → snapshot scoring → GPU-simulator job → table.
+
+Rules:
+
+- The repository on the cluster is at the commit Claude names (`git rev-parse HEAD` prints it). The same
+  commit is used for every line below: do not `git pull` between them.
+- Never delete or edit `$W/final15/FINAL-replication.json`. If a job stops with a `ValueError`, change
+  nothing and send Claude the line.
+- All 36 PyBullet rows come from one commit, one `--workers` value and one partition; a line with another is
+  refused and the file stays as it was. If a job is killed, submit exactly the same line again.
+- `$W/final/FINAL.json` and `$W/final14/FINAL-followup.json` are only read here (`--reference`).
+- No old job is resubmitted. No course of 1450000–1450149 is flown by anything but R4 and R6.
+- Cut-off (spec 15.10): a run that has not reached `ckpt-074999` by 2026-12-16 00:00 EST is recorded as not
+  finished (`late`, unless a node, provider or queue failure is recorded) and is not flown.
+- PC fallback (spec 15.14): the PC is used only if the queue would pass 2026-12-18, and then all 36 rows are
+  flown on the PC, with `FINAL-followup.json` copied from the cluster first.
+
+### R1: the budget reading, then the two cluster runs (GPU, up to two jobs of 32 hours)
+
+Jupyter-app terminal; `R=/scratch/$USER/p12r/runs`, `W=/scratch/$USER/p12r`.
+
+```bash
+sshare -U -u $USER -o Account,GrpTRESMins,GrpTRESRaw%80
+```
+
+```bash
+sacct -X -j 72160,72300,72301,72302,72152 --format=JobID,JobName,State,Elapsed
+```
+
+```bash
+sha256sum /scratch/$USER/p12r-pools/*.pt
+```
+
+Send Claude the three outputs before submitting. The rule is on the `sshare` reading alone (15.16 item 4):
+at least 64 GPU-hours left → both runs; 32 to 63 → seed 1 only (seed 2 is recorded as `budget`); under 32 →
+none (both `budget`). Each 32-hour job also reserves 23 040 CPU-minutes; the flights need the CPU-minutes
+left after that (job 72152's elapsed × 24 workers × 1.5 for 36 rows, plus five C-flight jobs).
+
+```bash
+sbatch --time=32:00:00 scripts/p12r/hpc/train.sbatch mlp 1 75000 $R/clu-mlp-s1-nosucc nosucc
+```
+
+```bash
+sbatch --time=32:00:00 scripts/p12r/hpc/train.sbatch mlp 2 75000 $R/clu-mlp-s2-nosucc nosucc
+```
+
+A node failure: resubmit the same line by hand with the largest `--time` the allocation holds (15.16
+item 2), and tell Claude; it is marked in `part2-results.md`.
+
+### R2: a run that does not count
+
+Before R4, tell Claude which runs did not finish and why (`stopped`, `late`, `node`, `provider`, `queue`,
+`budget`). One commit by Claude removes each such run from `rows` of `scripts/p12r/replication-runs.json`,
+adds `{"arm", "seed", "why"}` to `absent`, and changes
+`test_the_committed_run_list_is_the_20_runs_of_spec_15_7` in the same commit. That commit is the flight
+commit: pull it once, before R3. No other change to the list after the freeze.
+
+### R3: selection flights on C for the five new runs (CPU, five jobs, may run at the same time)
+
+After the rented runs are unpacked under `$R` (`cloud-runsheet.md`, "After the runs"):
+
+```bash
+for r in rent-gru-s0-nosucc rent-gru-s1-nosucc rent-gru-s2-nosucc clu-mlp-s1-nosucc clu-mlp-s2-nosucc; do sbatch --time=02:00:00 scripts/p12r/hpc/fly_cpu.sbatch scripts/p12r/select_part2.py --run $R/$r --out $W/select/$r.json; done
+```
+
+Leave out the name of a run that does not count.
+
+### R4: replication flights in PyBullet (CPU, one job)
+
+The folder must not exist yet. This must print `No such file or directory`:
+
+```bash
+ls $W/final15
+```
+
+```bash
+sbatch scripts/p12r/hpc/fly_cpu.sbatch scripts/p12r/final_fly.py --span replication --run-list scripts/p12r/replication-runs.json --reference $W/final/FINAL.json --reference $W/final14/FINAL-followup.json --commit $(git rev-parse HEAD) --runs $R --select $W/select --final $W/final15/FINAL-replication.json --sim pybullet --psim-train $W/psim/train --workers 24
+```
+
+It ends with `FINAL pybullet rows 36/36` (fewer rows if runs do not count: 3 per missing new run).
+
+### R5: snapshot scores (GPU, one job per new run, may run at the same time)
+
+```bash
+for r in clu-mlp-s1-nosucc clu-mlp-s2-nosucc rent-gru-s0-nosucc rent-gru-s1-nosucc rent-gru-s2-nosucc; do sbatch --time=00:45:00 scripts/p12r/hpc/gpu.sbatch scripts/p12r/score_snaps.py --run $R/$r --score-pool /scratch/$USER/p12r-pools/score.pt; done
+```
+
+The cluster runs come first. The rented runs are dropped if under 4.25 GPU-hours are left. The arguments are
+those of step 3: the same saved score pool as the main runs.
+
+### R6: replication flights in the GPU simulator (GPU, one job, only after R4 printed all its rows)
+
+```bash
+sbatch scripts/p12r/hpc/gpu.sbatch scripts/p12r/final_fly.py --span replication --run-list scripts/p12r/replication-runs.json --reference $W/final/FINAL.json --reference $W/final14/FINAL-followup.json --commit $(git rev-parse HEAD) --runs $R --select $W/select --final $W/final15/FINAL-replication.json --sim gpusim --psim-train $W/psim/train
+```
+
+### R7: table, verdicts, cost rows (CPU, one job, about a minute)
+
+```bash
+sbatch --time=00:10:00 scripts/p12r/hpc/fly_cpu.sbatch scripts/p12r/final_part2.py --span replication --final $W/final15/FINAL-replication.json --runs $R --run-list scripts/p12r/replication-runs.json --out $W/final15/replication.json
+```
+
+It flies nothing. It prints the `ROW` and `TOTAL` lines, the verdicts G1–G3, M1–M4 and R1–R2, the control
+readings, the two `SENTENCE` lines, the `GAP` lines, `W1` and one `COST` line per new run, and writes
+`replication.json`. `W1: not evaluated (budget)` is printed for any cluster run with an unscored snapshot:
+if a scoring job failed or has not run, rerun it before the table is read; the report says "budget" only
+when scoring was dropped under the 4.25 GPU-hour rule. Send Claude the `.out` files of R1 to R7 and
+`replication.json`.
+
+### R8: the check behind the cluster sentence (15.16 item 5)
+
+For S = 1 and 2:
+
+```bash
+diff $R/clu-mlp-s1-nosucc/hardware.txt $R/mlp-s1/hardware.txt; diff $R/clu-mlp-s2-nosucc/hardware.txt $R/mlp-s2/hardware.txt
+```
+
+Both must print nothing. The `sha256sum` output of R1 is compared with a value recorded for the main runs if
+one exists; none was recorded, so the sentence is reported with "pool files at the same path; their hash at
+the time of the main runs was not recorded". `image.txt` and the overlay are compared where recorded
+(`train.sbatch` records only `hardware.txt`). The tool prints only "allowed" subject to this check; the
+result is written beside the `SENTENCE cluster` line in `part2-results.md`.
+
+Not tried before this section was written: any of these lines on the cluster; any flight on
+1450000–1450149 (the span may be flown only once); a `gru` run with `nosucc` anywhere. Tried locally: the
+refusals and the table code on stand-in files (`tests/test_sm_replication_fly.py`,
+`tests/test_sm_replication.py`), and the label rules on the real `FINAL.json` of job 63732.
+
 ## What was and was not tried before this sheet was written
 
 - Tried locally: every tool on stand-in run directories with a few spent courses (see `part2-results.md`,

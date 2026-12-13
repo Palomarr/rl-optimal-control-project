@@ -299,6 +299,123 @@ cd ~/p12r-cloud && tar -czf p12r-rent.tgz --exclude='resume*.pt' rent-mlp-s0-nos
    (`rm ~/.ssh/p12r_autodl ~/.ssh/p12r_autodl.pub`, and the `Host p12r` block). A shut-down instance is
    released by AutoDL after 15 days in any case.
 
+## Replication: three GRU runs
+
+Written 2026-12-10 for spec section 15. Three machines, one run each, at the same time: `gru` with the
+`nosucc` variant, seed 0 on machine 1, seed 1 on machine 2, seed 2 on machine 3. The run names are fixed by
+the flight tool: `rent-gru-s0-nosucc`, `rent-gru-s1-nosucc`, `rent-gru-s2-nosucc`.
+
+Before the first line: the freeze commit of spec 15.11 is pushed and Claude has named it. Each machine is
+set up at that commit.
+
+On each machine: "Order the machine", "Setup", check 0 and check 1 exactly as above. Then check 2 for `gru`
+(**machine**, inside `tmux`):
+
+```bash
+nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -l 10 > /root/chk2-mem.txt &
+P12R_NO_POWEROFF=1 bash $L/train_cloud.sh gru 0 300 $RUNS/chk2-gru nosucc; echo exit=$?; kill %1
+$P12R_PY -c "import json;d={json.loads(l)['iteration']:json.loads(l)['wall_s'] for l in open('$RUNS/chk2-gru/log.jsonl')};print('seconds per iteration', (d[290]-d[100])/190)"
+sort -n /root/chk2-mem.txt | tail -1
+```
+
+Must print `CLOUD done: stop the machine by hand` and `exit=0`; seconds per iteration at most 1.7; the last
+number at most 36864 (MiB). Above either limit: stop and decide with Claude. Check 2 always uses seed 0, on
+every machine; it writes to `$RUNS/chk2-gru`, not to the run's folder.
+
+Then the run (**machine**, inside `tmux`; SEED is 0, 1 or 2, the machine's own seed, typed twice):
+
+```bash
+source /root/p12r-env.sh
+bash $L/train_cloud.sh gru SEED 75000 $RUNS/rent-gru-sSEED-nosucc nosucc
+```
+
+**PC**, one WSL terminal per machine that stays open (PORT is that machine's port):
+
+```bash
+bash scripts/p12r/cloud/pull_cloud.sh p12r PORT /root/autodl-tmp/runs/rent-gru-sSEED-nosucc ~/p12r-cloud/rent-gru-sSEED-nosucc
+```
+
+The launcher lines, the copy lines and "After the runs" read as for the two `mlp` runs above. There is no
+`P12R_NEXT`: each machine shuts itself down when its one run has finished.
+
+- Cut-off (spec 15.10): a run that has not reached `ckpt-074999` by 2026-12-16 00:00 EST is recorded as not
+  finished (`late`, unless a node, provider or queue failure is recorded) and is not flown.
+- A provider failure (machine lost, not restartable): tell Claude. The run is recorded as `provider`.
+
+Not tried before this section was written: `gru` on a rented machine (the two earlier rented runs were
+`mlp`); three machines at the same time; the 1.7 s/it limit against a real `gru` run on this hardware.
+Tried locally: the launcher's command for `gru` equals the cluster's `train.sbatch` command
+(`tests/test_p12r_cloud_sh.py`).
+
+## Replication on one machine with three cards (addendum, 2026-12-10)
+
+Written after the freeze. No third machine was free, so the three runs go on one instance with three
+A100-PCIE-40GB cards (host 002), one run per card, at the same time: seed K on card K. This replaces "three
+machines" in the section above; everything not named here reads as above. The launcher gained one change
+for this: its hardware check asks `nvidia-smi` only about the card in `CUDA_VISIBLE_DEVICES`. Without that
+variable, or with two cards in it, it still refuses a machine with more than one card.
+
+Set the instance to three cards in the console, start it, and bring the repository to the commit Claude
+names (**machine**):
+
+```bash
+source /root/p12r-env.sh
+git -C /root/autodl-tmp/repo fetch --all && git -C /root/autodl-tmp/repo checkout yikai-nosucc-replication && git -C /root/autodl-tmp/repo pull
+git -C /root/autodl-tmp/repo log --oneline -1; git -C /root/autodl-tmp/repo status --porcelain
+nvidia-smi --query-gpu=index,name,memory.total --format=csv,noheader
+cat /root/p12r-env.sh; $P12R_PY $L/cloud_lib.py hours /root/p12r-ledger.txt
+```
+
+Must show the named commit, no line from `status`, and three A100 rows with indexes 0, 1, 2. The last line
+shows the settings and the hours the ledger already holds from earlier runs on this machine: with a real
+cap (not 99999) those hours count against it, so decide the cap with Claude before going on. `P12R_RATE`
+stays the price of one card per hour; the machine costs three times that.
+
+Check 0 and check 1 as above, once. Then check 2 on all three cards at the same time (**machine**, inside
+`tmux`, about 10 minutes):
+
+```bash
+export CUDA_DEVICE_ORDER=PCI_BUS_ID
+P=; for K in 0 1 2; do nvidia-smi -i $K --query-gpu=memory.used --format=csv,noheader,nounits -l 10 > /root/chk2-mem-$K.txt & ( CUDA_VISIBLE_DEVICES=$K P12R_NO_POWEROFF=1 bash $L/train_cloud.sh gru 0 300 $RUNS/chk2-gru-c$K nosucc; echo exit=$? ) > /root/chk2-out-$K.txt 2>&1 & P="$P $!"; done; wait $P; kill $(jobs -p)
+for K in 0 1 2; do tail -2 /root/chk2-out-$K.txt; cat $RUNS/chk2-gru-c$K/hardware.txt; $P12R_PY -c "import json;d={json.loads(l)['iteration']:json.loads(l)['wall_s'] for l in open('$RUNS/chk2-gru-c$K/log.jsonl')};print('seconds per iteration', (d[290]-d[100])/190)"; sort -n /root/chk2-mem-$K.txt | tail -1; done
+```
+
+For each card: `CLOUD done: stop the machine by hand`, `exit=0`, one hardware line, seconds per iteration
+at most 1.7, the last number at most 36864 (MiB). Above either limit on any card: stop and decide with
+Claude.
+
+Then the runs: three `tmux` windows, one per card (K is 0, 1 or 2, typed three times in the last line):
+
+```bash
+source /root/p12r-env.sh
+export CUDA_DEVICE_ORDER=PCI_BUS_ID
+CUDA_VISIBLE_DEVICES=K P12R_NO_POWEROFF=1 bash $L/train_cloud.sh gru K 75000 $RUNS/rent-gru-sK-nosucc nosucc
+```
+
+After a reboot or a stopped window, the same three lines continue that run.
+
+**PC**, three WSL terminals that stay open, the same PORT in each:
+
+```bash
+bash scripts/p12r/cloud/pull_cloud.sh p12r PORT /root/autodl-tmp/runs/rent-gru-sK-nosucc ~/p12r-cloud/rent-gru-sK-nosucc
+```
+
+Power-off: no run shuts the machine down. A fourth `tmux` window waits until all three folders are
+confirmed copied to the PC, then shuts down (**machine**):
+
+```bash
+source /root/p12r-env.sh
+allpulled() { for S in 0 1 2; do $P12R_PY $L/cloud_lib.py pulled-ok $RUNS/rent-gru-s$S-nosucc || return 1; done; }
+until allpulled; do sleep 60; done; date -Is > /root/p12r-all-pulled.txt; /usr/bin/shutdown
+```
+
+The machine stays on, and billed, until all three copies are confirmed: if one PC terminal is closed or a
+launcher is killed before it writes its manifest, this window waits for ever. Look at it once a day.
+
+Not tried before this addendum was written: three launchers on one machine; the speed of three `gru` runs
+side by side; the power-off line. Tried locally: the hardware check on a stand-in three-card `nvidia-smi`
+(`tests/test_p12r_cloud_sh.py`, the two `test_preflight_hardware_*` tests).
+
 ## What was and was not tried before this sheet was written
 
 - Tried locally: the launcher's loop, restart rule, cap stop, manifest and power-off wait, with a stand-in for
