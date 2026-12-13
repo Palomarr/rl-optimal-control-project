@@ -2239,3 +2239,9 @@ The checks below stand in for the smoke.
   written in the table above ("`train.pt` sha256" / "`score.pt` sha256") for the rented check 1. That
   earlier value was read after the main runs had ended, not during them; no hash was taken at the time of
   the main runs. `image.txt` and the overlay were not recorded by `train.sbatch` and were not compared.
+- **Scoring job 76280 (`rent-gru-s1-nosucc`) never ran.** `squeue` showed it in state `CF` on b-19-80 for
+  1:54; then `sacct -j 76280`: `CANCELLED+`, `Start None`, `End 2026-12-13T01:00:01`, `NodeList None
+  assigned`, elapsed 00:00:00, no reason given. The user did not cancel it. No `score.json` existed in any
+  of the five run folders at that time. Resubmitted with the same line → job **76295** (plan: a scoring
+  job that has not run is rerun before the table is read). In the same listing the GPU-simulator job 76292
+  went from `CF` on b-19-138 back to `PD (BeginTime)` without running; it was left in the queue.
