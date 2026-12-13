@@ -2257,3 +2257,13 @@ The checks below stand in for the smoke.
   `final_fly.py` stores each row as it is flown and never flies a stored row again, so the same line is
   submitted again with `--time=02:00:00` to fly only the missing rows. Budget reading after these jobs
   (`sshare`): `gres/gpu=17003` of 18000 (997 A100-minutes, 16.6 h left), `cpu=237567`.
+- **The GPU-simulator rows completed on the second job.** `sacct -X -j 76292`: start 2026-12-13T01:14:58,
+  end 01:44:59, `TIMEOUT`; `grep -c ' gpusim '` on its `.out` read 18. The same line with
+  `--time=02:00:00` → job **76412**: `COMPLETED`, elapsed 00:06:16, exit `0:0`. It printed three flown
+  rows, `FINAL P-sim s0 final gpusim ckpt-final gp=0.9689 success=141/150 (flown)`, `… s1 … gp=0.9632
+  success=138/150 (flown)`, `… s2 … gp=0.9718 success=142/150 (flown)`, then `FINAL gpusim rows 20/20`.
+  A stored row is skipped without a printed line, so 76412 flew exactly these three and 76292 had stored
+  17; the 18th matching line of the first `.out` is taken to be the echoed command line (`--sim gpusim
+  --psim-train`), not a row (not read back). No row was flown twice.
+- **Table job submitted**: `sbatch --time=00:10:00 … fly_cpu.sbatch … final_part2.py --span replication …
+  --out $W/final15/replication.json` → job **76503**.
