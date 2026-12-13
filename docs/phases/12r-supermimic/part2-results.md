@@ -2219,3 +2219,13 @@ The checks below stand in for the smoke.
   `No such file or directory`, as required. `sacct`: all five `COMPLETED`, elapsed 00:02:15, 00:02:17,
   00:02:17, 00:02:20 (76242), 00:02:10 (76243); `p12r-fly-76239.out` ends `FLY exit=0`. Job 76242 was first
   shown in state `CF` on b-10-14 for 1:08 and then ran on b-10-2; its single recorded run is the 00:02:20 one.
+- **The PyBullet job, replication span** (2026-12-12 evening EST): `ls select | grep -c nosucc` read 8 (the
+  five new files and the three `rent-mlp` ones) and `p12r-fly-76242.out` ended `FLY exit=0`; then one
+  `sbatch … fly_cpu.sbatch … final_fly.py --span replication … --sim pybullet … --workers 24` from
+  `p12r-repo` at `39dfbc2` → job **76275**, submitted once. `sacct`: `COMPLETED`, elapsed 00:08:10, exit
+  `0:0`. Last lines of `p12r-fly-76275.out`: `FINAL P-sim s1 final pybullet ckpt-final gp=0.9632
+  success=136/150 (flown)`, `FINAL P-sim s2 final pybullet ckpt-final gp=0.9469 success=136/150 (flown)`,
+  `FINAL pybullet rows 36/36`.
+- **Snapshot scoring submitted** with the PyBullet job running, one `sbatch --time=00:45:00 … gpu.sbatch …
+  score_snaps.py` per run: 76277 `clu-mlp-s1-nosucc`, 76278 `clu-mlp-s2-nosucc`, 76279
+  `rent-gru-s0-nosucc`, 76280 `rent-gru-s1-nosucc`, 76281 `rent-gru-s2-nosucc`.
