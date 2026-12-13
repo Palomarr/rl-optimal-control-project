@@ -2354,11 +2354,23 @@ counted as a failure; sums of the tool's `ROW` lines):
   `012000`). Spec 15.16 item 5 states that same-seed runs on this partition diverge from iteration 20, so an
   identical policy at three saves was not expected. The cluster run's `COST` line carries its own log
   (wall 87 436 s, 0.90 crossed at 418 s; the rented run's was 397 s), so the run folder is not simply the
-  rented folder. Not yet checked: whether the `actor.pt` files of the two folders are the same bytes. Until
-  that is read, M4's seed 2 difference of 0 and the count "two cluster runs" behind M1 to M3 and W1 are
-  reported with this open point. Rented hashes for the comparison (PC copy, `rent-mlp-s2-nosucc`):
-  `ckpt-004000/actor.pt` `6a153bbe…9fed3b`, `ckpt-068000` `f0e5a19b…57caef`, `ckpt-074999`
-  `3f0ec0d4…192fcd`.
+  rented folder.
+- **Checked (typed by the user on the cluster, 2026-12-12): the seed 2 policies are the same bytes.**
+  `sha256sum` of `actor.pt` in `clu-mlp-s2-nosucc` and in `rent-mlp-s2-nosucc` is equal at all three saves:
+  `ckpt-004000` `6a153bbe…9fed3b`, `ckpt-068000` `f0e5a19b…57caef`, `ckpt-074999` `3f0ec0d4…192fcd` (the PC
+  copy of the rented run gives the same three values). The seed 1 finals differ: cluster `45da99e8…ab9c33`,
+  rented `92f89223…822683`. The two seed 2 folders are separate (`ls -ld`: last changed Dec 12 23:52 and
+  Dec 10 02:15); the cluster `ckpt-074999/meta.json` names `out` `…/runs/clu-mlp-s2-nosucc`, `seed` 2,
+  `no_success_term` true, `wall_s` 87 435.6; line 2 of both `log.jsonl` files (iteration 10) is equal in its
+  first 300 characters. So the cluster seed 2 run is a real second run that reproduced the rented seed 2
+  run bit for bit (both on an A100; the rented card reads `A100-PCIE-40GB`), while seed 1 did not. Why one
+  seed reproduces and the other does not was not looked into; the divergence "from iteration 20" of 13.6
+  does not hold for this pair.
+- What this changes in the reading: M4's seed 2 difference of 0 is an exact repeat, not a second sample,
+  and the seed 2 rows of the cluster arm carry no flight information beyond the rented seed 2 rows. M1 to
+  M3 and W1 still count two cluster runs, as the frozen rules do (15.10: a run counts if it reaches
+  `ckpt-074999` from one launch); the cluster arm holds one policy not seen before (seed 1, 134 of 150).
+  The two seed 2 runs are the only same-seed repeat in the phase and give no noise floor for M4.
 
 **Cost rows (from the tool; 307 200 000 transitions and 3 931 766 784 imagined steps in every run).**
 
