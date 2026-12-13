@@ -2267,3 +2267,112 @@ The checks below stand in for the smoke.
   --psim-train`), not a row (not read back). No row was flown twice.
 - **Table job submitted**: `sbatch --time=00:10:00 … fly_cpu.sbatch … final_part2.py --span replication …
   --out $W/final15/replication.json` → job **76503**.
+
+## Replication final test (spec section 15; cluster jobs of 2026-12-12 on 39dfbc2)
+
+Five new full-length runs with the success term removed: three GRU runs on a rented three-card A100 machine
+(`S-gru-nosucc`, seeds 0 to 2) and two MLP runs on the cluster partition of the main runs
+(`S-mlp-nosucc-clu`, seeds 1 and 2). They were flown with the three rented MLP runs of section 14, the six
+original S finals and the six PPO finals on the span 1450000–1450149, which was flown once and is spent.
+All numbers below are the tool's (`final_part2.py`, job 76503: `COMPLETED`, 00:00:14, exit `0:0`, last line
+`FLY exit=0`), pasted by the user. On the cluster: `replication.json` 22 937 bytes, sha256
+`0bfef0a9f795427aafd6bf2f631e31ab236525db48377c38b9d3e79194f6b4df`; `FINAL-replication.json` 353 555 bytes,
+sha256 `9398cfade98e03f31122207de29dc029464108c10e43a9aa9a88334dbb085e14`. Neither file has been copied to
+the PC.
+
+**Successes out of 150, PyBullet (mean goal progress in brackets; the save flown under each label).**
+
+| Run | final | best_on_c | median_of_last3 | final, GPU simulator |
+|---|---|---|---|---|
+| S-gru-nosucc s0 | 149 (0.9993) | 150 (1.0000), `004000` | 149 (0.9959), `064000` | 149 (0.9993) |
+| S-gru-nosucc s1 | 147 (0.9941) | 147 (0.9915), `008000` | 148 (0.9922), `068000` | 146 (0.9938) |
+| S-gru-nosucc s2 | 141 (0.9853) | 150 (1.0000), `004000` | 145 (0.9957), `064000` | 144 (0.9928) |
+| S-mlp-nosucc-clu s1 | 134 (0.9932) | 149 (0.9962), `004000` | 145 (0.9966), `064000` | 133 (0.9952) |
+| S-mlp-nosucc-clu s2 | 145 (0.9987) | 149 (0.9953), `004000` | 150 (1.0000), `068000` | 144 (0.9984) |
+| S-mlp-nosucc s0 (rented) | 149 (0.9998) | 150 (1.0000), `008000` | 149 (0.9997), `068000` | 146 (0.9976) |
+| S-mlp-nosucc s1 (rented) | 148 (0.9947) | 148 (0.9964), `012000` | 146 (0.9990), `068000` | 148 (0.9947) |
+| S-mlp-nosucc s2 (rented) | 145 (0.9987) | 149 (0.9953), `004000` | 150 (1.0000), `068000` | 144 (0.9984) |
+| S-mlp s0 / s1 / s2 (control) | 0 (0.8634) / 0 (0.8224) / 5 (0.8855) | – | – | 0 (0.8626) / 0 (0.8237) / 6 (0.8943) |
+| S-gru s0 / s1 / s2 (control) | 3 (0.9256) / 2 (0.8730) / 1 (0.9047) | – | – | 3 (0.9207) / 0 (0.8783) / 1 (0.8998) |
+| P-gpu s0 / s1 / s2 | 122 (0.8963) / 133 (0.9467) / 140 (0.9642) | – | – | 122 (0.8954) / 137 (0.9500) / 139 (0.9541) |
+| P-sim s0 / s1 / s2 | 145 (0.9826) / 136 (0.9632) / 136 (0.9469) | – | – | 141 (0.9689) / 138 (0.9632) / 142 (0.9718) |
+
+**Outcomes of the final-save flights in PyBullet** (parked = timeout with goal progress at or above 0.90,
+counted as a failure; sums of the tool's `ROW` lines):
+
+| Arm | flights | success (95 % interval) | parked | collision | other timeout |
+|---|---|---|---|---|---|
+| S-gru-nosucc | 450 | 437 (0.951–0.983) | 7 | 4 | 2 |
+| S-mlp-nosucc-clu (seeds 1, 2) | 300 | 279 (0.895–0.954) | 20 | 0 | 1 |
+| S-mlp-nosucc (rented) | 450 | 442 (0.965–0.991) | 7 | 0 | 1 |
+| S-mlp (control) | 450 | 5 (0.005–0.026) | 370 | 4 | 71 |
+| S-gru (control) | 450 | 6 (0.006–0.029) | 402 | 1 | 41 |
+| P-gpu | 450 | 395 (0.844–0.905) | 0 | 55 | 0 |
+| P-sim | 450 | 417 (0.899–0.947) | 5 | 24 | 4 |
+
+**Verdicts (from the tool; every criterion passes).**
+
+| Criterion | Verdict | Numbers |
+|---|---|---|
+| G1 no collapse: final ≥ best_on_c − 15 on 2 of 3 GRU runs | PASS | final 149, 147, 141; best_on_c 150, 147, 150 |
+| G2 GRU finals ≥ 360 of 450, each seed ≥ 100 | PASS | 437 |
+| G3 GRU total not more than 45 under P-gpu (read with G2) | PASS | +42 |
+| M1 no collapse: final ≥ best_on_c − 15 on both cluster runs | PASS | final 134, 145; best_on_c 149, 149 |
+| M2 cluster finals ≥ 240 of 300, each seed ≥ 100 | PASS | 279 |
+| M3 cluster total not more than 30 under P-gpu seeds 1, 2 (read with M2) | PASS | +6 |
+| M4 no gross machine effect: cluster minus rented, at most 15 per seed | PASS | −14, 0 |
+| R1 rented MLP finals ≥ 360 of 450, each seed ≥ 100 | PASS | 442 |
+| R2 rented MLP total not more than 45 under P-gpu (read with R1) | PASS | +47 |
+| W1 cluster runs cross 0.90 below 2 461 696 transitions | PASS | both runs |
+
+- Controls: S-mlp finals 5 of 450, S-gru finals 6 of 450, cluster pair `mlp-s1` + `mlp-s2` 5 of 300 (band:
+  at most 30); the tool reads all three as `collapse repeated`.
+- Paired differences in successes of 450 (300 for the cluster arm), 95 % interval: S-gru-nosucc − P-gpu +42
+  (+25.8 to +58.2); S-mlp-nosucc-clu − P-gpu +6 (−7.3 to +19.3); S-mlp-nosucc − P-gpu +47 (+31.5 to
+  +62.5); S-gru-nosucc − S-mlp-nosucc −5 (−13.5 to +3.5).
+- `SENTENCE GRU no-late-collapse allowed: True`. Wording of spec 15.9: "the GRU runs without the success
+  termination show no late collapse where the original GRU runs collapse, on fresh courses, and the final
+  policy is within 0.10 of P-gpu". Never "removed by": variant and machine differ together.
+- `SENTENCE cluster causal wording allowed: True; also needs the hardware/pool/image check of 15.16 item 5`.
+  Result of that check (recorded above, "Causal sentence, manual check"): both `hardware.txt` diffs are
+  empty; the pool hashes equal the cluster values read after the main runs had ended; no hash was taken at
+  the time of the main runs, and `image.txt` and the overlay were never recorded, so those two conditions
+  of 15.16 item 5 are **not shown**, only not contradicted. Whether the causal wording is used with that
+  caveat stated, or the GRU-style wording is used instead, is the user's decision; it is not made here.
+- Sim-to-sim: all 20 `GAP` lines PASS (limit 0.05; largest difference 0.0249, P-sim s2).
+- Section 14 repeated on a second span (R1, R2): rented MLP 442 of 450 here, 441 of 450 on 1440000–1440149.
+  P-gpu scores 395 here against 416 there (seed 0: 122 against 140).
+
+**Readings close to a limit, and one identity not yet explained.**
+
+- M1 passes at its limit for cluster seed 1: final 134 against best_on_c 149, a drop of exactly 15, with 15
+  parked flights. M4 for the same seed is −14 against a limit of 15 (rented 148). One more failed flight
+  would have failed M1.
+- **Cluster seed 2 and rented seed 2 have identical rows** in every column: the same three labels
+  (`004000`, `068000`, `074999`), the same outcome counts and the same goal progress to four decimals, in
+  PyBullet and in the GPU simulator. The seed 1 pair differs (134 against 148, best_on_c `004000` against
+  `012000`). Spec 15.16 item 5 states that same-seed runs on this partition diverge from iteration 20, so an
+  identical policy at three saves was not expected. The cluster run's `COST` line carries its own log
+  (wall 87 436 s, 0.90 crossed at 418 s; the rented run's was 397 s), so the run folder is not simply the
+  rented folder. Not yet checked: whether the `actor.pt` files of the two folders are the same bytes. Until
+  that is read, M4's seed 2 difference of 0 and the count "two cluster runs" behind M1 to M3 and W1 are
+  reported with this open point. Rented hashes for the comparison (PC copy, `rent-mlp-s2-nosucc`):
+  `ckpt-004000/actor.pt` `6a153bbe…9fed3b`, `ckpt-068000` `f0e5a19b…57caef`, `ckpt-074999`
+  `3f0ec0d4…192fcd`.
+
+**Cost rows (from the tool; 307 200 000 transitions and 3 931 766 784 imagined steps in every run).**
+
+| Run | wall-clock | 0.90 crossed at (transitions, s) | 0.95 crossed at | step-7 RMS root_pos / root_ori / int_yaw / drpy |
+|---|---|---|---|---|
+| rent-gru-s0-nosucc | 95 465 s (26.5 h) | 823 296, 258 s | 823 296, 258 s | 0.0103 / 0.0096 / 0.0549 / 0.0771 |
+| rent-gru-s1-nosucc | 93 066 s (25.9 h) | 1 232 896, 399 s | 1 232 896, 399 s | 0.0130 / 0.0118 / 0.0729 / 0.0050 |
+| rent-gru-s2-nosucc | 93 794 s (26.1 h) | 823 296, 252 s | 1 232 896, 375 s | 0.0107 / 0.0113 / 0.0562 / 0.0052 |
+| clu-mlp-s1-nosucc | 87 840 s (24.4 h) | 1 642 496, 667 s | 1 642 496, 667 s | 0.0067 / 0.0072 / 0.0955 / 0.0246 |
+| clu-mlp-s2-nosucc | 87 436 s (24.3 h) | 823 296, 418 s | 823 296, 418 s | 0.0059 / 0.0067 / 0.0843 / 0.0044 |
+
+The rented GRU runs shared one three-card machine; their wall-clock is not compared with the cluster rows.
+
+**Limits.** The variant was chosen after the first final test had been seen; the rules of section 15 were
+frozen and pushed before any of the five runs was launched. GRU: variant and machine differ together from
+the GRU controls. Cluster MLP: two seeds, not a paired design. M4 has no same-machine repeat to give a
+noise floor, and the scores are near the ceiling. Three seeds per rented arm.
