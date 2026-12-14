@@ -2648,10 +2648,130 @@ and the final save. Values are means over the parked states.
   saves where the imagined long return is far below it.
 - Still not explained from the section above: the training log counts over 90 % successes for thousands of
   iterations while course-start flights of the same saves already park at the edge (`mlp-s0` 4000: 19 of 50,
-  the same count as its PyBullet score). Training episodes start at sampled route points; untested.
+  the same count as its PyBullet score). Tested in follow-up 2 below: the sampled starts are not the cause.
 - The gradient split printed by the probe is heavy-tailed here (single saves reach −14.7 and +1067 on the same
   fixed states), so only signs are used: the success-term path points away from goal 3 in 49 of 49 edge saves
   and 55 of 64 far saves.
 - Limits: 50 courses, already spent; saves every 1000 iterations up to 40000 plus the final save; fp32 probe
   against bf16 training; with 600-step flights the simulator return stops at the time limit, so it is quoted
   only from the twelve long flights; the parked states are one time step (590) of each flight.
+
+## Exploratory follow-up 2: the training log's successes and the imagined goal crossings (2026-12-13)
+
+Exploratory, no pre-registered criterion. It takes up two points the follow-up above left open: (1) why the
+training log counts over 90 % successes while course-start flights of the same save park at the goal edge,
+and (2) why the world model's rollout crosses goal 3 from a hover the simulator holds. Nothing was trained and
+no test course was flown: saved checkpoints of the three as-specified S-mlp runs, the 50 C courses
+(1350000–1350049, already spent) and, for one check, the training-pool courses 600000–600049. Tool:
+`scripts/p12r/diag/park_start_probe.py`, run with `park_start_run.sh` (local RTX, fp32). Numbers are read
+from its `PST` and `PDR` lines; the lines of the noise and drift runs are kept in `runs/phase12r/diag-start/`
+(git-ignored), the lines of the first three no-noise runs (save 4000 on C, saves 4000 and 10000 on the
+training pool) were read in the session and not kept.
+
+### 1. The training log against a frozen actor
+
+Mode `starts` flies the saved actor, deterministic as in training's data collection, in the GPU simulator
+with the training reset rule: a fresh `ReturnSampler`, automatic reset to a sampled route point, 600-step
+limit, 500 environments for 1800 steps. "Logged" is the success share over all finished episodes, the way
+`log.jsonl` counts; "course" is the share over the 500 course-start episodes.
+
+The training log of `mlp-s0` itself: iterations 3000–4000, 23843 successes and 172 timeouts in 24083
+episodes (0.990); 9000–10000, 25722 and 129 in 25903 (0.993); 19000–20000, 136 and 6403 in 6568 (0.021).
+
+With no noise the frozen actor does not reproduce the log:
+
+| `mlp-s0` save | courses | logged | course | first sampled start |
+|---|---|---|---|---|
+| 4000 | C | 0.50 | 0.37 | 0.43 |
+| 4000 | training pool | 0.62 | 0.48 | 0.54 |
+| 10000 | training pool | 0.15 | 0.12 | 0.15 |
+| 10000 | C | 0.12 | 0.15 | 0.10 |
+
+For save 4000 on C the first sampled starts succeed in 0.36, 0.52 and 0.43 by start leg 1, 2, 3, and in 0.63
+for last-leg starts under 0.6 m from goal 3. So the sampled starts, the course pool and the per-episode
+counting (short episodes counted more often) each move the share by 0.1 to 0.25 and none brings 0.1–0.6 to
+0.99.
+
+The remaining difference is that in training the actor is updated between steps. As a proxy, `--noise` adds
+independent Gaussian noise to every action. C courses; each cell is logged · course:
+
+| run, save | park (sweep above) | noise 0 | 0.02 | 0.05 | 0.1 |
+|---|---|---|---|---|---|
+| `mlp-s0` 4000 | edge | 0.50 · 0.37 | 0.72 · 0.62 | 0.89 · 0.84 | 0.99 · 0.98 |
+| `mlp-s0` 10000 | edge | 0.12 · 0.15 | 0.32 · 0.29 | 0.96 · 0.95 | 0.97 · 0.93 |
+| `mlp-s1` 24000 | edge | 0.20 · 0.12 | | 0.41 · 0.29 | 0.73 · 0.59 |
+| `mlp-s2` 7000 | edge | 0.54 · 0.45 | | 0.95 · 0.92 | 1.00 · 1.00 |
+| `mlp-s0` 16000 | far | 0.05 · 0.01 | 0.04 · 0.01 | 0.06 · 0.02 | 0.09 · 0.05 |
+| `mlp-s1` 37000 | far | 0.03 · 0.00 | | 0.04 · 0.01 | 0.04 · 0.01 |
+| `mlp-s2` 8000 | far | 0.00 · 0.00 | | 0.00 · 0.00 | 0.00 · 0.00 |
+
+- **Action noise turns the edge park into successes.** At noise 0.1 three of the four edge saves reach 0.97
+  to 1.00 logged, the level of the training log; `mlp-s1` 24000 (one save before that run's first far park)
+  reaches 0.73. The goal radius is 0.30 m and the edge park sits at a median of 0.304 m.
+- **The far park stays parked under the same noise:** at most 0.09 logged in the three far saves. This
+  matches the training log, whose success share falls when the far park appears.
+- Reading: the log's 0.99 and the course-start flights' park are compatible. A policy that stops just outside
+  the goal radius finishes when its actions are perturbed and parks when they are not; evaluation flies the
+  frozen actor. That the perturbation in training comes from the actor's updates is not shown, noise only
+  stands in for it.
+
+### 2. The imagined rollout against the simulator hover
+
+Mode `drift` flies the actor from the course start on the 50 C courses with the time limit lifted and takes
+the states at step 590 of the flights on the last leg (the parked states of the long-flight table above; the
+row counts and the imagined crossing shares at 960 steps reproduce that table). From them, over 960 steps:
+the simulator flight itself; "closed", the save's world model with the actor in the loop; "replay", the world
+model fed the simulator flight's own actions; and "one-step", the model's next state from every simulator
+state of the hover under the simulator's action. Distances are medians to goal 3 in metres.
+
+| run, save | park | rows | start | simulator at 960 | closed at 32 | closed crossing by 32 / 100 / 960 | replay crossing by 960 | replay at 960 | one-step bias × 960 (m) | action gap, first step / first 32 | simulator action size |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `mlp-s0` 14000 | edge | 35 | 0.303 | 0.303 | 0.349 | 0.43 / 0.54 / 0.57 | 0.20 | 0.56 | −0.11 | 0.000 / 0.10 | 0.014 |
+| `mlp-s1` 24000 | edge | 44 | 0.325 | 0.326 | 0.346 | 0.16 / 0.25 / 0.34 | 0.07 | 0.63 | −0.06 | 0.000 / 0.17 | 0.027 |
+| `mlp-s2` 7000 | edge | 30 | 0.309 | 0.309 | 0.447 | 0.07 / 0.57 / 0.77 | 0.07 | 1.41 | −0.12 | 0.000 / 0.21 | 0.019 |
+| `mlp-s0` 16000 | far | 41 | 0.451 | 0.457 | 0.636 | 0.00 / 0.49 / 0.66 | 0.00 | 0.75 | −0.16 | 0.000 / 0.31 | 0.057 |
+| `mlp-s0` 37000 | far | 38 | 0.406 | 0.406 | 0.604 | 0.00 / 0.68 / 0.74 | 0.00 | 0.94 | 0.00 | 0.000 / 0.50 | 0.072 |
+| `mlp-s0` 74999 | far | 49 | 0.416 | 0.416 | 0.501 | 0.00 / 1.00 / 1.00 | 0.00 | 2.99 | −0.01 | 0.000 / 0.47 | 0.037 |
+| `mlp-s1` 25000 | far (0.372 m) | 26 | 0.372 | 0.369 | 0.590 | 0.15 / 0.69 / 0.77 | 0.15 | 0.61 | −0.00 | 0.000 / 0.37 | 0.125 |
+| `mlp-s1` 37000 | far | 48 | 0.388 | 0.387 | 0.893 | 0.00 / 0.44 / 0.48 | 0.00 | 1.13 | −0.02 | 0.000 / 0.34 | 0.038 |
+| `mlp-s1` 74999 | far | 43 | 0.498 | 0.498 | 0.698 | 0.02 / 0.93 / 0.93 | 0.00 | 1.30 | −0.03 | 0.000 / 0.38 | 0.064 |
+| `mlp-s2` 8000 | far | 37 | 0.442 | 0.442 | 0.506 | 0.00 / 0.43 / 0.57 | 0.59 | 0.89 | −0.02 | 0.000 / 0.57 | 0.047 |
+| `mlp-s2` 37000 | far | 46 | 0.509 | 0.510 | 1.035 | 0.00 / 0.24 / 0.46 | 0.00 | 1.44 | 0.01 | 0.000 / 0.42 | 0.030 |
+| `mlp-s2` 74999 | far | 44 | 0.421 | 0.421 | 0.972 | 0.00 / 0.75 / 0.80 | 0.00 | 1.52 | −0.08 | 0.000 / 0.39 | 0.032 |
+
+The action gap is the mean absolute difference between the actor's action in the closed rollout and in the
+simulator flight at the same step; the action size is the mean absolute simulator action over the same 32
+steps. One-step bias is the model's mean approach to the goal per step minus the simulator's, times 960;
+positive is toward the goal.
+
+- **The simulator holds the hover.** The median distance moves by at most 0.006 m over 960 steps and at most
+  4 % of the rows end.
+- **The model has no one-step pull toward the goal.** The summed one-step bias is between −0.16 m and
+  +0.01 m in the twelve saves: zero or away from the goal.
+- **Fed the hover's own actions, the model does not hold the hover either, and mostly does not cross.** Seven
+  of the nine far saves have no replay crossing in 960 steps (the others 0.15 and 0.59), but the replayed
+  state drifts away to a median of 0.61 to 2.99 m.
+- **The crossing appears with the actor in the loop.** The first imagined action equals the simulator's (gap
+  0.000 in all twelve), so the first imagined observation is the simulator's. Over the first 32 steps the
+  actions differ by 0.10 to 0.57, 3 to 14 times the size of the hover's actions; in the far saves the imagined
+  drone is first farther out (median 0.50 to 1.03 m at step 32) and most crossings fall between step 32 and
+  step 100.
+- Reading: the parked state is a resting point of the simulator with the actor and not of the world model
+  with the actor. The imagined state leaves it within 32 steps, the actor answers with larger actions, and
+  from there it flies into the goal. Which part of the model's prediction starts the departure (position,
+  velocity, the predicted lidar or the reward-side heads) was not separated.
+
+### What this supports, and its limits
+
+- Supported: the training log's 0.99 at the edge park is reproduced by the frozen actor only with action
+  noise (three of four edge saves at noise 0.1), and not by the training start rule, course pool or counting;
+  the far park is insensitive to the same noise. The imagined goal crossings from the far park come from the
+  closed loop of actor and model leaving the hover, not from a one-step bias toward the goal and, in seven of
+  nine far saves, not from the model under the hover's own actions.
+- Not shown: that the actor's updates during training act like the noise (the size of the per-step change of
+  the actor was not measured); why the closed loop leaves the hover; whether the far park answers to larger
+  noise than 0.1.
+- Limits: a fresh sampler that adapts during the probe, not the trained run's sampler state (it is not in the
+  saves); 50 courses, already spent; one or two saves per run in the noise test and noise 0.02 on `mlp-s0`
+  only; one probe seed; fp32 probe against bf16 training; the parked states are one time step (590) of each
+  flight, 26 to 49 rows per save; replay is open loop, so its drift includes compounding error.
