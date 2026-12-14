@@ -2517,3 +2517,141 @@ gradient the optimiser used (fp32 here, bf16 actor and per-element clipping in t
 (single cells reach ±15) and 11 of 72 cells go the other way. The probe does not explain when a run switches
 (thousands of iterations of 96–99 % successes come first, with the away-pointing path already present for
 seeds 0 and 1 at save 4000) or why the as-specified critic values a park state at 2–3.
+
+## Exploratory follow-up: when the run parks and what the park value is (2026-12-13)
+
+Exploratory, no pre-registered criterion. It takes up the two points the section above left open. Nothing was
+trained and no test course was flown: saved checkpoints of the three as-specified S-mlp runs and the 50 C
+courses (1350000–1350049, already spent) only. Tool: `scripts/p12r/diag/park_switch_probe.py`, run with
+`park_switch_sweep.sh` (local RTX, fp32); output `runs/phase12r/diag-switch/` (git-ignored). Every number below
+is read from its `PSP` lines.
+
+Per save the probe flies the deterministic actor on the 50 C courses in the GPU simulator, counts the outcome
+at step 600, and takes the "parked" states: step 590 of the flights still flying on the last leg. On those
+states it compares the save's own critic with (a) the critic's own training target, (b) the imagined rewards
+of the save's own world model over 32 and over 960 steps, with no bootstrap, and (c) for the long flights, the
+discounted simulator return with the time limit lifted (1550 steps). "Edge value" is the critic on the entry
+states of save 4000 moved to 0.32 m from goal 3 (the same states for every save of a run).
+
+### The sweep: saves 1000 to 40000, 600-step flights
+
+Each cell: successes/timeouts of 50 · median park distance to goal 3 (m) · edge value at 0.32 m · critic on
+the parked states · imagined 960-step return from them · share of them whose imagined rollout crosses goal 3.
+
+| save | `mlp-s0` | `mlp-s1` | `mlp-s2` |
+|---|---|---|---|
+| 1000 | 16/33 · 0.86 · 0.9 · 1.7 · -0.6 · 0.19 | 21/28 · 0.52 · 1.1 · 1.2 · -0.9 · 0.09 | 8/41 · 0.52 · 1.0 · 1.5 · -0.4 · 0.22 |
+| 2000 | 42/5 · 0.60 · 0.8 · 2.1 · -0.9 · 0.33 | 25/24 · 0.32 · 0.5 · 0.3 · -0.1 · 0.22 | 12/38 · 0.35 · 0.8 · 1.4 · -0.4 · 0.21 |
+| 3000 | 31/19 · 0.31 · 0.8 · -0.0 · -0.1 · 0.05 | 32/18 · 0.31 · 0.5 · 0.8 · -0.5 · 0.13 | 33/17 · 0.31 · 1.0 · 0.7 · -0.4 · 0.18 |
+| 4000 | 19/30 · 0.30 · 0.7 · 0.2 · -0.1 · 0.03 | 11/39 · 0.32 · 0.5 · 0.3 · 0.0 · 0.22 | 8/41 · 0.31 · 0.6 · 0.0 · -0.0 · 0.00 |
+| 5000 | 25/25 · 0.35 · 0.5 · 1.3 · 0.0 · 0.08 | 6/44 · 0.31 · 0.6 · 0.0 · -0.0 · 0.10 | 19/31 · 0.31 · 0.6 · 0.3 · -0.0 · 0.13 |
+| 6000 | 34/16 · 0.30 · 0.4 · 0.4 · -0.2 · 0.25 | 8/42 · 0.31 · 0.4 · 0.6 · 0.0 · 0.05 | 16/34 · 0.30 · 0.6 · 0.2 · -0.1 · 0.18 |
+| 7000 | 22/28 · 0.91 · 0.6 · 1.9 · -0.7 · 0.00 | 31/19 · 0.30 · 0.9 · 0.2 · -0.1 · 0.11 | 19/31 · 0.31 · 0.6 · 0.0 · -0.0 · 0.77 |
+| 8000 | 9/41 · 0.31 · 1.0 · 0.2 · -0.1 · 0.10 | 8/42 · 0.32 · 0.7 · 0.5 · -0.1 · 0.12 | 0/50 · 0.44 · 1.8 · 2.5 · 0.4 · 0.57 |
+| 9000 | 8/42 · 0.31 · 0.6 · 0.2 · -0.0 · 0.37 | 34/16 · 0.30 · 0.8 · 0.1 · 0.1 · 0.31 | 8/42 · 0.43 · 2.2 · 3.3 · 3.2 · 0.94 |
+| 10000 | 9/40 · 0.30 · 0.5 · 0.1 · -0.0 · 0.00 | 43/7 · 0.56 · 0.7 · 2.2 · -0.5 · 0.14 | 3/47 · 0.51 · 2.6 · 3.6 · 3.2 · 0.98 |
+| 11000 | 36/14 · 0.30 · 0.8 · 0.3 · -0.0 · 0.21 | 30/20 · 0.31 · 0.7 · 0.2 · -0.1 · 0.40 | 25/23 · 0.45 · 3.2 · 3.9 · -0.1 · 0.24 |
+| 12000 | 3/47 · 0.31 · 0.6 · 0.0 · -0.1 · 0.34 | 22/28 · 0.31 · 0.7 · 0.2 · -0.2 · 0.04 | 15/35 · 0.40 · 1.9 · 1.2 · 0.1 · 0.48 |
+| 13000 | 29/21 · 0.30 · 0.6 · 0.1 · -0.0 · 0.48 | 46/4 · 0.33 · 0.8 · 1.5 · 0.1 · 0.50 | 40/10 · 0.31 · 1.2 · 0.0 · -0.0 · 0.00 |
+| 14000 | 13/37 · 0.30 · 0.8 · 0.9 · 0.0 · 0.57 | 37/13 · 0.33 · 0.6 · 1.0 · -0.5 · 0.15 | 32/18 · 0.55 · 1.5 · 1.6 · 1.3 · 0.50 |
+| 15000 | 0/48 · 0.40 · 1.4 · 1.1 · -1.0 · 0.27 | 35/13 · 0.30 · 0.7 · 0.7 · -0.0 · 0.31 | 33/17 · 0.54 · 1.7 · 1.5 · -0.3 · 0.06 |
+| 16000 | 1/49 · 0.45 · 2.4 · 2.7 · 0.5 · 0.66 | 5/45 · 0.30 · 0.6 · 0.1 · -0.0 · 0.49 | 13/37 · 0.30 · 1.3 · 0.1 · -0.0 · 0.00 |
+| 17000 | 1/49 · 0.42 · 2.3 · 3.2 · 2.2 · 0.81 | 11/39 · 0.30 · 0.7 · 0.3 · -0.0 · 0.89 | 40/9 · 0.30 · 1.1 · 0.3 · -0.2 · 0.00 |
+| 18000 | 1/49 · 0.51 · 1.8 · 2.9 · 1.9 · 0.81 | 25/24 · 0.30 · 0.8 · 0.8 · -0.2 · 0.62 | 44/6 · 0.30 · 0.8 · 0.5 · 0.2 · 1.00 |
+| 19000 | 0/49 · 0.41 · 3.1 · 2.9 · 3.1 · 0.95 | 11/39 · 0.30 · 0.7 · 0.4 · -0.1 · 0.29 | 45/4 · 0.50 · 1.5 · 3.6 · -1.3 · 0.00 |
+| 20000 | 2/48 · 0.48 · 2.8 · 2.8 · 1.5 · 0.95 | 25/25 · 0.30 · 0.8 · 0.6 · 0.4 · 0.84 | 16/34 · 0.30 · 1.0 · 0.1 · -0.0 · 0.97 |
+| 21000 | 0/50 · 0.43 · 3.1 · 3.4 · 3.2 · 1.00 | 40/9 · 0.30 · 0.8 · 0.1 · -0.0 · 1.00 | 28/22 · 0.30 · 1.1 · 0.3 · -0.0 · 0.64 |
+| 22000 | 1/49 · 0.49 · 2.1 · 2.7 · 2.4 · 0.84 | 19/31 · 0.31 · 0.8 · 0.3 · -0.1 · 0.13 | 8/40 · 0.30 · 0.9 · 0.2 · -0.0 · 0.75 |
+| 23000 | 15/35 · 0.30 · 0.9 · 0.3 · 0.1 · 0.76 | 3/47 · 0.30 · 0.8 · 1.0 · 0.5 · 0.23 | 41/9 · 0.30 · 0.8 · 0.0 · -0.0 · 0.78 |
+| 24000 | 1/49 · 0.44 · 1.8 · 2.5 · 2.3 · 0.83 | 6/44 · 0.33 · 1.0 · 0.4 · -1.0 · 0.34 | 15/35 · 0.30 · 0.7 · 0.1 · 0.2 · 0.62 |
+| 25000 | 0/50 · 0.43 · 2.2 · 2.2 · -1.4 · 0.18 | 22/28 · 0.37 · 0.6 · 1.1 · 1.4 · 0.77 | 0/50 · 0.43 · 1.8 · 3.1 · 3.3 · 1.00 |
+| 26000 | 0/50 · 0.45 · 3.3 · 3.7 · 3.3 · 1.00 | 4/45 · 0.46 · 2.6 · 3.2 · 3.2 · 0.97 | 0/48 · 0.45 · 2.2 · 3.0 · 3.3 · 1.00 |
+| 27000 | 0/50 · 0.45 · 3.0 · 3.3 · 3.4 · 1.00 | 0/48 · 0.43 · 2.2 · 2.4 · 1.4 · 0.78 | 1/48 · 0.41 · 1.3 · 1.7 · -0.4 · 0.51 |
+| 28000 | 0/50 · 0.44 · 2.9 · 3.3 · -0.2 · 0.38 | 0/48 · 0.43 · 2.5 · 3.0 · 3.1 · 1.00 | 8/42 · 0.53 · 1.4 · 2.2 · 3.0 · 0.97 |
+| 29000 | 0/50 · 0.44 · 2.4 · 2.8 · 1.4 · 0.67 | 0/48 · 0.47 · 2.8 · 3.7 · 3.7 · 1.00 | 1/49 · 0.45 · 2.2 · 3.1 · 2.0 · 0.88 |
+| 30000 | 2/47 · 0.58 · 1.1 · 1.9 · -1.5 · 0.08 | 0/48 · 0.70 · 2.9 · 3.9 · 4.3 · 0.98 | 1/49 · 0.43 · 2.4 · 2.9 · 2.8 · 0.90 |
+| 31000 | 0/50 · 0.45 · 2.7 · 3.2 · -0.4 · 0.32 | 1/47 · 0.42 · 3.0 · 3.5 · 3.4 · 1.00 | 0/50 · 0.47 · 2.4 · 3.7 · 3.8 · 1.00 |
+| 32000 | 22/28 · 0.42 · 1.1 · 1.6 · 0.1 · 0.64 | 23/27 · 0.33 · 1.4 · 0.4 · -0.2 · 0.82 | 0/50 · 0.43 · 2.3 · 2.8 · 2.1 · 0.90 |
+| 33000 | 0/49 · 0.43 · 2.3 · 3.3 · 3.6 · 1.00 | 46/3 · 0.31 · 1.1 · -0.0 · -0.0 · 0.00 | 2/46 · 0.47 · 2.1 · 3.2 · 3.7 · 1.00 |
+| 34000 | 2/47 · 0.38 · 1.6 · 1.5 · 2.3 · 0.96 | 4/46 · 0.56 · 1.5 · 2.5 · 1.7 · 0.74 | 13/37 · 0.47 · 1.6 · 2.8 · 0.1 · 0.49 |
+| 35000 | 2/47 · 0.48 · 2.0 · 2.5 · 2.9 · 0.98 | 0/49 · 0.42 · 1.8 · 1.9 · -0.9 · 0.26 | 0/49 · 0.41 · 2.7 · 3.3 · 3.3 · 0.98 |
+| 36000 | 0/49 · 0.42 · 1.9 · 2.4 · 0.2 · 0.50 | 0/49 · 0.45 · 2.8 · 3.5 · 3.1 · 0.96 | 0/50 · 0.47 · 2.6 · 3.2 · 3.5 · 1.00 |
+| 37000 | 9/41 · 0.41 · 2.0 · 2.7 · 1.2 · 0.74 | 0/50 · 0.39 · 2.3 · 2.5 · -0.2 · 0.48 | 0/50 · 0.51 · 2.3 · 2.9 · -0.6 · 0.46 |
+| 38000 | 0/48 · 0.43 · 2.2 · 2.6 · 1.6 · 0.80 | 7/42 · 0.45 · 1.4 · 1.6 · -1.0 · 0.55 | 25/24 · 0.58 · 2.0 · 2.8 · 3.3 · 0.95 |
+| 39000 | 11/38 · 0.47 · 2.0 · 2.1 · 0.6 · 0.62 | 0/49 · 0.50 · 1.4 · 1.9 · 0.1 · 0.42 | 0/49 · 0.51 · 1.8 · 2.7 · 3.3 · 1.00 |
+| 40000 | 0/49 · 0.42 · 2.8 · 3.0 · 3.1 · 0.98 | 0/50 · 0.45 · 2.4 · 2.8 · 1.0 · 0.57 | 0/50 · 0.47 · 2.2 · 2.6 · 3.2 · 0.98 |
+
+Two kinds of parking show up, separated here by the median park distance (under 0.34 m: 49 saves; 0.34 to
+0.60 m after save 2000: 64 saves; the other 7 are saves 1000–2000 and two saves stopping farther out).
+
+- **Parking at the goal edge starts by save 3000 in all three runs.** Median park distance 0.301 to 0.332 m
+  (median of the 49 saves 0.304 m). 1353 of these 2450 flights are timeouts and 1085 are successes; the count
+  swings from save to save (3 to 46 successes of 50). The critic on these parked states is small: median 0.25,
+  its target 0.13, imagined 960-step return −0.04.
+- **The switch the training log shows is a second, farther park.** First save with a median park distance
+  over 0.34 m: `mlp-s0` 15000, `mlp-s1` 25000 (0.372 m; 0.462 m at 26000), `mlp-s2` 8000. The training log's
+  first fall of the success share below one half is at 15000, 24100 and 7400. `mlp-s2` goes back to the edge
+  for most saves from 13000 to 24000 and is far again from 25000 on, as its log does (up near 11000, down near
+  25000). After the switch `mlp-s0` is far in 25 of its 26 saves from 15000 to 40000. In the 64 far saves the
+  median park distance is 0.447 m and 373 of 3200 flights succeed (median 1 of 50).
+- **The critic's values near the goal rise in the same save as the park distance, not visibly before.** Edge
+  value at 0.32 m in the three saves before each switch and the two from it: `mlp-s0` 0.60, 0.56, 0.80 →
+  1.36, 2.42; `mlp-s1` 0.82, 0.96, 0.64 (25000, park 0.372 m) → 2.62, 2.16; `mlp-s2` 0.65, 0.56, 0.64 → 1.81,
+  2.25, and at its second switch 0.86, 0.84, 0.75 → 1.77, 2.19. Median over the edge saves 0.76, over the far
+  saves 2.18. The working guess was that this value grows first and the park follows; at one save per 1000
+  iterations the two change together and their order is not resolved.
+
+### What the far park is worth: long flights
+
+1550-step flights (time limit lifted) on four saves per run: one before the first switch, one after, 37000
+and the final save. Values are means over the parked states.
+
+| run, save | outcome at 600 (S/C/T) | successes after 600 | park distance, median (m) | parked rows | critic | critic's target | imagined, 32 rewards | imagined, 960 steps | of which goal bonus | share crossing goal 3 in imagination | simulator return |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `mlp-s0` 14000 | 13/0/37 | 0 | 0.303 | 35 | 0.92 | 0.65 | -0.06 | 0.03 | 0.00 | 0.57 | -1.00 |
+| `mlp-s0` 16000 | 1/0/49 | 1 | 0.451 | 41 | 2.68 | 2.71 | -1.05 | 0.46 | 1.43 | 0.66 | -1.08 |
+| `mlp-s0` 37000 | 9/0/41 | 0 | 0.406 | 38 | 2.69 | 2.57 | -1.42 | 1.18 | 1.85 | 0.74 | -1.08 |
+| `mlp-s0` 74999 | 0/1/49 | 0 | 0.416 | 49 | 3.01 | 2.93 | -0.72 | 3.24 | 3.10 | 1.00 | -1.12 |
+| `mlp-s1` 24000 | 6/0/44 | 1 | 0.325 | 44 | 0.39 | 0.31 | -0.85 | -1.02 | 0.08 | 0.34 | -0.96 |
+| `mlp-s1` 25000 | 22/0/28 | 1 | 0.372 | 26 | 1.13 | 1.21 | -0.44 | 1.42 | 1.67 | 0.77 | -0.97 |
+| `mlp-s1` 37000 | 0/0/50 | 0 | 0.388 | 48 | 2.54 | 2.41 | -2.26 | -0.22 | 1.19 | 0.48 | -1.02 |
+| `mlp-s1` 74999 | 0/0/50 | 0 | 0.498 | 43 | 3.40 | 3.36 | -0.91 | 3.07 | 2.83 | 0.93 | -1.23 |
+| `mlp-s2` 7000 | 19/0/31 | 0 | 0.309 | 30 | 0.03 | -0.02 | -0.03 | -0.03 | 0.01 | 0.77 | -1.00 |
+| `mlp-s2` 8000 | 0/0/50 | 0 | 0.442 | 37 | 2.47 | 2.23 | -0.96 | 0.38 | 1.27 | 0.57 | -1.13 |
+| `mlp-s2` 37000 | 0/0/50 | 0 | 0.509 | 46 | 2.89 | 2.95 | -2.21 | -0.59 | 0.59 | 0.46 | -1.06 |
+| `mlp-s2` 74999 | 3/1/46 | 0 | 0.421 | 44 | 2.89 | 2.81 | -2.39 | 1.53 | 2.15 | 0.84 | -1.10 |
+
+- **In the simulator a parked flight is worth about −1.** Simulator return from the parked states −0.96 to
+  −1.23 in all twelve saves; a hover that pays the time cost of 0.01 per step forever is worth −1.00 at
+  discount 0.99. Of the 413 timeouts of the nine far-park saves, 2 reach the goal in the 950 extra steps.
+- **The critic is on its own target, so it is not a fitting error.** Far-park saves of the sweep: critic
+  median 2.81, target median 2.75, absolute gap median 0.08 (largest 1.06). The 32 imagined rewards under that
+  target sum to −1.40 (median): the positive value is all bootstrap.
+- **In imagination the parked drone often reaches the goal later; in the simulator it does not.** Over the 64
+  far saves the imagined 960-step return from the parked states is 1.81 (median), its goal-bonus part 2.17, and
+  81 % of the rollouts (median share) cross goal 3. For the edge saves these are −0.04, 0.00 and 25 %. So a
+  large part of the far-park value is a goal bonus the world model's rollout collects and the simulator's
+  flight never does.
+- **That does not cover all of it.** The imagined 960-step return is within 0.5 of the critic in 30 of the 64
+  far saves, more than 1 below it in 29 and negative in 14 (`mlp-s0` 25000: critic 2.16, imagined −1.37, 18 %
+  cross). In those saves the critic still equals its 32-step target, so the value is carried by the bootstrap
+  from one update to the next and not by any return the probe could find.
+
+### What this supports, and its limits
+
+- Supported: the fall of the training success share is the move from parking at the goal edge (present from
+  save 3000) to parking at 0.4 to 0.5 m; it comes with a jump of the critic near the goal from under 1 to 2–3;
+  that value is the critic's own target, is backed by imagined goal crossings in about half the far saves, and
+  is not backed by the simulator in any of the nine far saves flown long (−1 against 1.1 to 3.4).
+- Not shown: which comes first, the higher value or the farther park (one save per 1000 iterations); why the
+  world model's rollout crosses the goal from a hover the simulator holds; what sustains the value in the 29
+  saves where the imagined long return is far below it.
+- Still not explained from the section above: the training log counts over 90 % successes for thousands of
+  iterations while course-start flights of the same saves already park at the edge (`mlp-s0` 4000: 19 of 50,
+  the same count as its PyBullet score). Training episodes start at sampled route points; untested.
+- The gradient split printed by the probe is heavy-tailed here (single saves reach −14.7 and +1067 on the same
+  fixed states), so only signs are used: the success-term path points away from goal 3 in 49 of 49 edge saves
+  and 55 of 64 far saves.
+- Limits: 50 courses, already spent; saves every 1000 iterations up to 40000 plus the final save; fp32 probe
+  against bf16 training; with 600-step flights the simulator return stops at the time limit, so it is quoted
+  only from the twelve long flights; the parked states are one time step (590) of each flight.
