@@ -184,7 +184,7 @@ def drift(env, actor, tr, radius, long):
     d_closed, a_closed = imagine(env, first, goal3, lambda t, obs: actor(obs["policy"], obs["goal"]).float(), long)
     d_replay, _ = imagine(env, first, goal3, lambda t, obs: acts[t], long)
     flat = {k: v[:long].flatten(0, 1) for k, v in rows.items()}
-    d_pred, _ = imagine(env, flat, goal3.repeat(long), lambda t, obs: acts[:long].flatten(0, 1), 1)
+    d_pred, _ = imagine(env, flat, goal3.repeat(long, 1), lambda t, obs: acts[:long].flatten(0, 1), 1)
     one = one_step_stats(d_sim[:long], d_sim[1:long + 1], d_pred[0].view(long, n), alive[1:long + 1])
     still = alive[1:long + 1]
     gone = {str(h): share(~still[h - 1]) for h in HORIZONS if h <= long}
@@ -194,7 +194,8 @@ def drift(env, actor, tr, radius, long):
             "closed_crossed_by": crossed_by(d_closed, radius), "closed_d_median": median_at(d_closed),
             "replay_crossed_by": crossed_by(d_replay, radius), "replay_d_median": median_at(d_replay),
             "one_step": one, "one_step_bias_times_long": one["bias"] * long,
-            "action_gap_32": float((a_closed[:32] - acts[:32]).abs().mean()),
+            "action_gap_first": float((a_closed[0] - acts[0]).abs().mean()),
+            "action_gap_32": float((a_closed[:32] - acts[:long][:32]).abs().mean()),
             "sim_action_abs_32": float(acts[:32].abs().mean())}
 
 

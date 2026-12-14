@@ -95,3 +95,31 @@ def test_imagine_records_the_distance_after_each_step_and_the_actions():
     d, acts = mod.imagine(Env(), start, goal3, lambda t, obs: push, 2)
     assert d.tolist() == [[2.0, 3.0], [1.0, 2.0]]
     assert acts.shape == (2, 2, 3)
+
+
+def test_drift_one_step_bias_is_zero_when_the_model_is_the_simulator():
+    mod = load()
+
+    class Env:
+        def reset(self, start):
+            self.aux = start["full"].clone().float()
+            return {"policy": self.aux, "goal": self.aux}
+
+        def step(self, action):
+            self.aux = self.aux + action
+            return {"policy": self.aux, "goal": self.aux}, None, None
+
+    long, n = 4, 2
+    acts = torch.tensor([[0.1, 0.0, 0.0], [0.0, -0.2, 0.0]]).repeat(long + 1, 1, 1)      # [T, P, 3]
+    start = torch.tensor([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+    full = torch.stack([start + t * acts[0] for t in range(long + 1)])                   # simulator = aux + action
+    goal3 = torch.tensor([[3.0, 0.0, 0.0], [1.0, 4.0, 0.0]])                             # one goal per column
+    tr = {"rows": {"full": full}, "actions": acts, "goal3": goal3,
+          "alive": torch.ones(long + 1, n, dtype=torch.bool)}
+    out = mod.drift(Env(), lambda pobs, goal: torch.zeros(pobs.shape[0], 3), tr, 0.3, long)
+    assert out["n"] == 2 and out["d_start_median"] == pytest.approx(3.0)
+    assert out["one_step"]["n"] == long * n
+    assert out["one_step"]["bias"] == pytest.approx(0.0, abs=1e-6)
+    assert out["one_step"]["sim_approach"] == pytest.approx((0.1 - 0.2) / 2, abs=1e-3)
+    assert out["action_gap_32"] == pytest.approx(0.3 / 6, abs=1e-6)                      # mean over the 6 action entries
+    assert out["action_gap_first"] == pytest.approx(0.3 / 6, abs=1e-6)
