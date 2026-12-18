@@ -111,6 +111,18 @@ def _main():
     demo.add_argument("--output", default="runs/demo")
     demo.add_argument("--seed", type=int, default=0)
     demo.add_argument("--log-episodes")
+    benchmark = sub.add_parser("benchmark-training", help="Compare PPO training with and without online GRU imagination")
+    environment_args(benchmark)
+    benchmark.set_defaults(max_steps=200)
+    benchmark.add_argument("--output", required=True, help="Fresh output directory")
+    benchmark.add_argument("--transitions", type=int, default=65_536, help="Simulator transition budget per run")
+    benchmark.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
+    benchmark.add_argument("--envs", type=int, default=4)
+    benchmark.add_argument("--eval-every", type=int, default=8192)
+    benchmark.add_argument("--val-episodes", type=int, default=10)
+    benchmark.add_argument("--test-episodes", type=int, default=30)
+    benchmark.add_argument("--horizon", dest="imagination_horizon", type=int, default=5)
+    benchmark.add_argument("--device", choices=["cpu", "cuda"], default="cpu", help="PyTorch device; physics stays on CPU")
     smoke = sub.add_parser("smoke", help="Small end-to-end integration run, not a performance benchmark")
     smoke.add_argument("--output", default="runs/smoke")
     check = sub.add_parser("check-data", help="Validate a collected dataset")
@@ -219,6 +231,10 @@ def _main():
                               rule_lead=args.rule_lead, rule_clearance=args.rule_clearance,
                               stop_table=args.stop_table, lead_threshold=args.lead_threshold, step_log=args.step_log,
                               validity_stats=args.validity_stats, policy=args.policy)
+        elif args.command == "benchmark-training":
+            from .benchmark import training_benchmark
+            result = training_benchmark(config, args.output, args.transitions, args.seeds, args.envs, args.eval_every,
+                                        args.val_episodes, args.test_episodes, args.imagination_horizon, args.device)
         elif args.command == "demo":
             import pybullet as p
             from .env import DreamNavEnv

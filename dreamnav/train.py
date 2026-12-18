@@ -303,17 +303,10 @@ def train_world(data_dir, output, epochs=30, batch_size=64, length=32, seed=0, d
     return result
 
 
-def train_ppo(config, output, transitions=200_000, seed=0, n_envs=4):
-    from stable_baselines3 import PPO
+def ppo_training_env(config, seed, n_envs):
     from stable_baselines3.common.monitor import Monitor
-    from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
+    from stable_baselines3.common.vec_env import DummyVecEnv
     from .env import DreamNavEnv
-
-    if transitions < 1 or n_envs < 1:
-        raise ValueError("transitions and n_envs must be positive")
-    seed_everything(seed)
-    output = Path(output)
-    output.mkdir(parents=True, exist_ok=True)
 
     class TrainingLayouts(DreamNavEnv):
         def __init__(self, index):
@@ -323,10 +316,26 @@ def train_ppo(config, output, transitions=200_000, seed=0, n_envs=4):
         def reset(self, *, seed=None, options=None):
             return super().reset(seed=layout_seed("train", int(self.layout_rng.integers(1_000_000))), options=options)
 
-    env = DummyVecEnv([lambda index=i: Monitor(TrainingLayouts(index)) for i in range(n_envs)])
-    env = VecNormalize(env, norm_obs=True, norm_reward=False, clip_obs=10.)
+    return DummyVecEnv([lambda index=i: Monitor(TrainingLayouts(index)) for i in range(n_envs)])
+
+
+def ppo_policy_kwargs():
+    return {"net_arch": {"pi": [256, 256], "vf": [256, 256]}}
+
+
+def train_ppo(config, output, transitions=200_000, seed=0, n_envs=4):
+    from stable_baselines3 import PPO
+    from stable_baselines3.common.vec_env import VecNormalize
+
+    if transitions < 1 or n_envs < 1:
+        raise ValueError("transitions and n_envs must be positive")
+    seed_everything(seed)
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+
+    env = VecNormalize(ppo_training_env(config, seed, n_envs), norm_obs=True, norm_reward=False, clip_obs=10.)
     n_steps = max(32, min(1024, transitions // n_envs))
-    model = PPO("MlpPolicy", env, policy_kwargs={"net_arch": {"pi": [256, 256], "vf": [256, 256]}},
+    model = PPO("MlpPolicy", env, policy_kwargs=ppo_policy_kwargs(),
                 n_steps=n_steps, batch_size=min(64, n_steps * n_envs), learning_rate=3e-4,
                 seed=seed, device="cpu", verbose=1)
     started = time.perf_counter()
